@@ -1,6 +1,6 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import {
-  NODE_METADATA_KEY,
+  NODE_LABEL,
   type BridgeSettings,
   type Session,
 } from "../shared/contracts";
@@ -121,7 +121,7 @@ export interface StartInput {
   cwd?: string;
 }
 
-/** Starts an agent on a node, its node ID in its metadata. Returns the agent ID. */
+/** Starts an agent on a node, its node ID in its label. Returns the agent ID. */
 export async function startSession(
   paseo: PaseoApi,
   settings: BridgeSettings,
@@ -133,7 +133,7 @@ export async function startSession(
     config: { provider, ...(settings.modeId.trim() ? { modeId: settings.modeId.trim() } : {}) },
     title: input.nodeId,
     prompt: firstPrompt(input.nodeId),
-    metadata: { [NODE_METADATA_KEY]: input.nodeId },
+    labels: { [NODE_LABEL]: input.nodeId },
   };
   if (input.workspaceId) {
     const agent = await paseo.workspaces.ref(input.workspaceId).agents.create(options);

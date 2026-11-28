@@ -2,10 +2,10 @@ import { defineRpc, defineSettings, defineSubscription } from "@getpaseo/plugin"
 import { z } from "zod";
 
 /**
- * The agent metadata key that records which node an agent works on (docs/contracts.md, section 5).
- * The value is the issue ID as a string.
+ * The agent label that records which node an agent works on (docs/contracts.md, section 5). The
+ * value is the issue ID. A label, not metadata: the CLI and the MCP tools can set labels too.
  */
-export const NODE_METADATA_KEY = "beads-graph.nodeId";
+export const NODE_LABEL = "beads-graph.nodeId";
 
 /** Session states of docs/contracts.md, section 4. */
 export const SessionStateSchema = z.enum(["running", "waiting", "idle", "failed", "done"]);

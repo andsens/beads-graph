@@ -1,4 +1,4 @@
-import { NODE_METADATA_KEY, type Session, type SessionState } from "../shared/contracts";
+import { NODE_LABEL, type Session, type SessionState } from "../shared/contracts";
 
 /**
  * The fields of a Paseo agent snapshot (AgentSnapshotPayload in @getpaseo/protocol 0.18.0) that
@@ -8,7 +8,7 @@ export interface AgentLike {
   id: string;
   title: string | null;
   status: "initializing" | "idle" | "running" | "error" | "closed";
-  metadata?: Record<string, unknown>;
+  labels?: Record<string, string>;
   pendingPermissions: readonly unknown[];
   requiresAttention?: boolean;
   attentionReason?: "finished" | "error" | "permission" | null;
@@ -16,9 +16,9 @@ export interface AgentLike {
   backgroundWork?: { runningCount?: number; count?: number };
 }
 
-/** The node an agent works on, from its metadata; null for an agent on no node. */
+/** The node an agent works on, from its label; null for an agent on no node. */
 export function nodeIdOf(agent: AgentLike): string | null {
-  const value = agent.metadata?.[NODE_METADATA_KEY];
+  const value = agent.labels?.[NODE_LABEL];
   if (typeof value !== "string") return null;
   const id = value.trim();
   return id === "" ? null : id;

@@ -8,30 +8,29 @@ import {
   watchAgents,
 } from "../server/bridge";
 import { type AgentLike, SessionIndex, nodeIdOf, sessionState, toSession } from "../server/sessions";
-import { NODE_METADATA_KEY } from "../shared/contracts";
+import { NODE_LABEL } from "../shared/contracts";
 
 function agent(overrides: Partial<AgentLike> = {}): AgentLike {
   return {
     id: "a1",
     title: "aim-fal.4: bridge",
     status: "idle",
-    metadata: { [NODE_METADATA_KEY]: "aim-fal.4" },
+    labels: { [NODE_LABEL]: "aim-fal.4" },
     pendingPermissions: [],
     ...overrides,
   };
 }
 
 describe("nodeIdOf", () => {
-  it("reads the node ID from agent metadata", () => {
+  it("reads the node ID from the agent label", () => {
     expect(nodeIdOf(agent())).toBe("aim-fal.4");
-    expect(nodeIdOf(agent({ metadata: { [NODE_METADATA_KEY]: "  aim-x " } }))).toBe("aim-x");
+    expect(nodeIdOf(agent({ labels: { [NODE_LABEL]: "  aim-x " } }))).toBe("aim-x");
   });
 
   it("is null without one", () => {
-    expect(nodeIdOf(agent({ metadata: undefined }))).toBeNull();
-    expect(nodeIdOf(agent({ metadata: {} }))).toBeNull();
-    expect(nodeIdOf(agent({ metadata: { [NODE_METADATA_KEY]: "" } }))).toBeNull();
-    expect(nodeIdOf(agent({ metadata: { [NODE_METADATA_KEY]: 7 } }))).toBeNull();
+    expect(nodeIdOf(agent({ labels: undefined }))).toBeNull();
+    expect(nodeIdOf(agent({ labels: {} }))).toBeNull();
+    expect(nodeIdOf(agent({ labels: { [NODE_LABEL]: "" } }))).toBeNull();
   });
 });
 
@@ -67,7 +66,7 @@ describe("toSession", () => {
 
   it("falls back to the node ID as title, and is null for agents on no node", () => {
     expect(toSession(agent({ title: null }), "d")?.title).toBe("aim-fal.4");
-    expect(toSession(agent({ metadata: {} }), "d")).toBeNull();
+    expect(toSession(agent({ labels: {} }), "d")).toBeNull();
   });
 });
 
@@ -76,19 +75,19 @@ describe("SessionIndex", () => {
     const index = new SessionIndex("d");
     expect(
       index.replace([
-        agent({ id: "b", metadata: { [NODE_METADATA_KEY]: "n2" } }),
-        agent({ id: "a", metadata: { [NODE_METADATA_KEY]: "n2" } }),
-        agent({ id: "c", metadata: { [NODE_METADATA_KEY]: "n1" } }),
-        agent({ id: "x", metadata: {} }),
+        agent({ id: "b", labels: { [NODE_LABEL]: "n2" } }),
+        agent({ id: "a", labels: { [NODE_LABEL]: "n2" } }),
+        agent({ id: "c", labels: { [NODE_LABEL]: "n1" } }),
+        agent({ id: "x", labels: {} }),
       ]),
     ).toBe(true);
     expect(index.sessions().map((s) => s.id)).toEqual(["c", "a", "b"]);
-    expect(index.upsert(agent({ id: "x", metadata: {} }))).toBe(false);
-    expect(index.upsert(agent({ id: "c", metadata: { [NODE_METADATA_KEY]: "n1" } }))).toBe(false);
+    expect(index.upsert(agent({ id: "x", labels: {} }))).toBe(false);
+    expect(index.upsert(agent({ id: "c", labels: { [NODE_LABEL]: "n1" } }))).toBe(false);
     expect(
-      index.upsert(agent({ id: "c", status: "running", metadata: { [NODE_METADATA_KEY]: "n1" } })),
+      index.upsert(agent({ id: "c", status: "running", labels: { [NODE_LABEL]: "n1" } })),
     ).toBe(true);
-    expect(index.upsert(agent({ id: "c", metadata: {} }))).toBe(true);
+    expect(index.upsert(agent({ id: "c", labels: {} }))).toBe(true);
     expect(index.sessions().map((s) => s.id)).toEqual(["a", "b"]);
     expect(index.remove("a")).toBe(true);
     expect(index.remove("a")).toBe(false);
@@ -104,7 +103,7 @@ describe("followSessions", () => {
     expect(push).not.toHaveBeenCalled();
     events.replace([]);
     expect(push).toHaveBeenLastCalledWith([]);
-    events.upsert(agent({ id: "z", metadata: {} }));
+    events.upsert(agent({ id: "z", labels: {} }));
     expect(push).toHaveBeenCalledTimes(1);
     events.upsert(agent({ status: "running" }));
     expect(push).toHaveBeenCalledTimes(2);
@@ -199,7 +198,7 @@ describe("watchAgents", () => {
 describe("startSession", () => {
   const settings = { provider: "claude/opus", modeId: "", viewUrl: "" };
 
-  it("starts in a workspace with the node in metadata and a first prompt", async () => {
+  it("starts in a workspace with the node in its label and a first prompt", async () => {
     const fake = fakePaseo([[]]);
     const id = await startSession(fake.paseo, settings, { nodeId: "aim-fal.4", workspaceId: "w1" });
     expect(id).toBe("ws-agent");
@@ -207,7 +206,7 @@ describe("startSession", () => {
       config: { provider: "claude/opus" },
       title: "aim-fal.4",
       prompt: firstPrompt("aim-fal.4"),
-      metadata: { [NODE_METADATA_KEY]: "aim-fal.4" },
+      labels: { [NODE_LABEL]: "aim-fal.4" },
     });
     expect(firstPrompt("aim-fal.4")).toContain("br show aim-fal.4");
   });

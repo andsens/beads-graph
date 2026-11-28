@@ -6,8 +6,8 @@ exists.
 
 | Path | What |
 |---|---|
-| `shared/contracts.ts` | Session schema, the plugin RPCs and subscription, settings, the metadata key |
-| `server/sessions.ts` | Agent snapshot → session object (node ID from metadata, state mapping) |
+| `shared/contracts.ts` | Session schema, the plugin RPCs and subscription, settings, the node label |
+| `server/sessions.ts` | Agent snapshot → session object (node ID from its label, state mapping) |
 | `server/bridge.ts` | Watching the daemon's agents through the SDK, starting an agent on a node, sending a message |
 | `client/protocol.ts` | The postMessage messages: parsing, envelopes |
 | `client/bridge.ts` | The host side of the protocol, without the DOM |
