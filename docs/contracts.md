@@ -65,7 +65,7 @@ bridge that starts it can read the URL.
 | `GET /` | the view (embedded static files) |
 | `GET /api/graph` | Graph JSON, the whole graph |
 | `GET /api/graph?repo=<owner>/<name>` | Graph JSON, the part that belongs to that repository: nodes labelled `repo:<owner>--<name>`, their descendants without a `repo:` label of their own, and the ancestors of all of them |
-| `GET /api/events` | server-sent events; `event: graph` with an empty data line after every change to the graph |
+| `GET /api/events` | server-sent events; `event: graph` with an empty data line after every change to the graph, and in dev mode `event: reload` after every rebuild of the view |
 | `GET /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": false}}}` |
 | `PUT /api/layout` | the same shape; replaces the stored positions |
 
@@ -74,6 +74,11 @@ Positions are the view's state, not the tracker's: the core keeps them in its ow
 Coordinates are in layout units, the idea at the origin.
 
 Writes to the graph (create, status, close, edges) are not part of the first version of the API.
+
+Dev mode, for iterating on the view: `beads-graph serve --dev <web-dir>` serves the view from `<web-dir>/dist` on disk
+instead of the embedded copy, rebuilds it on every change to `<web-dir>/src` or `<web-dir>/static` (esbuild), and
+sends `event: reload`. The view reloads itself on that event and comes back where it was, from its URL (section 3)
+and the stored layout.
 
 ## 3. View URL
 
