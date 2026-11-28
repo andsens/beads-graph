@@ -415,35 +415,86 @@ function drawEdgePulses(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera
     const dx = s.x - cx, dy = s.y - cy;
     const tx = dx !== 0 ? (dx > 0 ? w - cx : -cx) / dx : Infinity;
     const ty = dy !== 0 ? (dy > 0 ? h - cy : -cy) / dy : Infinity;
-    // A band clinging to the side the ray leaves through (aim-fal.17): long along it, thin across it, brightest
-    // on the edge itself. A radial gradient squashed into an ellipse centred on the edge, so half of it is off
-    // the canvas; near a corner its centre stays far enough in that most of the band is on screen.
-    const vertical = tx <= ty; // the left or right side
+    // Where the ray leaves the canvas, as a distance along its perimeter (clockwise from the top-left corner):
+    // it moves smoothly round the corners as the direction turns, and so does the band (aim-fal.17).
+    let u: number;
+    if (tx <= ty) {
+      const y = cy + dy * tx;
+      u = dx > 0 ? w + y : 2 * w + h + (h - y);
+    } else {
+      const x = cx + dx * ty;
+      u = dy > 0 ? w + h + (w - x) : x;
+    }
     const waiting = act === "waiting";
     const phase = (Math.sin((now / (waiting ? 520 : 900)) * Math.PI) + 1) / 2;
-    const alpha = (waiting ? 0.5 : 0.28) + (waiting ? 0.35 : 0.2) * phase;
-    const along = waiting ? 120 : 90; // half the band's length
-    const across = (waiting ? 12 : 9) * (0.85 + 0.3 * phase);
-    let ex: number, ey: number;
-    if (vertical) {
-      ex = dx > 0 ? w : 0;
-      ey = Math.max(along * 0.6, Math.min(h - along * 0.6, cy + dy * tx));
-    } else {
-      ey = dy > 0 ? h : 0;
-      ex = Math.max(along * 0.6, Math.min(w - along * 0.6, cx + dx * ty));
-    }
-    const color = pal.session[act]!;
-    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    g.addColorStop(0, withAlpha(color, alpha));
-    g.addColorStop(0.35, withAlpha(color, alpha * 0.55));
-    g.addColorStop(1, withAlpha(color, 0));
-    ctx.save();
-    ctx.translate(ex, ey);
-    ctx.scale(vertical ? across : along, vertical ? along : across);
-    ctx.fillStyle = g;
-    ctx.fillRect(-1, -1, 2, 2);
-    ctx.restore();
+    drawEdgeBand(ctx, w, h, u, pal.session[act]!, {
+      alpha: (waiting ? 0.5 : 0.28) + (waiting ? 0.35 : 0.2) * phase,
+      half: waiting ? 120 : 90,
+      across: (waiting ? 12 : 9) * (0.85 + 0.3 * phase),
+    });
   }
+}
+
+/** A band clinging to the canvas edge around perimeter position `u`: brightest on the edge and at `u`, fading
+ *  inwards over `across` and along the edge over `half` either way, bending round corners. Each side is drawn in
+ *  short strips under a gradient that fades inwards, and clipped to its half of the corner diagonals, so two
+ *  sides meet in a mitre without a bright square where they overlap. */
+function drawEdgeBand(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  u: number,
+  color: string,
+  o: { alpha: number; half: number; across: number },
+): void {
+  const P = 2 * (w + h);
+  const D = o.across * 3; // depth of the clip trapezoids
+  // Sides in perimeter order: start, length, the edge point at a distance along the side, the inward normal.
+  const sides = [
+    { start: 0, len: w, at: (t: number): [number, number] => [t, 0], n: [0, 1], clip: [[0, 0], [w, 0], [w - D, D], [D, D]] },
+    { start: w, len: h, at: (t: number): [number, number] => [w, t], n: [-1, 0], clip: [[w, 0], [w, h], [w - D, h - D], [w - D, D]] },
+    { start: w + h, len: w, at: (t: number): [number, number] => [w - t, h], n: [0, -1], clip: [[w, h], [0, h], [D, h - D], [w - D, h - D]] },
+    { start: 2 * w + h, len: h, at: (t: number): [number, number] => [0, h - t], n: [1, 0], clip: [[0, h], [0, 0], [D, D], [D, h - D]] },
+  ] as const;
+  const STEP = 1.5;
+  for (const side of sides) {
+    // The band's stretch [u - half, u + half], wrapped round the perimeter, against this side.
+    for (const shift of [-P, 0, P]) {
+      const a = Math.max(side.start, u - o.half + shift);
+      const b = Math.min(side.start + side.len, u + o.half + shift);
+      if (a >= b) continue;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(side.clip[0][0], side.clip[0][1]);
+      for (let k = 1; k < 4; k++) ctx.lineTo(side.clip[k]![0], side.clip[k]![1]);
+      ctx.closePath();
+      ctx.clip();
+      const [ex, ey] = side.at(0);
+      const g = ctx.createLinearGradient(ex, ey, ex + side.n[0] * o.across, ey + side.n[1] * o.across);
+      g.addColorStop(0, withAlpha(color, o.alpha));
+      g.addColorStop(0.35, withAlpha(color, o.alpha * 0.55));
+      g.addColorStop(1, withAlpha(color, 0));
+      ctx.fillStyle = g;
+      for (let p = a; p < b; p += STEP) {
+        const q = Math.min(b, p + STEP);
+        // Soft ends: a bell along the band, full at u, nothing at u +- half.
+        const d = Math.abs((p + q) / 2 - (u + shift)) / o.half;
+        const bell = Math.cos((Math.min(1, d) * Math.PI) / 2) ** 2;
+        if (bell <= 0.01) continue;
+        ctx.globalAlpha = bell;
+        const [x0, y0] = side.at(p - side.start);
+        const [x1, y1] = side.at(q - side.start);
+        // The strip from the edge inwards; at a corner it reaches into the corner square, which the clip mitres.
+        const left = Math.min(x0, x1, x0 + side.n[0] * o.across);
+        const right = Math.max(x0, x1, x0 + side.n[0] * o.across);
+        const top = Math.min(y0, y1, y0 + side.n[1] * o.across);
+        const bottom = Math.max(y0, y1, y0 + side.n[1] * o.across);
+        ctx.fillRect(left, top, Math.max(right - left, 0.5), Math.max(bottom - top, 0.5));
+      }
+      ctx.restore();
+    }
+  }
+  ctx.globalAlpha = 1;
 }
 
 function withAlpha(hex: string, a: number): string {
