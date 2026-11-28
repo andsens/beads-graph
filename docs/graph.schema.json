@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/andsens/beads-graph/docs/graph.schema.json",
+  "title": "beads-graph graph",
+  "description": "What GET /api/graph returns and beads-graph dump prints. See contracts.md, section 1.",
+  "type": "object",
+  "required": ["nodes", "edges"],
+  "additionalProperties": false,
+  "properties": {
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "type", "status", "priority", "ready"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "title": { "type": "string" },
+          "type": { "type": "string" },
+          "status": { "type": "string" },
+          "priority": { "type": "integer" },
+          "assignee": { "type": "string", "minLength": 1 },
+          "labels": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+          "description": { "type": "string", "minLength": 1 },
+          "notes": { "type": "string", "minLength": 1 },
+          "parent": { "type": "string", "minLength": 1 },
+          "ready": { "type": "boolean" }
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "to", "type"],
+        "additionalProperties": false,
+        "properties": {
+          "from": { "type": "string", "minLength": 1 },
+          "to": { "type": "string", "minLength": 1 },
+          "type": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  }
+}

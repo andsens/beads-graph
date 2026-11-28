@@ -1,0 +1,145 @@
+# Contracts
+
+The interfaces between the parts of beads-graph. Each part is built and tested against these, not against another
+part's implementation. A change here is a change for every part: say so in the commit message.
+
+The parts:
+
+- **core** (Rust): reads and writes the issue graph through beads_rust, serves the web view and its API.
+- **view** (web/): the graph in the browser, on canvas. Knows nothing about any harness.
+- **host bridge** (paseo/ for Paseo): embeds the view and carries harness actions (sessions) between the view and
+  the harness. One bridge exists; a shared bridge abstraction waits for the second one.
+
+```
+issue tracker (br) ── core ──HTTP──▶ view ◀──postMessage──▶ host bridge ── harness (Paseo)
+```
+
+## 1. Graph JSON
+
+What the core serves at `GET /api/graph` and what `beads-graph dump` prints. Schema:
+[`graph.schema.json`](graph.schema.json). A real snapshot for tests and development:
+[`fixtures/graph.json`](fixtures/graph.json) (167 nodes, 132 edges, taken 2026-11-28).
+
+```json
+{
+  "nodes": [
+    {
+      "id": "aim-fal.3",
+      "title": "Graph UI: radial layout, pan, zoom, minimap",
+      "type": "task",
+      "status": "open",
+      "priority": 2,
+      "assignee": "claude",
+      "labels": ["acct:shared"],
+      "description": "…",
+      "notes": "…",
+      "parent": "aim-fal",
+      "ready": false
+    }
+  ],
+  "edges": [{ "from": "aim-fal.3", "to": "aim-fal.7", "type": "blocks" }]
+}
+```
+
+- `id`, `title`, `type`, `status`, `priority`, `ready` are always present. `assignee`, `labels`, `description`,
+  `notes`, `parent` are left out when empty.
+- `type`: the tracker's issue type (`task`, `bug`, `feature`, `epic`, `decision`, `chore`, `docs`, `question`, …).
+  Unknown values are allowed; show them like `task`.
+- `status`: `open`, `in_progress`, `blocked`, `deferred`, `closed`, or a project-defined one. `closed` is done.
+- `ready`: the tracker's own answer to "open, unblocked, not deferred". The view never computes readiness itself.
+- An edge points from the issue that depends to the one it depends on. `type`: `blocks` (only these define
+  dependency depth), `parent-child` (from child to parent; mirrors `parent`), `related`, `supersedes`,
+  `duplicates`, `waits-for`, `caused-by`, or others. Unknown types are drawn like `related`.
+- Labels with meaning: `acct:<account>` (whose work), `repo:<owner>--<name>` (which repository; `/` can't be in a
+  label), `idea` (an idea, not yet a plan), `open-decision` (a decision waiting on someone).
+- "Waits on Anders" in the view means `assignee == "anders"` and status not `closed`. The name comes from the view's
+  configuration, not from the data.
+
+## 2. Core HTTP API
+
+Served on `127.0.0.1` with a port the core picks; it prints `listening <url>` as the first line on stdout, so a
+bridge that starts it can read the URL.
+
+| Method and path | Answer |
+|---|---|
+| `GET /` | the view (embedded static files) |
+| `GET /api/graph` | Graph JSON, the whole graph |
+| `GET /api/graph?repo=<owner>/<name>` | Graph JSON, the part that belongs to that repository: nodes labelled `repo:<owner>--<name>`, their descendants without a `repo:` label of their own, and the ancestors of all of them |
+| `GET /api/events` | server-sent events; `event: graph` with an empty data line after every change to the graph |
+| `GET /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": false}}}` |
+| `PUT /api/layout` | the same shape; replaces the stored positions |
+
+Positions are the view's state, not the tracker's: the core keeps them in its own file under
+`$XDG_STATE_HOME/beads-graph/` (default `~/.local/state/beads-graph/`), one file per graph, keyed by issue ID.
+Coordinates are in layout units, the idea at the origin.
+
+Writes to the graph (create, status, close, edges) are not part of the first version of the API.
+
+## 3. View URL
+
+`GET /` takes these query parameters, so a bridge configures the view through the URL it embeds:
+
+| Parameter | Values | Default |
+|---|---|---|
+| `scope` | `everything`, `repo` | `everything` |
+| `repo` | `<owner>/<name>`, with `scope=repo` | — |
+| `focus` | an issue ID to centre on | — |
+| `theme` | `light`, `dark` | the browser's `prefers-color-scheme` |
+| `me` | the name "waits on me" matches against `assignee` | `anders` |
+
+## 4. View ↔ host messages
+
+When the view runs in an iframe, it talks to its host with `window.postMessage`. Without a host (opened directly in
+a browser) it works read-only and shows no session controls.
+
+Every message is an object:
+
+```json
+{ "source": "beads-graph", "version": 1, "type": "…", "…": "…" }
+```
+
+Receivers ignore messages with another `source` or a `version` they don't know, and types they don't know.
+
+### Host → view
+
+| Type | Fields | Meaning |
+|---|---|---|
+| `hello` | `host` (e.g. `"paseo"`), `capabilities`: subset of `open-session`, `start-session`, `send-message`, `sessions` | The host is there and what it can do. The view shows only the controls the host supports. |
+| `sessions` | `sessions`: list of session objects (below) | The full current list; replaces the previous one. Sent after `hello` and on every change. |
+| `focus` | `nodeId` | Centre on this node (e.g. from the workspace badge). |
+| `theme` | `mode`: `light` or `dark` | The host's theme changed. |
+
+A session object:
+
+```json
+{
+  "id": "7e197f63-…",
+  "nodeId": "aim-fal.7",
+  "title": "aim-fal.7: Rust port …",
+  "state": "running",
+  "harness": "paseo",
+  "where": "desktop"
+}
+```
+
+`state`: `running`, `waiting` (needs input or a permission), `idle`, `failed`, `done`. `where` is a human-readable
+place (a machine name); the view only displays it.
+
+### View → host
+
+| Type | Fields | Meaning |
+|---|---|---|
+| `ready` | — | The view has loaded; the host answers with `hello` and `sessions`. Sent on load. |
+| `open-session` | `sessionId` | Show this session in the host. |
+| `start-session` | `nodeId` | Start a session working on this node. The host decides how (which agent, which workspace). |
+| `send-message` | `sessionId`, `text` | Send this text to the session (steering, without leaving the view). |
+
+The view sends only types the host listed in `capabilities`.
+
+## 5. Sessions and nodes
+
+Which session works on which node is the bridge's knowledge, not the graph's: issues travel between machines and
+accounts, session IDs don't. The bridge records the node ID on the session in the harness (Paseo: agent metadata)
+and reports it through `sessions`. Agents that claim a node in the tracker do so with
+`br update <id> --claim --actor claude --harness <harness> --agent-name <agent ID>`, so the graph still says who
+works on what, everywhere.
