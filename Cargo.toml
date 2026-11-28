@@ -1,0 +1,23 @@
+[package]
+name = "beads-graph"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+description = "Interactive view of a beads issue graph"
+publish = false
+
+[[bin]]
+name = "beads-graph"
+path = "src/main.rs"
+
+[dependencies]
+# br's own storage layer. Not on crates.io; pinned to the release the tracker
+# runs. Default features add self-update, which a library user doesn't want.
+beads_rust = { git = "https://github.com/Dicklesworthstone/beads_rust", tag = "v0.7.6", default-features = false }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
