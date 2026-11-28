@@ -1,4 +1,4 @@
-import { fetchGraphText, fetchLayout, putLayout, watchEvents } from "./api";
+import { fetchCamera, fetchGraphText, fetchLayout, putCamera, putLayout, watchEvents } from "./api";
 import type { Graph } from "./types";
 import { Camera } from "./camera";
 import { Host } from "./host";
@@ -94,7 +94,7 @@ const panel = new Panel(document.getElementById("panel")!, host, {
     select(undefined);
   },
   system(id) {
-    setView({ scope: "idea", id, focus: id });
+    setView({ scope: "idea", id });
   },
   isSun(id) {
     return params.scope === "idea" && params.id === id;
@@ -112,6 +112,7 @@ function select(id: string | undefined): void {
   // The second click of a double click lands here too: selecting what is selected changes nothing.
   if (id === state.selected) return;
   state.selected = id;
+  writeSelection(id);
   // The URL is the deep link: it follows the node you look at, and keeps it when you close the panel.
   if (id) {
     params.focus = id;
@@ -215,6 +216,9 @@ async function runReload(): Promise<void> {
 
 /** Switch scope in place; the address follows. */
 function setView(next: Partial<ViewParams>): void {
+  // The camera belongs to the view being left; the next one is placed by load() before it saves again.
+  saveCamera(false);
+  cameraReady = false;
   params.scope = next.scope ?? params.scope;
   params.repo = next.repo;
   params.id = next.id;
@@ -228,10 +232,11 @@ async function load(first: boolean): Promise<void> {
     if (params.scope === "repo" && !params.repo) throw new Error("scope=repo needs a repo parameter (owner/name).");
     if (params.scope === "idea" && !params.id) throw new Error("scope=idea needs an id parameter (an issue ID).");
     // The layout always comes from the whole graph; a scope only picks what shows and where the camera looks.
-    const [text, repoText, layout] = await Promise.all([
+    const [text, repoText, layout, stored] = await Promise.all([
       fetchGraphText(),
       params.scope === "repo" ? fetchGraphText(params.repo) : Promise.resolve(undefined),
       initial ? fetchLayout() : Promise.resolve(undefined),
+      first ? fetchCamera(viewKey()) : Promise.resolve(undefined),
     ]);
     // An event that changed nothing this view shows (another part of the store, a no-op write): no work at all.
     const key = `${text}\u0000${repoText ?? ""}`;
@@ -258,13 +263,20 @@ async function load(first: boolean): Promise<void> {
       if (resume.selected && model.nodes.has(resume.selected) && !model.nodes.get(resume.selected)!.hidden) state.selected = resume.selected;
       initial = false;
     } else if (first) {
-      const focus = params.focus && model.nodes.has(params.focus) && !model.nodes.get(params.focus)!.hidden ? params.focus : undefined;
-      // The idea scope looks at its sun where it sits in the global layout.
-      const target = focus ?? (params.scope === "idea" ? params.id : undefined);
-      if (target) focusOn(target, initial);
+      // Where to look (aim-fal.15): focus in the URL, else where this view was left, else (the idea scope) its
+      // sun, else everything fitted.
+      const shown = (id: string | undefined) => (id && model.nodes.has(id) && !model.nodes.get(id)!.hidden ? id : undefined);
+      const focus = shown(params.focus);
+      if (focus) focusOn(focus, initial);
+      else if (stored) cam.moveTo(stored.x, stored.y, stored.zoom, initial);
+      else if (params.scope === "idea" && shown(params.id)) focusOn(params.id!, initial);
       else fitAll(initial);
+      // Coming back to the screen (the host remounts the view) brings back the selection too.
+      const sel = shown(readSelection());
+      if (!focus && sel) state.selected = sel;
       initial = false;
     }
+    cameraReady = true;
     writeParams(params);
     if (state.selected && (!scene.model!.nodes.has(state.selected) || scene.model!.nodes.get(state.selected)!.hidden)) state.selected = undefined;
     refreshPanel();
@@ -494,7 +506,7 @@ document.getElementById("zoom-out")!.addEventListener("click", () => {
 });
 document.getElementById("fit")!.addEventListener("click", () => fitAll());
 const everything = document.getElementById("everything")!;
-everything.addEventListener("click", () => setView({ scope: "everything", focus: params.id ?? params.focus }));
+everything.addEventListener("click", () => setView({ scope: "everything" }));
 // --- Dev mode: the marker tool --------------------------------------------------------------------------
 
 let devMode = false;
@@ -550,6 +562,60 @@ document.getElementById("legend-toggle")!.addEventListener("click", () => {
 
 // --- Frame loop ------------------------------------------------------------------------------------------
 
+// --- The camera per view (aim-fal.15) ------------------------------------------------------------------
+
+/** The view's name for the core's camera store (contract section 2). */
+function viewKey(): string {
+  if (params.scope === "repo") return `repo:${params.repo ?? ""}`;
+  if (params.scope === "idea") return `idea:${params.id ?? ""}`;
+  return "everything";
+}
+
+const CAMERA_SAVE = 600;
+let cameraReady = false;
+let cameraTimer: number | undefined;
+let savedCamera = "";
+
+/** Stores the camera once it has come to rest; not before the view has placed it the first time. */
+function scheduleCameraSave(): void {
+  if (!cameraReady) return;
+  window.clearTimeout(cameraTimer);
+  cameraTimer = window.setTimeout(() => saveCamera(false), CAMERA_SAVE);
+}
+
+function saveCamera(keepalive: boolean): void {
+  window.clearTimeout(cameraTimer);
+  if (!cameraReady || !Number.isFinite(cam.k)) return;
+  const c = { x: Math.round(cam.x * 10) / 10, y: Math.round(cam.y * 10) / 10, zoom: Math.round(cam.k * 10000) / 10000 };
+  const key = `${viewKey()}|${c.x}|${c.y}|${c.zoom}`;
+  if (key === savedCamera) return;
+  savedCamera = key;
+  putCamera(viewKey(), c, keepalive);
+}
+
+// The host remounts the view when you leave its screen: write the camera on the way out.
+window.addEventListener("pagehide", () => saveCamera(true));
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") saveCamera(true);
+});
+
+const SELECTION_KEY = "beads-graph:selected:";
+function readSelection(): string | undefined {
+  try {
+    return sessionStorage.getItem(SELECTION_KEY + viewKey()) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+function writeSelection(id: string | undefined): void {
+  try {
+    if (id) sessionStorage.setItem(SELECTION_KEY + viewKey(), id);
+    else sessionStorage.removeItem(SELECTION_KEY + viewKey());
+  } catch {
+    // No storage: the selection lasts until the view is remounted.
+  }
+}
+
 const MOTION_SETTLE = 150;
 let lastCam = { x: NaN, y: NaN, k: NaN };
 let lastCamMove = -Infinity;
@@ -572,12 +638,18 @@ function frame(now: number): void {
   if (cam.x !== lastCam.x || cam.y !== lastCam.y || cam.k !== lastCam.k) {
     lastCam = { x: cam.x, y: cam.y, k: cam.k };
     lastCamMove = now;
+    scheduleCameraSave();
     window.clearTimeout(settleTimer);
     settleTimer = window.setTimeout(invalidate, MOTION_SETTLE);
   }
   if (sceneDirty) {
     dirty = false;
     state.moving = now - lastCamMove < MOTION_SETTLE;
+    // A light frame always has a full one coming: the timer can fire a hair before the frame clock says it's time.
+    if (state.moving) {
+      window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(invalidate, lastCamMove + MOTION_SETTLE - now + 16);
+    }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     render(ctx, scene, cam, pal, state);
     minimap.draw(scene, pal);

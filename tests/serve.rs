@@ -97,6 +97,70 @@ async fn graph_whole_and_by_repo() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn camera_is_stored_per_view_across_restarts() {
+    let ws = workspace();
+    let app = app(&ws);
+    // none stored yet: the view zooms to fit
+    let (status, _) = get(&app, "/api/camera?view=everything").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let all = serde_json::json!({"x": 12.5, "y": -3.0, "zoom": 0.25});
+    let repo = serde_json::json!({"x": 1.0, "y": 2.0, "zoom": 1.5});
+    assert_eq!(
+        put_json(&app, "/api/camera?view=everything", &all.to_string()).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        put_json(
+            &app,
+            "/api/camera?view=repo%3Aandsens%2Fbeads-graph",
+            &repo.to_string()
+        )
+        .await,
+        StatusCode::NO_CONTENT
+    );
+    // replacing the layout leaves the cameras alone
+    put_json(&app, "/api/layout", r#"{"positions": {}}"#).await;
+
+    // a fresh server on the same files: a restart
+    let again = self::app(&ws);
+    for (view, want) in [
+        ("everything", &all),
+        ("repo%3Aandsens%2Fbeads-graph", &repo),
+    ] {
+        let (status, body) = get(&again, &format!("/api/camera?view={view}")).await;
+        assert_eq!(status, StatusCode::OK, "{view}");
+        assert_eq!(
+            &serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+            want,
+            "{view}"
+        );
+    }
+
+    for (uri, body) in [
+        ("/api/camera", all.to_string()),
+        ("/api/camera?view=", all.to_string()),
+        (
+            "/api/camera?view=everything",
+            r#"{"x": 0, "y": 0, "zoom": 0}"#.to_string(),
+        ),
+        (
+            "/api/camera?view=everything",
+            r#"{"x": "left", "y": 0, "zoom": 1}"#.to_string(),
+        ),
+    ] {
+        let status = put_json(&again, uri, &body).await;
+        assert!(status.is_client_error(), "{uri} {body} got {status}");
+    }
+    let (_, body) = get(&again, "/api/camera?view=everything").await;
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        all,
+        "a rejected PUT changed the camera"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn layout_is_stored_across_restarts() {
     let ws = workspace();
     let app = app(&ws);

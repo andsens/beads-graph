@@ -39,6 +39,10 @@ its URL), camera and selection (from sessionStorage), and positions (written bef
 - Every change animates from where nodes were. Positions go to `PUT /api/layout`; a node is pinned only when
   dragged (a dragged sun takes its system along). "Tidy subtree" in the details panel drops the pins below a node.
 
+Each view (everything, a repo, an idea) reopens where it was left: the camera goes to the core per view
+(`/api/camera`) when it comes to rest and when the page hides, and comes back on load; a view never opened starts
+zoomed to fit, and `focus` in the URL wins. The selection comes back per view within the tab.
+
 The address is the deep link (`history.replaceState`): `scope`, `repo`, `id` and `focus` follow as you click
 nodes, open a system ("Its system alone" in the details) or go back to "Everything".
 

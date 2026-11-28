@@ -44,6 +44,21 @@ pub struct Layout {
     pub positions: BTreeMap<String, Position>,
 }
 
+/// The body of `GET` and `PUT /api/camera`: the layout point at the centre of the canvas, and CSS pixels per layout
+/// unit
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Camera {
+    pub x: f64,
+    pub y: f64,
+    pub zoom: f64,
+}
+
+impl Camera {
+    fn is_valid(&self) -> bool {
+        self.x.is_finite() && self.y.is_finite() && self.zoom.is_finite() && self.zoom > 0.0
+    }
+}
+
 /// The view's positions for one graph, in a file of their own. Not the tracker's data: the tracker never sees them.
 #[derive(Debug)]
 pub struct LayoutStore {
@@ -89,23 +104,59 @@ impl LayoutStore {
         }
     }
 
-    /// Replaces the stored layout: written to a temporary file beside it and renamed over it, so a reader never
-    /// sees half a file
+    /// Replaces the stored layout
     pub async fn store(&self, layout: &Layout) -> Result<()> {
         let _guard = self.lock.lock().await;
-        let dir = self.path.parent().context("layout path has no directory")?;
-        tokio::fs::create_dir_all(dir)
-            .await
-            .with_context(|| format!("creating {}", dir.display()))?;
-        let tmp = self.path.with_extension("json.tmp");
-        tokio::fs::write(&tmp, serde_json::to_vec(layout)?)
-            .await
-            .with_context(|| format!("writing {}", tmp.display()))?;
-        tokio::fs::rename(&tmp, &self.path)
-            .await
-            .with_context(|| format!("writing {}", self.path.display()))?;
-        Ok(())
+        write_atomic(&self.path, &serde_json::to_vec(layout)?).await
     }
+
+    /// The cameras of this graph's views, in a file beside the layout's (`<layout>.cameras.json`): `PUT
+    /// /api/layout` replaces the layout file whole, and must not take the cameras with it.
+    pub fn cameras_path(&self) -> PathBuf {
+        self.path.with_extension("cameras.json")
+    }
+
+    async fn read_cameras(&self) -> Result<BTreeMap<String, Camera>> {
+        let path = self.cameras_path();
+        match tokio::fs::read(&path).await {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .with_context(|| format!("reading {}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+            Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+        }
+    }
+
+    /// Where `view` was left; none stored yet is `None`
+    pub async fn camera(&self, view: &str) -> Result<Option<Camera>> {
+        let _guard = self.lock.lock().await;
+        Ok(self.read_cameras().await?.get(view).copied())
+    }
+
+    /// Stores the camera of `view`, leaving the other views' cameras as they are
+    pub async fn store_camera(&self, view: &str, camera: Camera) -> Result<()> {
+        let _guard = self.lock.lock().await;
+        let mut cameras = self.read_cameras().await?;
+        cameras.insert(view.to_string(), camera);
+        write_atomic(&self.cameras_path(), &serde_json::to_vec(&cameras)?).await
+    }
+}
+
+/// Writes to a temporary file beside `path` and renames it over `path`, so a reader never sees half a file
+async fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    let dir = path.parent().context("state path has no directory")?;
+    tokio::fs::create_dir_all(dir)
+        .await
+        .with_context(|| format!("creating {}", dir.display()))?;
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    tokio::fs::write(&tmp, bytes)
+        .await
+        .with_context(|| format!("writing {}", tmp.display()))?;
+    tokio::fs::rename(&tmp, path)
+        .await
+        .with_context(|| format!("writing {}", path.display()))?;
+    Ok(())
 }
 
 fn state_home() -> Result<PathBuf> {
@@ -184,6 +235,7 @@ where
         .route("/api/graph", get(graph::<T>))
         .route("/api/events", get(events::<T>))
         .route("/api/layout", get(get_layout::<T>).put(put_layout::<T>))
+        .route("/api/camera", get(get_camera::<T>).put(put_camera::<T>))
         .fallback(view::<T>)
         .with_state(state))
 }
@@ -344,6 +396,49 @@ async fn put_layout<T>(
 ) -> Result<StatusCode, ApiError> {
     s.layout.store(&layout).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct CameraQuery {
+    view: Option<String>,
+}
+
+/// The `view` parameter: `everything`, `repo:<owner>/<name>` or `idea:<id>`; a name, not a path, so only its length
+/// is limited
+fn view_name(q: CameraQuery) -> Option<String> {
+    q.view.filter(|v| !v.is_empty() && v.len() <= 512)
+}
+
+async fn get_camera<T>(
+    State(s): State<Arc<AppState<T>>>,
+    Query(q): Query<CameraQuery>,
+) -> Result<Response, ApiError> {
+    let Some(view) = view_name(q) else {
+        return Ok((StatusCode::BAD_REQUEST, "view is required\n").into_response());
+    };
+    Ok(match s.layout.camera(&view).await? {
+        Some(camera) => Json(camera).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    })
+}
+
+async fn put_camera<T>(
+    State(s): State<Arc<AppState<T>>>,
+    Query(q): Query<CameraQuery>,
+    Json(camera): Json<Camera>,
+) -> Result<Response, ApiError> {
+    let Some(view) = view_name(q) else {
+        return Ok((StatusCode::BAD_REQUEST, "view is required\n").into_response());
+    };
+    if !camera.is_valid() {
+        return Ok((
+            StatusCode::BAD_REQUEST,
+            "x, y and zoom must be finite, zoom above 0\n",
+        )
+            .into_response());
+    }
+    s.layout.store_camera(&view, camera).await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 /// The view's files for GET; anything else that no route took is 404, as the contract has it for the dev endpoints

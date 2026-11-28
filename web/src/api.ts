@@ -33,6 +33,34 @@ export async function putLayout(layout: Layout): Promise<void> {
   }
 }
 
+export interface StoredCamera {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+/** Where this view was left (contract section 2); undefined when none is stored or the core can't say. */
+export async function fetchCamera(view: string): Promise<StoredCamera | undefined> {
+  try {
+    const res = await fetch(`api/camera?view=${encodeURIComponent(view)}`);
+    if (!res.ok) return undefined;
+    const c = (await res.json()) as StoredCamera;
+    return [c.x, c.y, c.zoom].every(Number.isFinite) && c.zoom > 0 ? c : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Stores the camera of this view; keepalive lets it finish while the page goes away. */
+export function putCamera(view: string, c: StoredCamera, keepalive = false): void {
+  void fetch(`api/camera?view=${encodeURIComponent(view)}`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(c),
+    keepalive,
+  }).catch(() => {});
+}
+
 /** Calls onChange after every `event: graph`, and onReload after every `event: reload` (dev mode: the view was rebuilt). */
 export function watchEvents(onChange: () => void, onReload: () => void): void {
   if (typeof EventSource === "undefined") return;

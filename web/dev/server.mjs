@@ -25,6 +25,7 @@ const port = Number(process.env.PORT ?? 8000);
 const host = process.env.HOST ?? "127.0.0.1";
 
 let graph = JSON.parse(readFileSync(fixture, "utf8"));
+const cameras = new Map();
 let layout = process.env.LAYOUT ? JSON.parse(readFileSync(process.env.LAYOUT, "utf8")) : { positions: {} };
 const listeners = new Set();
 let counter = 0;
@@ -137,6 +138,18 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET") return json(res, 200, layout);
     if (req.method === "PUT") {
       layout = JSON.parse(await body(req));
+      res.writeHead(204).end();
+      return;
+    }
+  }
+  if (url.pathname === "/api/camera") {
+    const view = url.searchParams.get("view");
+    if (!view) return json(res, 400, { error: "view is required" });
+    if (req.method === "GET") return cameras.has(view) ? json(res, 200, cameras.get(view)) : json(res, 404, {});
+    if (req.method === "PUT") {
+      const c = JSON.parse(await body(req));
+      if (![c.x, c.y, c.zoom].every(Number.isFinite) || !(c.zoom > 0)) return json(res, 400, { error: "bad camera" });
+      cameras.set(view, { x: c.x, y: c.y, zoom: c.zoom });
       res.writeHead(204).end();
       return;
     }
