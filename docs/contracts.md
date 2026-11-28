@@ -81,11 +81,16 @@ Writes to the graph (create, status, close, edges) are not part of the first ver
 
 | Parameter | Values | Default |
 |---|---|---|
-| `scope` | `everything`, `repo` | `everything` |
+| `scope` | `everything`, `repo`, `idea` | `everything` |
 | `repo` | `<owner>/<name>`, with `scope=repo` | — |
+| `id` | an issue ID, with `scope=idea`: that issue's system alone (it as the sun, its descendants, and the nodes they share edges with, drawn faded) | — |
 | `focus` | an issue ID to centre on | — |
 | `theme` | `light`, `dark` | the browser's `prefers-color-scheme` |
 | `me` | the name "waits on me" matches against `assignee` | `anders` |
+
+The view's URL is its deep link: the view keeps `scope`, `repo`, `id` and `focus` in its own address
+(`history.replaceState`) as you navigate, so a copied URL opens the same view on the same node. A host turns that into
+its own deep link (Paseo: a plugin screen opened with the same parameters).
 
 ## 4. View ↔ host messages
 
@@ -139,7 +144,8 @@ The view sends only types the host listed in `capabilities`.
 ## 5. Sessions and nodes
 
 Which session works on which node is the bridge's knowledge, not the graph's: issues travel between machines and
-accounts, session IDs don't. The bridge records the node ID on the session in the harness (Paseo: agent metadata)
-and reports it through `sessions`. Agents that claim a node in the tracker do so with
+accounts, session IDs don't. The bridge records the node ID on the session in the harness and reports it through
+`sessions`. In Paseo that is the agent label `beads-graph.nodeId`: labels can be set from the plugin SDK, the CLI
+(`paseo agent run`/`update`) and the MCP tools alike, while agent metadata only from the plugin SDK. Agents that claim a node in the tracker do so with
 `br update <id> --claim --actor claude --harness <harness> --agent-name <agent ID>`, so the graph still says who
 works on what, everywhere.
