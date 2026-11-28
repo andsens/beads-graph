@@ -28,6 +28,7 @@ export class Scene {
   /** A new graph: compute the ideal layout and animate every node from where it is (or was) to where it goes. */
   setModel(model: Model, instant = false): void {
     const prev = this.pos;
+    this.version++;
     this.model = model;
     this.ideal = computeLayout(model);
     const now = performance.now();
@@ -73,6 +74,7 @@ export class Scene {
   drawOrder(): string[] {
     const m = this.model;
     if (!m) return [];
+    if (this.orderOf === m) return this.order;
     const out: string[] = [];
     const visit = (id: string) => {
       out.push(id);
@@ -81,7 +83,20 @@ export class Scene {
       for (const s of n.satellites) visit(s);
     };
     for (const r of m.roots) visit(r);
+    this.orderOf = m;
+    this.order = out;
+    this.active = out.filter((id) => m.nodes.get(id)!.visual === "active");
     return out;
+  }
+
+  private orderOf?: Model;
+  private order: string[] = [];
+  private active: string[] = [];
+
+  /** In-progress nodes: the ones that breathe. */
+  activeIds(): string[] {
+    this.drawOrder();
+    return this.active;
   }
 
   private storedPoint(id: string): Point | undefined {
@@ -109,9 +124,13 @@ export class Scene {
     return { ...p };
   }
 
+  /** Bumped whenever a drawn position changes, for caches of what positions draw (the minimap). */
+  version = 0;
+
   /** Advances the reflow; true while something still moves. */
   step(now: number): boolean {
     if (!this.model || !this.animating) return false;
+    this.version++;
     const t = Math.min(1, (now - this.animStart) / REFLOW_MS);
     const e = easeInOut(t);
     for (const id of this.drawOrder()) {
@@ -141,6 +160,7 @@ export class Scene {
   dragging?: string;
 
   dragTo(id: string, p: Point): void {
+    this.version++;
     this.dragging = id;
     this.pos.set(id, p);
     // Satellites of the dragged node follow it.

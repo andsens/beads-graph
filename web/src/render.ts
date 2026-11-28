@@ -15,6 +15,9 @@ export interface RenderState {
   sessions: Map<string, Session[]>;
   /** Dev mode: where notes were made with the marker tool. */
   notes?: Note[];
+  /** The camera is moving: draw a lighter frame (no dashes, only the most important labels); a full one
+   *  follows when it stops. */
+  moving?: boolean;
 }
 
 const SESSION_URGENCY = ["waiting", "failed", "running", "idle", "done"];
@@ -63,7 +66,13 @@ function urgency(s: string): number {
   return i < 0 ? SESSION_URGENCY.length : i;
 }
 
-export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState, now: number): void {
+/** Below this screen radius a node is drawn as a plain square, batched by colour (level of detail). */
+const TINY = 2.6;
+const FADED = 0.3;
+
+/** The scene: everything that stands still. Drawn only when something changed (camera, graph, positions,
+ *  selection, sessions, theme); breathing and activity go on the overlay (renderOverlay). */
+export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState): void {
   const { width, height } = cam;
   ctx.fillStyle = pal.bg;
   ctx.fillRect(0, 0, width, height);
@@ -71,30 +80,38 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   if (!model) return;
 
   const order = scene.drawOrder();
-  const S = (id: string) => cam.toScreen(scene.pos.get(id) ?? { x: 0, y: 0 });
-  const FADED = 0.3;
+  // Screen positions once per frame.
+  const scr = new Map<string, Point>();
+  for (const id of order) scr.set(id, cam.toScreen(scene.pos.get(id) ?? { x: 0, y: 0 }));
+  const S = (id: string) => scr.get(id)!;
   const alpha = (id: string) => (scene.alpha.get(id) ?? 1) * (model.nodes.get(id)?.faded ? FADED : 1);
+  const M = 60;
+  const onScreen = (p: Point, pad = M) => p.x >= -pad && p.y >= -pad && p.x <= width + pad && p.y <= height + pad;
+  const segVisible = (a: Point, b: Point) =>
+    !((a.x < -M && b.x < -M) || (a.y < -M && b.y < -M) || (a.x > width + M && b.x > width + M) || (a.y > height + M && b.y > height + M));
 
-  // Ring guides around each sun with planets: depth reads as distance.
+  // Ring guides around each sun with planets: depth reads as distance. Only circles that cross the viewport.
   ctx.lineWidth = 1;
   ctx.strokeStyle = pal.ringGuide;
+  ctx.beginPath();
+  const diag = Math.hypot(width, height);
   for (const sun of scene.ideal?.suns ?? []) {
     const m = model.nodes.get(sun.id)!;
     if (m.children.length === 0 || m.hidden) continue;
     const c = S(sun.id);
+    const dc = Math.hypot(c.x - width / 2, c.y - height / 2);
     const maxRing = model.maxRing.get(sun.id) ?? 0;
     for (let i = 1; i <= maxRing; i++) {
       const r = i * RING * cam.k;
-      if (r < 6) continue;
-      ctx.beginPath();
+      if (r < 6 || dc - r > diag / 2 || r - dc > diag / 2) continue;
+      ctx.moveTo(c.x + r, c.y);
       ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
-      ctx.stroke();
     }
   }
+  ctx.stroke();
 
-  // Tree spokes: parent to child, faint.
+  // Tree spokes: parent to child, faint, one path.
   ctx.strokeStyle = pal.edgeTree;
-  ctx.lineWidth = 1;
   ctx.setLineDash([]);
   ctx.beginPath();
   for (const id of order) {
@@ -102,12 +119,15 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     if (!m.parent || m.satelliteOf || m.faded || m.hidden || model.nodes.get(m.parent)!.hidden) continue;
     const a = S(m.parent);
     const b = S(id);
+    if (!segVisible(a, b)) continue;
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
   }
   ctx.stroke();
 
   // Graph edges: blocks solid with an arrow towards the dependent (work flows outwards), the rest dashed.
+  // Batched into one path per style and opacity.
+  const groups = new Map<string, { blocks: boolean; alpha: number; lines: number[]; arrows: number[] }>();
   for (const e of model.edges) {
     if (e.type === "parent-child") continue;
     const from = model.nodes.get(e.from)!;
@@ -115,12 +135,11 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     if (from.hidden || to.hidden) continue;
     const a = S(e.to);
     const b = S(e.from);
+    if (!segVisible(a, b)) continue;
     const quiet = from.visual === "done" && to.visual === "done";
     const blocks = e.type === "blocks";
-    ctx.globalAlpha = Math.min(alpha(e.from), alpha(e.to)) * (quiet ? 0.35 : blocks ? 0.9 : 0.6);
-    ctx.strokeStyle = blocks ? pal.edgeBlocks : pal.edgeRelated;
-    ctx.lineWidth = blocks ? 1.4 : 1;
-    ctx.setLineDash(blocks ? [] : [4, 4]);
+    const al = Math.round(Math.min(alpha(e.from), alpha(e.to)) * (quiet ? 0.35 : blocks ? 0.9 : 0.6) * 20) / 20;
+    if (al <= 0) continue;
     const rb = screenRadius(from, cam);
     const ra = screenRadius(to, cam);
     const dx = b.x - a.x, dy = b.y - a.y;
@@ -129,36 +148,59 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const ux = dx / len, uy = dy / len;
     const sx = a.x + ux * ra, sy = a.y + uy * ra;
     const ex = b.x - ux * (rb + 2), ey = b.y - uy * (rb + 2);
+    const key = `${blocks ? 1 : 0}|${al}`;
+    let g = groups.get(key);
+    if (!g) groups.set(key, (g = { blocks, alpha: al, lines: [], arrows: [] }));
+    g.lines.push(sx, sy, ex, ey);
+    if (blocks && len > 14) g.arrows.push(ex, ey, ex - ux * 8 - uy * 4, ey - uy * 8 + ux * 4, ex - ux * 8 + uy * 4, ey - uy * 8 - ux * 4);
+  }
+  for (const g of groups.values()) {
+    ctx.globalAlpha = g.alpha;
+    ctx.strokeStyle = g.blocks ? pal.edgeBlocks : pal.edgeRelated;
+    ctx.lineWidth = g.blocks ? 1.4 : 1;
+    ctx.setLineDash(g.blocks || st.moving ? [] : [4, 4]);
     ctx.beginPath();
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(ex, ey);
+    for (let k = 0; k < g.lines.length; k += 4) {
+      ctx.moveTo(g.lines[k]!, g.lines[k + 1]!);
+      ctx.lineTo(g.lines[k + 2]!, g.lines[k + 3]!);
+    }
     ctx.stroke();
-    if (blocks) {
+    if (g.arrows.length) {
       ctx.setLineDash([]);
       ctx.fillStyle = pal.edgeBlocks;
       ctx.beginPath();
-      ctx.moveTo(ex, ey);
-      ctx.lineTo(ex - ux * 8 - uy * 4, ey - uy * 8 + ux * 4);
-      ctx.lineTo(ex - ux * 8 + uy * 4, ey - uy * 8 - ux * 4);
-      ctx.closePath();
+      for (let k = 0; k < g.arrows.length; k += 6) {
+        ctx.moveTo(g.arrows[k]!, g.arrows[k + 1]!);
+        ctx.lineTo(g.arrows[k + 2]!, g.arrows[k + 3]!);
+        ctx.lineTo(g.arrows[k + 4]!, g.arrows[k + 5]!);
+        ctx.closePath();
+      }
       ctx.fill();
     }
   }
   ctx.setLineDash([]);
   ctx.globalAlpha = 1;
 
-  // Nodes.
+  // Nodes. Tiny ones (zoomed out) as squares batched by colour; the rest drawn in full.
+  const tiny = new Map<string, number[]>();
   for (const id of order) {
     const m = model.nodes.get(id)!;
     if (m.hidden) continue;
     const c = S(id);
+    if (!onScreen(c, 50)) continue;
     const r = screenRadius(m, cam);
-    if (c.x < -50 || c.y < -50 || c.x > width + 50 || c.y > height + 50) continue;
-    ctx.globalAlpha = alpha(id);
     const sess = st.sessions.get(id);
-    const act = activity(sess);
-    if (act) drawActivity(ctx, c, r, act, pal, now);
-    drawNode(ctx, m, c, r, pal, now);
+    const plain = r < TINY && !sess?.length && !m.waitsOnMe && st.selected !== id && st.hovered !== id;
+    if (plain) {
+      const [color, a] = tinyStyle(m, pal);
+      const key = `${color}|${Math.round(a * alpha(id) * 20) / 20}`;
+      let l = tiny.get(key);
+      if (!l) tiny.set(key, (l = []));
+      l.push(c.x - r, c.y - r, r * 2);
+      continue;
+    }
+    ctx.globalAlpha = alpha(id);
+    drawNode(ctx, m, c, r, pal);
     if (m.waitsOnMe) drawMeMarker(ctx, c, r, pal);
     if (sess?.length) drawSessionBadge(ctx, c, r, sess, pal);
     if (st.selected === id || st.hovered === id) {
@@ -169,12 +211,86 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
       ctx.stroke();
     }
   }
+  for (const [key, l] of tiny) {
+    const [color, a] = key.split("|") as [string, string];
+    ctx.globalAlpha = Number(a);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let k = 0; k < l.length; k += 3) ctx.rect(l[k]!, l[k + 1]!, l[k + 2]!, l[k + 2]!);
+    ctx.fill();
+  }
   ctx.globalAlpha = 1;
+
+  drawLabels(ctx, scene, cam, pal, st, scr);
+  if (st.notes?.length) drawNotes(ctx, scene, cam, pal, st.notes);
+}
+
+function tinyStyle(m: ModelNode, pal: Palette): [string, number] {
+  if (m.satelliteOf || m.node.type === "decision") return [m.openDecision ? pal.me : m.node.status !== "closed" ? pal.waiting : pal.done, 1];
+  switch (m.visual) {
+    case "done": return [pal.done, 1];
+    case "active": return [pal.active, 1];
+    case "ready": return [pal.ready, 1];
+    case "waiting": return [pal.waiting, 0.6];
+    default: return [pal.deferred, 0.45];
+  }
+}
+
+export interface OverlayResult {
+  /** Something animates on screen: draw the overlay again. */
+  live: boolean;
+  /** Only breathing animates: a slow frame rate is enough. */
+  slow: boolean;
+}
+
+/** What moves: breathing of in-progress nodes, session activity, the focus pulse, and the glow at the canvas
+ *  edge towards activity out of view. Drawn on its own canvas above the scene, and only for the nodes it
+ *  touches, so a frame of it costs a handful of strokes. */
+export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState, now: number): OverlayResult {
+  ctx.clearRect(0, 0, cam.width, cam.height);
+  const model = scene.model;
+  if (!model) return { live: false, slow: false };
+  let breathing = false, fast = false;
+  const inView = (p: Point, pad: number) => p.x >= -pad && p.y >= -pad && p.x <= cam.width + pad && p.y <= cam.height + pad;
+
+  for (const id of scene.activeIds()) {
+    const m = model.nodes.get(id)!;
+    if (m.hidden) continue;
+    const p = scene.pos.get(id);
+    if (!p) continue;
+    const c = cam.toScreen(p);
+    const r = screenRadius(m, cam);
+    if (!inView(c, r + 12)) continue;
+    breathing = true;
+    // A ring around the node, the breathing halo of aim-fal.12 (the node itself is on the scene).
+    const b = 0.5 + 0.5 * Math.sin((now / 4000) * Math.PI * 2);
+    const w = 4 + 3 * b;
+    ctx.globalAlpha = (scene.alpha.get(id) ?? 1) * (m.faded ? FADED : 1) * (0.14 + 0.18 * b);
+    ctx.strokeStyle = pal.active;
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, r + w / 2, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  for (const [id, list] of st.sessions) {
+    const act = activity(list);
+    const m = model.nodes.get(id);
+    const p = scene.pos.get(id);
+    if (!act || !m || m.hidden || !p) continue;
+    fast = true;
+    const c = cam.toScreen(p);
+    const r = screenRadius(m, cam);
+    if (inView(c, r + 30)) drawActivity(ctx, c, r, act, pal, now);
+  }
+  drawEdgePulses(ctx, scene, cam, pal, st, now);
 
   if (st.pulse) {
     const t = (now - st.pulse.start) / 1200;
     const p = scene.pos.get(st.pulse.id);
     const m = model.nodes.get(st.pulse.id);
+    if (t < 1) fast = true;
     if (t >= 0 && t < 1 && p && m) {
       const c = cam.toScreen(p);
       ctx.strokeStyle = pal.me;
@@ -186,10 +302,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
       ctx.globalAlpha = 1;
     }
   }
-
-  drawLabels(ctx, scene, cam, pal, st);
-  if (st.notes?.length) drawNotes(ctx, scene, cam, pal, st.notes);
-  drawEdgePulses(ctx, scene, cam, pal, st, now);
+  return { live: breathing || fast, slow: !fast };
 }
 
 /** Marker-tool notes: a small pin where each was made, riding along with its node. */
@@ -300,7 +413,7 @@ function withAlpha(hex: string, a: number): string {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a.toFixed(3)})`;
 }
 
-function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: number, pal: Palette, now: number): void {
+function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: number, pal: Palette): void {
   const circle = (rad: number) => {
     ctx.beginPath();
     ctx.arc(c.x, c.y, rad, 0, Math.PI * 2);
@@ -324,20 +437,12 @@ function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: numb
       circle(r);
       ctx.fill();
       break;
-    case "active": {
-      // Breathing (aim-fal.12): slow, faint and in the node's own colour, so it never reads as session activity,
-      // which turns arcs or sends out rings in the session colours.
-      const breathe = 0.5 + 0.5 * Math.sin((now / 4000) * Math.PI * 2);
+    case "active":
+      // The breathing halo of aim-fal.12 is on the overlay.
       ctx.fillStyle = pal.active;
-      ctx.save();
-      ctx.globalAlpha *= 0.14 + 0.18 * breathe;
-      circle(r + 4 + 3 * breathe);
-      ctx.fill();
-      ctx.restore();
       circle(r);
       ctx.fill();
       break;
-    }
     case "ready":
       ctx.fillStyle = pal.ready;
       ctx.save();
@@ -435,42 +540,69 @@ function labelPriority(m: ModelNode, st: RenderState): number {
   }
 }
 
-function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState): void {
+// Text widths by font and text: measureText is the costliest call per label.
+const widths = new Map<string, number>();
+function textWidth(ctx: CanvasRenderingContext2D, font: string, text: string): number {
+  const k = `${font}|${text}`;
+  let w = widths.get(k);
+  if (w === undefined) {
+    if (widths.size > 20000) widths.clear();
+    ctx.font = font;
+    w = ctx.measureText(text).width;
+    widths.set(k, w);
+  }
+  return w;
+}
+
+function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState, scr: Map<string, Point>): void {
   const model = scene.model!;
-  const candidates: { m: ModelNode; pri: number }[] = [];
+  const candidates: { m: ModelNode; pri: number; c: Point }[] = [];
   for (const id of scene.drawOrder()) {
     const m = model.nodes.get(id)!;
     if (m.hidden) continue;
+    const c = scr.get(id)!;
+    if (c.x < -200 || c.y < -50 || c.x > cam.width + 200 || c.y > cam.height + 50) continue;
     const pri = labelPriority(m, st);
     const r = nodeRadius(m) * cam.k;
     // Level of detail: the closer you zoom, the more labels show.
-    const show = pri === 0 || (pri === 1 && cam.k > 0.12) || (pri <= 4 && r >= 4) || r >= 6.5 || (m.satelliteOf && r >= 3.5);
-    if (show) candidates.push({ m, pri });
+    const show = st.moving
+      ? pri <= 1 && (pri === 0 || cam.k > 0.12)
+      : pri === 0 || (pri === 1 && cam.k > 0.12) || (pri <= 4 && r >= 4) || r >= 6.5 || (m.satelliteOf && r >= 3.5);
+    if (show) candidates.push({ m, pri, c });
   }
   candidates.sort((a, b) => a.pri - b.pri);
-  const placed: [number, number, number, number][] = [];
+  // Placed label boxes on a grid of 64 px cells, so a collision test looks at neighbours only.
+  const CELL = 64;
+  const grid = new Map<number, [number, number, number, number][]>();
+  const cells = (b: [number, number, number, number], f: (k: number) => boolean | void): boolean => {
+    for (let cx = Math.floor(b[0] / CELL); cx <= Math.floor(b[2] / CELL); cx++)
+      for (let cy = Math.floor(b[1] / CELL); cy <= Math.floor(b[3] / CELL); cy++) if (f((cx + 1000) * 4096 + cy + 1000)) return true;
+    return false;
+  };
   ctx.textAlign = "center";
   ctx.textBaseline = "top";
-  for (const { m, pri } of candidates) {
-    const p = scene.pos.get(m.node.id);
-    if (!p) continue;
-    const c = cam.toScreen(p);
-    if (c.x < -200 || c.y < -50 || c.x > cam.width + 200 || c.y > cam.height + 50) continue;
+  ctx.lineWidth = 3;
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = pal.bg;
+  for (const { m, pri, c } of candidates) {
     const r = screenRadius(m, cam);
     const big = pri === 1;
-    ctx.font = `${big ? "600 13px" : m.satelliteOf ? "10.5px" : "11.5px"} system-ui, sans-serif`;
+    const font = `${big ? "600 13px" : m.satelliteOf ? "10.5px" : "11.5px"} system-ui, sans-serif`;
     const max = pri === 0 ? 70 : big ? 40 : 32;
     let text = m.node.title.length > max ? m.node.title.slice(0, max - 1).trimEnd() + "…" : m.node.title;
     if (pri === 0) text = `${m.node.id} · ${text}`;
-    const w = ctx.measureText(text).width;
+    const w = textWidth(ctx, font, text);
     const h = big ? 16 : 14;
     const box: [number, number, number, number] = [c.x - w / 2 - 2, c.y + r + 3, c.x + w / 2 + 2, c.y + r + 3 + h];
-    if (pri !== 0 && placed.some((q) => box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1])) continue;
-    placed.push(box);
+    const hit = (k: number) => grid.get(k)?.some((q) => box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1]);
+    if (pri !== 0 && cells(box, hit)) continue;
+    cells(box, (k) => {
+      const l = grid.get(k);
+      if (l) l.push(box);
+      else grid.set(k, [box]);
+    });
+    ctx.font = font;
     ctx.globalAlpha = (scene.alpha.get(m.node.id) ?? 1) * (m.visual === "done" || m.visual === "deferred" ? 0.7 : 1) * (m.faded && pri !== 0 ? 0.45 : 1);
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = pal.bg;
-    ctx.lineJoin = "round";
     ctx.strokeText(text, c.x, box[1]);
     ctx.fillStyle = m.visual === "done" || m.visual === "deferred" ? pal.textMuted : pal.text;
     ctx.fillText(text, c.x, box[1]);

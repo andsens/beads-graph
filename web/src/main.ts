@@ -6,7 +6,7 @@ import { Minimap } from "./minimap";
 import { buildModel } from "./model";
 import { Panel } from "./panel";
 import { readParams, writeParams, type ViewParams } from "./params";
-import { hitTest, render, type RenderState } from "./render";
+import { hitTest, render, renderOverlay, type RenderState } from "./render";
 import { Scene } from "./scene";
 import { askNote, fetchNotes, postNote, type Note } from "./dev";
 import { applyView, ideaView } from "./scope";
@@ -16,6 +16,8 @@ import type { Session, ThemeMode } from "./types";
 const params = readParams(location.search);
 const canvas = document.getElementById("graph") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d")!;
+const overlay = document.getElementById("overlay") as HTMLCanvasElement;
+const octx = overlay.getContext("2d")!;
 const cam = new Camera();
 const scene = new Scene();
 const state: RenderState = { sessions: new Map() };
@@ -295,8 +297,8 @@ function status(): void {
 function resize(): void {
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth, h = canvas.clientHeight;
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
+  canvas.width = overlay.width = Math.round(w * dpr);
+  canvas.height = overlay.height = Math.round(h * dpr);
   cam.width = w;
   cam.height = h;
   invalidate();
@@ -548,40 +550,54 @@ document.getElementById("legend-toggle")!.addEventListener("click", () => {
 
 // --- Frame loop ------------------------------------------------------------------------------------------
 
-/** A session works on a node that this scope shows: its node is animated (aim-fal.11). */
-function isActive(s: Session): boolean {
-  if (s.state !== "running" && s.state !== "waiting") return false;
-  const m = scene.model?.nodes.get(s.nodeId);
-  return !!m && !m.hidden;
-}
-
-/** An in-progress node this scope shows: it breathes (aim-fal.12). */
-function breathing(): boolean {
-  for (const m of scene.model?.nodes.values() ?? []) if (m.visual === "active" && !m.hidden) return true;
-  return false;
-}
-
-let lastDraw = 0;
+const MOTION_SETTLE = 150;
+let lastCam = { x: NaN, y: NaN, k: NaN };
+let lastCamMove = -Infinity;
+let settleTimer: number | undefined;
+let overlayLive = true;
+let overlaySlow = false;
+let lastOverlay = 0;
+let slowTimer: number | undefined;
 
 function frame(now: number): void {
   frameRequested = false;
   // Step both; a camera move must not pause a reflow.
   const camMoving = cam.step(now);
   const sceneMoving = scene.step(now);
-  const live = sessions.some(isActive) || (state.pulse !== undefined && now - state.pulse.start < 1300);
-  const breathes = breathing();
-  // Without movement, activity or breathing the loop stops; invalidate() starts it again.
-  if (camMoving || sceneMoving || live || breathes || scene.busy) schedule();
-  // Breathing alone is slow: about 20 frames a second are plenty.
-  const breathFrame = breathes && now - lastDraw >= 50;
-  if (dirty || camMoving || sceneMoving || live || breathFrame) {
+  const sceneDirty = dirty || camMoving || sceneMoving;
+  const dpr = window.devicePixelRatio || 1;
+  const pal = palettes[theme()];
+  // The scene only when something changed. While the camera moves the frame is a lighter one (dashes and minor
+  // labels cost most of a frame at 1300 nodes); MOTION_SETTLE after it stops comes the full one.
+  if (cam.x !== lastCam.x || cam.y !== lastCam.y || cam.k !== lastCam.k) {
+    lastCam = { x: cam.x, y: cam.y, k: cam.k };
+    lastCamMove = now;
+    window.clearTimeout(settleTimer);
+    settleTimer = window.setTimeout(invalidate, MOTION_SETTLE);
+  }
+  if (sceneDirty) {
     dirty = false;
-    lastDraw = now;
-    const dpr = window.devicePixelRatio || 1;
+    state.moving = now - lastCamMove < MOTION_SETTLE;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const pal = palettes[theme()];
-    render(ctx, scene, cam, pal, state, now);
+    render(ctx, scene, cam, pal, state);
     minimap.draw(scene, pal);
+  }
+  // The overlay after the scene moved, or while something on it animates: activity every frame, breathing
+  // alone at about 20 frames a second.
+  if (sceneDirty || (overlayLive && (!overlaySlow || now - lastOverlay >= 48))) {
+    lastOverlay = now;
+    octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const r = renderOverlay(octx, scene, cam, pal, state, now);
+    overlayLive = r.live;
+    overlaySlow = r.slow;
+  }
+  // Without movement or animation on screen the loop stops; invalidate() starts it again.
+  if (camMoving || sceneMoving || scene.busy || (overlayLive && !overlaySlow)) schedule();
+  else if (overlayLive && slowTimer === undefined) {
+    slowTimer = window.setTimeout(() => {
+      slowTimer = undefined;
+      schedule();
+    }, 50);
   }
 }
 
