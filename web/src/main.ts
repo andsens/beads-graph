@@ -101,6 +101,8 @@ function isHidden(id: string): boolean {
 }
 
 function select(id: string | undefined): void {
+  // The second click of a double click lands here too: selecting what is selected changes nothing.
+  if (id === state.selected) return;
   state.selected = id;
   // The URL is the deep link: it follows the node you look at, and keeps it when you close the panel.
   if (id) {
@@ -324,6 +326,7 @@ const endPointer = (e: PointerEvent) => {
     if (pointers.size === 0) gesture = undefined;
     return;
   }
+  lastGestureMoved = gesture.moved;
   if (!gesture.moved && markerOn) void annotate(gesture.startX, gesture.startY, gesture.id);
   else if (!gesture.moved) select(gesture.id);
   else if (gesture.kind === "drag") scene.endDrag();
@@ -332,6 +335,26 @@ const endPointer = (e: PointerEvent) => {
   invalidate();
 };
 canvas.addEventListener("pointerup", endPointer);
+
+// A double click on a node opens its session in the host (contract section 4). The single clicks before it only
+// select the node, once.
+let lastGestureMoved = false;
+canvas.addEventListener("dblclick", (e) => {
+  if (markerOn || lastGestureMoved || !host.can("open-session")) return;
+  const p = local(e);
+  const id = hitTest(scene, cam, p.x, p.y);
+  const s = id ? sessionToOpen(id) : undefined;
+  if (s) host.openSession(s.id);
+});
+
+/** Of the sessions on a node, the one that most needs a look: waiting, running, idle, then the rest; within a
+ *  state the last in the host's list. */
+function sessionToOpen(nodeId: string): Session | undefined {
+  const rank = (st: string) => ({ waiting: 0, running: 1, idle: 2 })[st] ?? 3;
+  let best: Session | undefined;
+  for (const s of sessions) if (s.nodeId === nodeId && (!best || rank(s.state) <= rank(best.state))) best = s;
+  return best;
+}
 canvas.addEventListener("pointercancel", endPointer);
 canvas.addEventListener("pointerleave", () => {
   if (state.hovered && !gesture) {

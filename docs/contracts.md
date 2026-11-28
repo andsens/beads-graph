@@ -158,6 +158,10 @@ place (a machine name); the view only displays it.
 
 The view sends only types the host listed in `capabilities`.
 
+A double click on a node sends `open-session` for its session; of several, the one that most needs a look: `waiting`,
+then `running`, then `idle`, before `done` and `failed`, and within a state the last in the host's `sessions` list. A
+node without a session, or a host without `open-session`, gets nothing beyond what the single click does.
+
 ## 5. Sessions and nodes
 
 Which session works on which node is the bridge's knowledge, not the graph's: issues travel between machines and
