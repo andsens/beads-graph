@@ -13,6 +13,12 @@ export interface Palette {
   ready: string;
   waiting: string;
   deferred: string;
+  /** Full-size nodes in the grey states (aim-fal.19): done filled with a border, blocked and open decisions
+   *  hollow with a solid border, deferred hollow with a dashed one; each border stands out from the background. */
+  doneFill: string;
+  doneStroke: string;
+  waitingStroke: string;
+  deferredStroke: string;
   me: string;
   selection: string;
   session: Record<string, string>;
@@ -33,6 +39,10 @@ export const palettes: Record<ThemeMode, Palette> = {
     ready: "#2563eb",
     waiting: "#6b7280",
     deferred: "#a8adb6",
+    doneFill: "#c3c8cf",
+    doneStroke: "#6f7682",
+    waitingStroke: "#4b5260",
+    deferredStroke: "#8a909b",
     me: "#ea580c",
     selection: "#111827",
     session: { running: "#16a34a", waiting: "#ea580c", idle: "#9ca3af", failed: "#dc2626", done: "#64748b" },
@@ -51,6 +61,10 @@ export const palettes: Record<ThemeMode, Palette> = {
     ready: "#60a5fa",
     waiting: "#9ca3af",
     deferred: "#5b616c",
+    doneFill: "#4a5261",
+    doneStroke: "#a7afbc",
+    waitingStroke: "#c3c9d2",
+    deferredStroke: "#7f8693",
     me: "#fb923c",
     selection: "#f9fafb",
     session: { running: "#4ade80", waiting: "#fb923c", idle: "#6b7280", failed: "#f87171", done: "#94a3b8" },

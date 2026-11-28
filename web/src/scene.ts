@@ -127,6 +127,19 @@ export class Scene {
   /** Bumped whenever a drawn position changes, for caches of what positions draw (the minimap). */
   version = 0;
 
+  /** Where a node comes to rest once the reflow is over: like target(), but a satellite goes round where its
+   *  governor will rest, not where the governor is drawn now (for framing the camera during a reflow). */
+  restingTarget(id: string): Point {
+    const m = this.model!.nodes.get(id)!;
+    const s = this.stored.get(id);
+    if (m.satelliteOf && !s?.pinned) {
+      const g = this.restingTarget(m.satelliteOf);
+      const o = this.ideal!.satellites.get(id)!;
+      return { x: g.x + o.x, y: g.y + o.y };
+    }
+    return this.target(id);
+  }
+
   /** Advances the reflow; true while something still moves. */
   step(now: number): boolean {
     if (!this.model || !this.animating) return false;

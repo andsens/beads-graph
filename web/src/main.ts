@@ -128,7 +128,7 @@ function refreshPanel(): void {
 }
 
 function centreOn(id: string): void {
-  const p = scene.target(id);
+  const p = scene.restingTarget(id);
   cam.moveTo(p.x, p.y, Math.max(cam.k, 0.8));
 }
 
@@ -145,7 +145,7 @@ function focusOn(id: string, instant = false): void {
   };
   visit(id);
   const b = scene.targetBounds(ids)!;
-  const p = scene.target(id);
+  const p = scene.restingTarget(id);
   // Centre on the node itself, wide enough to take in its subtree.
   const hw = Math.max(p.x - b[0], b[2] - p.x, 120);
   const hh = Math.max(p.y - b[1], b[3] - p.y, 120);

@@ -503,70 +503,74 @@ function withAlpha(hex: string, a: number): string {
 }
 
 function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: number, pal: Palette): void {
-  const circle = (rad: number) => {
+  const decision = isDecision(m);
+  const shape = (rad: number) => {
     ctx.beginPath();
-    ctx.arc(c.x, c.y, rad, 0, Math.PI * 2);
+    if (decision) {
+      const d = rad * 1.25;
+      ctx.moveTo(c.x, c.y - d);
+      ctx.lineTo(c.x + d, c.y);
+      ctx.lineTo(c.x, c.y + d);
+      ctx.lineTo(c.x - d, c.y);
+      ctx.closePath();
+    } else {
+      ctx.arc(c.x, c.y, rad, 0, Math.PI * 2);
+    }
   };
-  if (m.satelliteOf || m.node.type === "decision") {
-    // Decisions: small, a diamond so they read as a different kind of thing.
-    const open = m.node.status !== "closed";
-    ctx.fillStyle = m.openDecision ? pal.me : open ? pal.waiting : pal.done;
-    ctx.beginPath();
-    ctx.moveTo(c.x, c.y - r * 1.25);
-    ctx.lineTo(c.x + r * 1.25, c.y);
-    ctx.lineTo(c.x, c.y + r * 1.25);
-    ctx.lineTo(c.x - r * 1.25, c.y);
-    ctx.closePath();
+  // A ring in the background colour first, so nodes that touch or overlap stay apart (aim-fal.19).
+  shape(r);
+  ctx.strokeStyle = pal.bg;
+  ctx.lineWidth = 4;
+  ctx.lineJoin = "round";
+  ctx.stroke();
+  // Then the fill and a border, both by state; every grey state has its own look and a border that stands out
+  // from the background.
+  let fill: string | undefined, stroke: string | undefined, width = 1.5, dash: number[] | undefined, alpha = 1;
+  if (decision) {
+    if (m.openDecision) [fill, stroke] = [pal.me, pal.bg];
+    else if (m.node.status !== "closed") [fill, stroke] = [pal.bg, pal.waitingStroke]; // open: hollow
+    else [fill, stroke] = [pal.doneFill, pal.doneStroke];
+  } else {
+    switch (m.visual) {
+      case "done":
+        [fill, stroke, width] = [pal.doneFill, pal.doneStroke, 1.25];
+        break;
+      case "active":
+        // The breathing halo of aim-fal.12 is on the overlay.
+        fill = pal.active;
+        break;
+      case "ready":
+        ctx.fillStyle = pal.ready;
+        ctx.save();
+        ctx.globalAlpha *= 0.2;
+        shape(r + 5);
+        ctx.fill();
+        ctx.restore();
+        fill = pal.ready;
+        break;
+      case "waiting":
+        [fill, stroke] = [pal.bg, pal.waitingStroke];
+        break;
+      case "deferred":
+        [fill, stroke, width, dash, alpha] = [pal.bg, pal.deferredStroke, 1.25, [2.5, 2.5], 0.85];
+        break;
+    }
+  }
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  shape(r);
+  if (fill) {
+    ctx.fillStyle = fill;
     ctx.fill();
-    return;
   }
-  switch (m.visual) {
-    case "done":
-      ctx.fillStyle = pal.done;
-      circle(r);
-      ctx.fill();
-      break;
-    case "active":
-      // The breathing halo of aim-fal.12 is on the overlay.
-      ctx.fillStyle = pal.active;
-      circle(r);
-      ctx.fill();
-      break;
-    case "ready":
-      ctx.fillStyle = pal.ready;
-      ctx.save();
-      ctx.globalAlpha *= 0.2;
-      circle(r + 5);
-      ctx.fill();
-      ctx.restore();
-      circle(r);
-      ctx.fill();
-      break;
-    case "waiting":
-      ctx.save();
-      ctx.globalAlpha *= 0.75;
-      ctx.fillStyle = pal.bg;
-      circle(r);
-      ctx.fill();
-      ctx.strokeStyle = pal.waiting;
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-      ctx.restore();
-      break;
-    case "deferred":
-      ctx.save();
-      ctx.globalAlpha *= 0.6;
-      ctx.fillStyle = pal.bg;
-      circle(r);
-      ctx.fill();
-      ctx.strokeStyle = pal.deferred;
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([2.5, 2.5]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
-      break;
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = width;
+    if (dash) ctx.setLineDash(dash);
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
+  ctx.restore();
 }
 
 function drawMeMarker(ctx: CanvasRenderingContext2D, c: Point, r: number, pal: Palette): void {
