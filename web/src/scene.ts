@@ -25,6 +25,28 @@ export class Scene {
     this.stored = new Map(Object.entries(layout.positions));
   }
 
+  /** A layout change from the core (an agent placed nodes, another tab moved them): keep it, and move what it
+   *  touches there. False when nothing drawn moves. */
+  applyStored(positions: Record<string, StoredPosition | null>, replace = false): boolean {
+    if (replace) this.stored = new Map();
+    let changed = replace;
+    for (const [id, p] of Object.entries(positions)) {
+      const had = this.stored.get(id);
+      if (p === null) {
+        changed ||= had !== undefined;
+        this.stored.delete(id);
+        continue;
+      }
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+      changed ||= !had || had.x !== p.x || had.y !== p.y || had.pinned !== p.pinned;
+      this.stored.set(id, { x: p.x, y: p.y, pinned: !!p.pinned });
+    }
+    if (!changed || !this.model) return false;
+    // Animate from where things are drawn to where they now go; a node being dragged stays under the pointer.
+    this.setModel(this.model);
+    return true;
+  }
+
   /** A new graph: compute the ideal layout and animate every node from where it is (or was) to where it goes. */
   setModel(model: Model, instant = false): void {
     const prev = this.pos;

@@ -1,5 +1,5 @@
 // The core HTTP API of docs/contracts.md, section 2. Paths are relative so the view works under any prefix.
-import type { Graph, Layout } from "./types";
+import type { Graph, Layout, StoredPosition } from "./types";
 
 /** The whole graph, or with `repo` the part of it that belongs to that repository, as the JSON text the core
  *  sent: the caller compares it with the last one before parsing. */
@@ -21,16 +21,30 @@ export async function fetchLayout(): Promise<Layout> {
   }
 }
 
-export async function putLayout(layout: Layout): Promise<void> {
+/** What changed in the layout: positions set, or dropped (`null`). */
+export type LayoutChange = Record<string, StoredPosition | null>;
+
+/** Sends only what this view changed (contract section 2): agents place nodes through the core too, and a whole-map
+ *  PUT would write this view's older positions over theirs. */
+export async function patchLayout(positions: LayoutChange): Promise<boolean> {
   try {
-    await fetch("api/layout", {
-      method: "PUT",
+    const res = await fetch("api/layout", {
+      method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(layout),
+      body: JSON.stringify({ positions }),
     });
+    return res.ok;
   } catch {
-    // Positions are a convenience; a failed write only costs the next load its animation start.
+    // Positions are a convenience; a failed write is tried again with the next change.
+    return false;
   }
+}
+
+/** An `event: layout` (contract section 2): a change to apply, the whole layout (`replace`), or undefined when the
+ *  view missed changes and fetches the layout whole. */
+export interface LayoutEvent {
+  replace?: boolean;
+  positions: LayoutChange;
 }
 
 export interface StoredCamera {
@@ -61,10 +75,21 @@ export function putCamera(view: string, c: StoredCamera, keepalive = false): voi
   }).catch(() => {});
 }
 
-/** Calls onChange after every `event: graph`, and onReload after every `event: reload` (dev mode: the view was rebuilt). */
-export function watchEvents(onChange: () => void, onReload: () => void): void {
+/** Calls onChange after every `event: graph`, onLayout after every `event: layout`, and onReload after every
+ *  `event: reload` (dev mode: the view was rebuilt). */
+export function watchEvents(onChange: () => void, onLayout: (e: LayoutEvent | undefined) => void, onReload: () => void): void {
   if (typeof EventSource === "undefined") return;
   const es = new EventSource("api/events");
   es.addEventListener("graph", () => onChange());
+  es.addEventListener("layout", (ev) => {
+    let e: LayoutEvent | undefined;
+    try {
+      const data = (ev as MessageEvent<string>).data;
+      e = data ? (JSON.parse(data) as LayoutEvent) : undefined;
+    } catch {
+      e = undefined;
+    }
+    onLayout(e && typeof e.positions === "object" && e.positions ? e : undefined);
+  });
   es.addEventListener("reload", () => onReload());
 }

@@ -30,8 +30,8 @@ let layout = process.env.LAYOUT ? JSON.parse(readFileSync(process.env.LAYOUT, "u
 const listeners = new Set();
 let counter = 0;
 
-function broadcast(event) {
-  for (const l of listeners) l.write(`event: ${event}\ndata:\n\n`);
+function broadcast(event, data = "") {
+  for (const l of listeners) l.write(`event: ${event}\ndata:${data ? " " + data : ""}\n\n`);
 }
 
 // Reload only when the bundle really changed: serving can rebuild without any edit.
@@ -139,6 +139,17 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "PUT") {
       layout = JSON.parse(await body(req));
       res.writeHead(204).end();
+      broadcast("layout", JSON.stringify({ replace: true, positions: layout.positions }));
+      return;
+    }
+    if (req.method === "PATCH") {
+      const { positions = {} } = JSON.parse(await body(req));
+      for (const [id, p] of Object.entries(positions)) {
+        if (p === null) delete layout.positions[id];
+        else layout.positions[id] = p;
+      }
+      res.writeHead(204).end();
+      broadcast("layout", JSON.stringify({ positions }));
       return;
     }
   }

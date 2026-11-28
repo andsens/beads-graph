@@ -1,4 +1,4 @@
-import { fetchCamera, fetchGraphText, fetchLayout, putCamera, putLayout, watchEvents } from "./api";
+import { fetchCamera, fetchGraphText, fetchLayout, type LayoutChange, type LayoutEvent, patchLayout, putCamera, watchEvents } from "./api";
 import type { Graph } from "./types";
 import { Camera } from "./camera";
 import { Host } from "./host";
@@ -162,19 +162,48 @@ function fitAll(instant = false): void {
 
 // --- Loading ---------------------------------------------------------------------------------------------
 
-let lastPut = "";
+// What the core holds, as far as this view knows: what it loaded, what it sent, and what came in as layout events.
+// The view sends only the difference (aim-fal.21), so positions agents place through the core survive an open tab.
+let known = new Map<string, string>();
 let putTimer: number | undefined;
+const posKey = (p: { x: number; y: number; pinned: boolean }) => `${p.x},${p.y},${p.pinned ? 1 : 0}`;
+
+/** Sends what changed since the core last heard from or told this view. */
+async function sendLayout(): Promise<void> {
+  if (!scene.model) return;
+  const snap = scene.snapshot();
+  const change: LayoutChange = {};
+  let any = false;
+  for (const [id, p] of Object.entries(snap.positions)) {
+    if (known.get(id) === posKey(p)) continue;
+    change[id] = p;
+    any = true;
+  }
+  if (!any) return;
+  for (const [id, p] of Object.entries(change)) known.set(id, posKey(p!));
+  if (!(await patchLayout(change))) for (const id of Object.keys(change)) known.delete(id);
+}
+
 // One global layout (aim-y1f0): every scope lays out and stores the whole graph, so all of them share the positions.
 scene.onSettled = () => {
   window.clearTimeout(putTimer);
-  putTimer = window.setTimeout(() => {
-    const snap = scene.snapshot();
-    const body = JSON.stringify(snap);
-    if (body === lastPut) return;
-    lastPut = body;
-    void putLayout(snap);
-  }, 400);
+  putTimer = window.setTimeout(() => void sendLayout(), 400);
 };
+
+/** An `event: layout`: apply the change and remember it as the core's, so it isn't sent back. */
+async function applyLayout(e: LayoutEvent | undefined): Promise<void> {
+  if (!e) {
+    // Missed changes: take the layout whole.
+    const layout = await fetchLayout();
+    e = { replace: true, positions: layout.positions };
+  }
+  if (e.replace) known = new Map();
+  for (const [id, p] of Object.entries(e.positions)) {
+    if (p) known.set(id, posKey(p));
+    else known.delete(id);
+  }
+  if (scene.applyStored(e.positions, e.replace)) invalidate();
+}
 
 let initial = true;
 let lastGraphKey = "";
@@ -246,7 +275,7 @@ async function load(first: boolean): Promise<void> {
     const repoPart = repoText === undefined ? undefined : (JSON.parse(repoText) as Graph);
     if (layout) {
       scene.loadStored(layout);
-      lastPut = JSON.stringify(layout);
+      known = new Map(Object.entries(layout.positions).map(([id, p]) => [id, posKey(p)]));
     }
     const model = buildModel(graph, params.me);
     if (params.scope === "idea") {
@@ -692,14 +721,7 @@ interface Resume {
 async function reloadView(): Promise<void> {
   // Write the positions first, so the reloaded view starts where this one ends.
   window.clearTimeout(putTimer);
-  if (scene.model) {
-    const snap = scene.snapshot();
-    const body = JSON.stringify(snap);
-    if (body !== lastPut) {
-      lastPut = body;
-      await putLayout(snap);
-    }
-  }
+  await sendLayout();
   const r: Resume = { url: location.href, at: Date.now(), x: cam.x, y: cam.y, k: cam.k, selected: state.selected };
   try {
     sessionStorage.setItem(RESUME_KEY, JSON.stringify(r));
@@ -725,7 +747,7 @@ function takeResume(): Resume | undefined {
 status();
 void load(true).finally(() => {
   void loadDev();
-  watchEvents(scheduleReload, () => void reloadView());
+  watchEvents(scheduleReload, (e) => void applyLayout(e), () => void reloadView());
   host.ready();
 });
 invalidate();

@@ -12,7 +12,7 @@ npm run dev        # http://127.0.0.1:8000/ and the stub host at /dev/host.html
 ```
 
 `npm run dev` serves the view behind a stub of the core API (section 2): `docs/fixtures/graph.json` as the graph,
-the layout in memory, `event: graph` on changes. `/dev/host.html` embeds the view in an iframe and plays the host
+the layout in memory (`PUT` and `PATCH`, with `event: layout`), `event: graph` on changes. `/dev/host.html` embeds the view in an iframe and plays the host
 side of section 4 with fake sessions: capabilities, theme, focus, session states, and buttons that change the
 in-memory graph (`POST /dev/mutate`, dev only) to watch reflows. `PORT` and `HOST` change the listen address.
 
@@ -36,8 +36,11 @@ its URL), camera and selection (from sessionStorage), and positions (written bef
   (and so where its slack sits) comes from a hash of its ID; a hash of the issue ID also offsets every node.
 - Decisions orbit the node they govern: their parent, else the node they are `related` to, else the node they
   block.
-- Every change animates from where nodes were. Positions go to `PUT /api/layout`; a node is pinned only when
-  dragged (a dragged sun takes its system along). "Tidy subtree" in the details panel drops the pins below a node.
+- Every change animates from where nodes were. The view sends only the positions it changed, with
+  `PATCH /api/layout`, and applies every `event: layout` as it comes (aim-fal.21): a node an agent places through
+  the core's MCP server moves there in an open view, and the view never writes its older position back. A node is
+  pinned only when dragged or placed (a dragged sun takes its system along). "Tidy subtree" in the details panel
+  drops the pins below a node.
 
 Each view (everything, a repo, an idea) reopens where it was left: the camera goes to the core per view
 (`/api/camera`) when it comes to rest and when the page hides, and comes back on load; a view never opened starts
