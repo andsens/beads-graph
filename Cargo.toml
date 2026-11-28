@@ -17,6 +17,7 @@ beads_rust = { git = "https://github.com/Dicklesworthstone/beads_rust", tag = "v
 anyhow = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 clap = { version = "4", features = ["derive"] }
+mime_guess = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The view from web/dist; build it first (npm run build in web/), the Nix package does

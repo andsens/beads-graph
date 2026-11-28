@@ -340,6 +340,7 @@ dependencies = [
  "beads_rust",
  "clap",
  "http-body-util",
+ "mime_guess",
  "rust-embed",
  "serde",
  "serde_json",

@@ -9,6 +9,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
+use beads_graph::dev::{Dev, file_under};
 use beads_graph::serve::{LayoutStore, router};
 use beads_graph::tracker::{Graph, Tracker, repo_label};
 use common::{Workspace, create, workspace};
@@ -16,7 +17,7 @@ use http_body_util::BodyExt;
 use tower::ServiceExt;
 
 fn app(ws: &Workspace) -> Router {
-    router(ws.tracker.clone(), store(ws)).unwrap()
+    router(ws.tracker.clone(), store(ws), None).unwrap()
 }
 
 fn store(ws: &Workspace) -> LayoutStore {
@@ -28,6 +29,21 @@ async fn send(app: &Router, req: Request<Body>) -> (StatusCode, Vec<u8>) {
     let status = res.status();
     let body = res.into_body().collect().await.unwrap().to_bytes().to_vec();
     (status, body)
+}
+
+/// Reads the event stream until `want` shows up
+async fn expect_frame(body: &mut Body, want: &str) {
+    let mut seen = String::new();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !seen.contains(want) {
+            let frame = body.frame().await.expect("stream ended").unwrap();
+            if let Ok(data) = frame.into_data() {
+                seen.push_str(&String::from_utf8_lossy(&data));
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no {want:?}; got {seen:?}"));
 }
 
 async fn get(app: &Router, uri: &str) -> (StatusCode, Vec<u8>) {
@@ -184,17 +200,85 @@ async fn events_after_a_write() {
         .await
         .unwrap();
 
-    let mut seen = String::new();
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while !seen.contains("event: graph\ndata:\n\n") {
-            let frame = body.frame().await.expect("stream ended").unwrap();
-            if let Ok(data) = frame.into_data() {
-                seen.push_str(&String::from_utf8_lossy(&data));
-            }
-        }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("no graph event after a write; got {seen:?}"));
+    expect_frame(&mut body, "event: graph\ndata:\n\n").await;
+}
+
+/// A web dir whose build (a shell line standing in for npm and esbuild) copies static/ and src/ into dist/, and fails
+/// when a source says "bad"
+fn web_dir() -> (tempfile::TempDir, Dev) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("src")).unwrap();
+    std::fs::create_dir_all(dir.path().join("static")).unwrap();
+    std::fs::write(dir.path().join("static/index.html"), "<p>dev view</p>").unwrap();
+    std::fs::write(dir.path().join("src/main.ts"), "one").unwrap();
+    let dev = Dev {
+        web_dir: dir.path().to_path_buf(),
+        build: [
+            "sh",
+            "-c",
+            "! grep -q bad src/* && rm -rf dist && mkdir dist && cp static/* dist/ && cat src/* > dist/app.js",
+        ]
+        .map(String::from)
+        .into(),
+        poll: Duration::from_millis(50),
+    };
+    (dir, dev)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dev_serves_from_disk_and_reloads_after_a_rebuild() {
+    let ws = workspace();
+    let (web, dev) = web_dir();
+    let app = router(ws.tracker.clone(), store(&ws), Some(dev)).unwrap();
+
+    // built at start, served from disk
+    let (status, body) = get(&app, "/").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, b"<p>dev view</p>");
+    assert_eq!(get(&app, "/app.js").await.1, b"one");
+    assert_eq!(get(&app, "/../Cargo.toml").await.0, StatusCode::NOT_FOUND);
+
+    let res = app
+        .clone()
+        .oneshot(Request::get("/api/events").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let mut events = res.into_body();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    std::fs::write(web.path().join("src/main.ts"), "two").unwrap();
+    expect_frame(&mut events, "event: reload\ndata:\n\n").await;
+    assert_eq!(get(&app, "/app.js").await.1, b"two");
+
+    // a failed rebuild sends nothing and leaves dist as it was; the next good one reloads again
+    std::fs::write(web.path().join("src/main.ts"), "bad").unwrap();
+    let quiet = tokio::time::timeout(Duration::from_millis(600), events.frame()).await;
+    assert!(quiet.is_err(), "a frame after a failed build: {quiet:?}");
+    assert_eq!(get(&app, "/app.js").await.1, b"two");
+    std::fs::write(web.path().join("static/index.html"), "<p>three</p>").unwrap();
+    std::fs::write(web.path().join("src/main.ts"), "three").unwrap();
+    expect_frame(&mut events, "event: reload\ndata:\n\n").await;
+    assert_eq!(get(&app, "/").await.1, b"<p>three</p>");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dev_fails_at_start_when_the_build_does() {
+    let ws = workspace();
+    let (_web, mut dev) = web_dir();
+    dev.build = ["sh", "-c", "exit 3"].map(String::from).into();
+    assert!(router(ws.tracker.clone(), store(&ws), Some(dev)).is_err());
+
+    let (_web, mut dev) = web_dir();
+    dev.web_dir = dev.web_dir.join("nope");
+    assert!(router(ws.tracker.clone(), store(&ws), Some(dev)).is_err());
+}
+
+#[test]
+fn dev_paths_stay_under_dist() {
+    let root = std::path::Path::new("/d");
+    assert_eq!(file_under(root, "a/b.js").unwrap(), root.join("a/b.js"));
+    assert_eq!(file_under(root, "./x").unwrap(), root.join("x"));
+    assert!(file_under(root, "a/../../etc/passwd").is_none());
+    assert!(file_under(root, "..").is_none());
 }
 
 /// The binary as a bridge starts it: the URL on the first line of stdout, the API behind it.

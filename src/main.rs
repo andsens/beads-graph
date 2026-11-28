@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use beads_graph::br::{BrTracker, Options};
+use beads_graph::dev::Dev;
 use beads_graph::serve::{self, LayoutStore};
 use beads_graph::tracker::Tracker;
 use clap::{Parser, Subcommand};
@@ -34,6 +35,10 @@ enum Command {
         /// Port to listen on (default: a free one)
         #[arg(long, default_value_t = 0)]
         port: u16,
+        /// Dev mode: serve the view from WEB_DIR/dist, rebuild it (npm run build) on every change to WEB_DIR/src or
+        /// WEB_DIR/static, and tell the open views to reload
+        #[arg(long, value_name = "WEB_DIR")]
+        dev: Option<PathBuf>,
     },
 }
 
@@ -63,13 +68,18 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             writeln!(out)?;
             Ok(())
         }
-        Command::Serve { db, port } => {
+        Command::Serve { db, port, dev } => {
             let tracker = BrTracker::open(Options {
                 db,
                 ..Options::default()
             })?;
             let layout = LayoutStore::for_workspace(tracker.beads_dir())?;
-            tokio::runtime::Runtime::new()?.block_on(serve::serve(tracker, layout, port))
+            tokio::runtime::Runtime::new()?.block_on(serve::serve(
+                tracker,
+                layout,
+                dev.map(Dev::new),
+                port,
+            ))
         }
     }
 }

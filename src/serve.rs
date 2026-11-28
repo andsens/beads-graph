@@ -19,6 +19,7 @@ use tokio::sync::{Mutex, broadcast};
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::{BroadcastStream, IntervalStream};
 
+use crate::dev::{self, Dev};
 use crate::tracker::{Graph, Tracker};
 
 /// The view, built by `npm run build` in web/ and embedded at compile time
@@ -119,18 +120,22 @@ fn state_home() -> Result<PathBuf> {
 struct AppState<T> {
     tracker: T,
     layout: LayoutStore,
-    changes: broadcast::Sender<()>,
+    /// SSE frames for every `/api/events` client
+    frames: broadcast::Sender<&'static str>,
+    /// The directory the view comes from in dev mode; the embedded copy otherwise
+    dist: Option<PathBuf>,
 }
 
 /// The API's router over a tracker. Starts one watcher on the tracker's changes and fans them out to every
-/// `/api/events` client; the watcher ends with the router.
-pub fn router<T>(tracker: T, layout: LayoutStore) -> Result<Router>
+/// `/api/events` client; the watcher ends with the router. With `dev`, builds the view once, serves it from disk and
+/// sends a reload after every rebuild.
+pub fn router<T>(tracker: T, layout: LayoutStore, dev: Option<Dev>) -> Result<Router>
 where
     T: Tracker + Clone + Send + Sync + 'static,
 {
-    let (changes, _) = broadcast::channel(16);
+    let (frames, _) = broadcast::channel(16);
     let rx = tracker.changes()?;
-    let weak = changes.downgrade();
+    let weak = frames.downgrade();
     // The tracker's receiver is blocking; a thread forwards it until the router (the only strong sender) is gone
     std::thread::Builder::new()
         .name("beads-graph-events".into())
@@ -138,30 +143,41 @@ where
             while rx.recv().is_ok() {
                 let Some(tx) = weak.upgrade() else { return };
                 // no subscribers is fine: nobody is watching right now
-                let _ = tx.send(());
+                let _ = tx.send(GRAPH_EVENT);
             }
         })?;
+    if let Some(dev) = &dev {
+        let weak = frames.downgrade();
+        dev.watch(move || {
+            let Some(tx) = weak.upgrade() else {
+                return false;
+            };
+            let _ = tx.send(RELOAD_EVENT);
+            true
+        })?;
+    }
 
     let state = Arc::new(AppState {
         tracker,
         layout,
-        changes,
+        frames,
+        dist: dev.map(|d| d.dist()),
     });
     Ok(Router::new()
         .route("/api/graph", get(graph::<T>))
         .route("/api/events", get(events::<T>))
         .route("/api/layout", get(get_layout::<T>).put(put_layout::<T>))
-        .fallback(get(view))
+        .fallback(get(view::<T>))
         .with_state(state))
 }
 
 /// Binds 127.0.0.1 on `port` (0: one the OS picks) and serves until the process ends. Prints `listening <url>` as the
 /// first line on stdout once the socket accepts connections.
-pub async fn serve<T>(tracker: T, layout: LayoutStore, port: u16) -> Result<()>
+pub async fn serve<T>(tracker: T, layout: LayoutStore, dev: Option<Dev>, port: u16) -> Result<()>
 where
     T: Tracker + Clone + Send + Sync + 'static,
 {
-    let app = router(tracker, layout)?;
+    let app = router(tracker, layout, dev)?;
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
         .with_context(|| format!("listening on 127.0.0.1:{port}"))?;
@@ -216,12 +232,21 @@ where
 
 /// Written out by hand: axum's `Event` drops an empty `data:` line, and EventSource dispatches no event without one
 const GRAPH_EVENT: &str = "event: graph\ndata:\n\n";
+/// Dev mode: the view was rebuilt
+const RELOAD_EVENT: &str = "event: reload\ndata:\n\n";
 /// A comment now and then, so proxies and the client see the connection alive
 const KEEP_ALIVE: &str = ":\n\n";
 
 async fn events<T>(State(s): State<Arc<AppState<T>>>) -> Response {
-    // A lagged receiver missed changes but still only needs to know there was one
-    let changes = BroadcastStream::new(s.changes.subscribe()).map(|_| GRAPH_EVENT);
+    // A lagged receiver missed frames; the view only needs to know there was a change. In dev mode a reload stands
+    // in for whatever was missed, since it refetches everything anyway.
+    let lagged = if s.dist.is_some() {
+        RELOAD_EVENT
+    } else {
+        GRAPH_EVENT
+    };
+    let changes =
+        BroadcastStream::new(s.frames.subscribe()).map(move |frame| frame.unwrap_or(lagged));
     let mut ticks = tokio::time::interval(Duration::from_secs(15));
     ticks.reset(); // the first tick would fire at once
     let keep_alive = IntervalStream::new(ticks).map(|_| KEEP_ALIVE);
@@ -250,18 +275,35 @@ async fn put_layout<T>(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn view(uri: Uri) -> Response {
+async fn view<T>(State(s): State<Arc<AppState<T>>>, uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
-    match View::get(path) {
-        Some(file) => (
-            [
-                (header::CONTENT_TYPE, file.metadata.mimetype().to_string()),
-                (header::CACHE_CONTROL, "no-cache".to_string()),
-            ],
-            file.data,
-        )
-            .into_response(),
-        None => StatusCode::NOT_FOUND.into_response(),
-    }
+    let (mime, data) = match &s.dist {
+        None => match View::get(path) {
+            Some(file) => (file.metadata.mimetype().to_string(), file.data.into_owned()),
+            None => return StatusCode::NOT_FOUND.into_response(),
+        },
+        Some(dist) => {
+            let Some(file) = dev::file_under(dist, path) else {
+                return StatusCode::NOT_FOUND.into_response();
+            };
+            match tokio::fs::read(&file).await {
+                Ok(data) => (
+                    mime_guess::from_path(&file)
+                        .first_or_octet_stream()
+                        .to_string(),
+                    data,
+                ),
+                Err(_) => return StatusCode::NOT_FOUND.into_response(),
+            }
+        }
+    };
+    (
+        [
+            (header::CONTENT_TYPE, mime),
+            (header::CACHE_CONTROL, "no-cache".to_string()),
+        ],
+        data,
+    )
+        .into_response()
 }

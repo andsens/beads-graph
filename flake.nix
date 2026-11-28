@@ -66,7 +66,7 @@
               ./tests
             ];
           };
-          cargoHash = "sha256-0L58Gclm72gG4PY2HjOZtpPxdyhoRJSCGJl2yvEhuiI=";
+          cargoHash = "sha256-jbKe1hpqxbCJqtn21ZvAdKk1wiVpN79EK4exLNH2tBs=";
           # rust-embed reads web/dist at compile time
           preBuild = ''
             mkdir -p web
