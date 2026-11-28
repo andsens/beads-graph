@@ -4,7 +4,8 @@
 // - Each subtree owns an angular sector of its parent's. A sector is sized by its capacity, which is the
 //   subtree's size plus slack, rounded up to a step of CAP_STEPS. A new child lands in the parent's slack;
 //   only when a capacity crosses a step does the sector grow, and then only it and its later siblings move
-//   (local rebalancing). Children keep the order of the graph JSON, the slack sits at the end.
+//   (local rebalancing). Children keep the order of the graph JSON; where in its sector a subtree starts
+//   (and so where its slack sits) comes from a hash of its ID, as does the starting angle of each sun.
 // - A deterministic offset from a hash of the issue ID on both axes keeps the picture irregular enough to
 //   remember.
 // - Decisions orbit the node they govern; with several suns (the everything scope) the suns are packed
@@ -95,14 +96,17 @@ export function computeLayout(model: Model): IdealLayout {
     });
     extents.set(root, Math.max(extents.get(root) ?? 0, reach));
 
+    // Children start at an angle of their own: the sector is rotated by a hashed fraction, cyclically, so the
+    // slack isn't always on the same side. A child that would straddle the end of the sector wraps whole.
     const total = caps.get(id)!;
-    let off = start;
+    let cum = unit(id, 4) * width;
     for (const c of m.children) {
       const cm = get(c);
       const w = (width * caps.get(c)!) / total;
+      if (cum >= width - 1e-9 || cum + w > width + 1e-9) cum = cum >= width - 1e-9 ? cum - width : 0;
       const step = RING * (cm.ring - m.ring) * (cm.doneSubtree ? DONE_COMPACTION : 1);
-      place(c, off, w, baseR + step, root);
-      off += w;
+      place(c, start + cum, w, baseR + step, root);
+      cum += w;
     }
   };
 

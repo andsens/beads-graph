@@ -26,8 +26,9 @@
 <aside>
   <h1>Stub host</h1>
   <h2>View URL</h2>
-  <label>scope <select id="scope"><option>everything</option><option>repo</option></select></label>
+  <label>scope <select id="scope"><option>everything</option><option>repo</option><option>idea</option></select></label>
   <input id="repo" type="text" placeholder="repo (owner/name)" value="orbit-online/agent-sandbox">
+  <input id="idParam" type="text" placeholder="id (issue ID, with scope=idea)" value="aim-fal">
   <input id="focusParam" type="text" placeholder="focus (issue ID)">
   <input id="me" type="text" placeholder="me" value="anders">
   <button id="reload">Reload view</button>
@@ -134,6 +135,7 @@ function viewUrl() {
   const q = new URLSearchParams();
   q.set("scope", $("#scope").value);
   if ($("#scope").value === "repo") q.set("repo", $("#repo").value);
+  if ($("#scope").value === "idea") q.set("id", $("#idParam").value);
   if ($("#focusParam").value) q.set("focus", $("#focusParam").value);
   if ($("#me").value) q.set("me", $("#me").value);
   if (document.body.classList.contains("dark")) q.set("theme", "dark");

@@ -122,3 +122,4 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
   flex: 1; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
   padding: 4px 6px; resize: vertical;
 }
+#toolbar button[hidden] { display: none; }

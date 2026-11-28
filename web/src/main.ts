@@ -4,9 +4,10 @@ import { Host } from "./host";
 import { Minimap } from "./minimap";
 import { buildModel } from "./model";
 import { Panel } from "./panel";
-import { readParams } from "./params";
+import { readParams, writeParams, type ViewParams } from "./params";
 import { hitTest, render, type RenderState } from "./render";
 import { Scene } from "./scene";
+import { ideaSlice } from "./scope";
 import { palettes } from "./theme";
 import type { Session, ThemeMode } from "./types";
 
@@ -48,6 +49,8 @@ const host = new Host({
   },
   focus(nodeId) {
     focusOn(nodeId);
+    params.focus = nodeId;
+    writeParams(params);
   },
   theme(mode) {
     hostTheme = mode;
@@ -66,12 +69,23 @@ const panel = new Panel(document.getElementById("panel")!, host, {
   close() {
     select(undefined);
   },
+  system(id) {
+    setView({ scope: "idea", id, focus: id });
+  },
+  isSun(id) {
+    return params.scope === "idea" && params.id === id;
+  },
 });
 
 const minimap = new Minimap(document.getElementById("minimap") as HTMLCanvasElement, cam, () => (dirty = true));
 
 function select(id: string | undefined): void {
   state.selected = id;
+  // The URL is the deep link: it follows the node you look at, and keeps it when you close the panel.
+  if (id) {
+    params.focus = id;
+    writeParams(params);
+  }
   refreshPanel();
   dirty = true;
 }
@@ -118,9 +132,15 @@ function fitAll(instant = false): void {
 
 let lastPut = "";
 let putTimer: number | undefined;
+// Positions are stored for the everything and repo scopes only: /api/layout takes no scope, and an idea's system
+// is laid out with its sun at the origin, which would overwrite the positions of the bigger picture.
+const persists = () => params.scope !== "idea";
+
 scene.onSettled = () => {
+  if (!persists()) return;
   window.clearTimeout(putTimer);
   putTimer = window.setTimeout(() => {
+    if (!persists()) return;
     const snap = scene.snapshot();
     const body = JSON.stringify(snap);
     if (body === lastPut) return;
@@ -129,19 +149,41 @@ scene.onSettled = () => {
   }, 400);
 };
 
+let initial = true;
+
+/** Switch scope in place; the address follows. */
+function setView(next: Partial<ViewParams>): void {
+  params.scope = next.scope ?? params.scope;
+  params.repo = next.repo;
+  params.id = next.id;
+  params.focus = next.focus;
+  writeParams(params);
+  void load(true);
+}
+
 async function load(first: boolean): Promise<void> {
   try {
     if (params.scope === "repo" && !params.repo) throw new Error("scope=repo needs a repo parameter (owner/name).");
-    const [graph, layout] = await Promise.all([fetchGraph(params), first ? fetchLayout() : Promise.resolve(undefined)]);
+    if (params.scope === "idea" && !params.id) throw new Error("scope=idea needs an id parameter (an issue ID).");
+    const [graph, layout] = await Promise.all([fetchGraph(params), first && persists() ? fetchLayout() : Promise.resolve(undefined)]);
     if (layout) {
       scene.loadStored(layout);
       lastPut = JSON.stringify(layout);
+    } else if (first) {
+      scene.loadStored({ positions: {} });
     }
-    scene.setModel(buildModel(graph, params.me), false);
+    if (params.scope === "idea") {
+      const slice = ideaSlice(graph, params.id!, params.me);
+      scene.setModel(buildModel(slice.graph, params.me, slice.faded), false);
+    } else {
+      scene.setModel(buildModel(graph, params.me), false);
+    }
     if (first) {
-      if (params.focus && scene.model!.nodes.has(params.focus)) focusOn(params.focus, true);
-      else fitAll(true);
+      if (params.focus && scene.model!.nodes.has(params.focus)) focusOn(params.focus, !scene.pos.size || initial);
+      else fitAll(initial);
+      initial = false;
     }
+    writeParams(params);
     if (state.selected && !scene.model!.nodes.has(state.selected)) state.selected = undefined;
     refreshPanel();
     status();
@@ -161,10 +203,11 @@ function showError(msg: string | undefined): void {
 function status(): void {
   const m = scene.model;
   const parts: string[] = [];
-  parts.push(params.scope === "repo" ? `repo ${params.repo ?? "?"}` : "everything");
+  parts.push(params.scope === "repo" ? `repo ${params.repo ?? "?"}` : params.scope === "idea" ? `idea ${params.id ?? "?"}` : "everything");
   if (m) parts.push(`${m.nodes.size} issues`);
   parts.push(host.embedded ? (host.name ? `host: ${host.name}` : "host: waiting…") : "read-only");
   document.getElementById("status")!.textContent = parts.join(" · ");
+  document.getElementById("everything")!.hidden = params.scope === "everything";
 }
 
 // --- Canvas size and input -------------------------------------------------------------------------------
@@ -325,6 +368,8 @@ document.getElementById("zoom-out")!.addEventListener("click", () => {
   dirty = true;
 });
 document.getElementById("fit")!.addEventListener("click", () => fitAll());
+const everything = document.getElementById("everything")!;
+everything.addEventListener("click", () => setView({ scope: "everything", focus: params.id ?? params.focus }));
 document.getElementById("legend-toggle")!.addEventListener("click", () => {
   const l = document.getElementById("legend")!;
   l.hidden = !l.hidden;

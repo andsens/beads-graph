@@ -64,7 +64,7 @@ export class Minimap {
       if (!m) continue;
       ctx.fillStyle =
         m.visual === "active" ? pal.active : m.visual === "ready" ? pal.ready : m.visual === "done" ? pal.done : pal.waiting;
-      ctx.globalAlpha = m.visual === "deferred" ? 0.4 : m.satelliteOf ? 0.5 : 0.9;
+      ctx.globalAlpha = (m.visual === "deferred" ? 0.4 : m.satelliteOf ? 0.5 : 0.9) * (m.faded ? 0.35 : 1);
       const r = !m.parent && m.children.length ? 2.5 : m.satelliteOf ? 0.8 : 1.4;
       ctx.beginPath();
       ctx.arc(tx(p.x), ty(p.y), r, 0, Math.PI * 2);

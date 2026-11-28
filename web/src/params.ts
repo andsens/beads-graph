@@ -1,9 +1,13 @@
-// The view URL of docs/contracts.md, section 3.
+// The view URL of docs/contracts.md, section 3. The URL is the deep link of the view: writeParams keeps scope,
+// repo, id and focus in the address as you navigate, leaving the other parameters as they were.
 import type { ThemeMode } from "./types";
 
+export type Scope = "everything" | "repo" | "idea";
+
 export interface ViewParams {
-  scope: "everything" | "repo";
+  scope: Scope;
   repo?: string;
+  id?: string;
   focus?: string;
   theme?: ThemeMode;
   me: string;
@@ -11,13 +15,27 @@ export interface ViewParams {
 
 export function readParams(search: string): ViewParams {
   const q = new URLSearchParams(search);
-  const scope = q.get("scope") === "repo" ? "repo" : "everything";
+  const s = q.get("scope");
+  const scope: Scope = s === "repo" || s === "idea" ? s : "everything";
   const theme = q.get("theme");
   return {
     scope,
     repo: q.get("repo") || undefined,
+    id: q.get("id") || undefined,
     focus: q.get("focus") || undefined,
     theme: theme === "light" || theme === "dark" ? theme : undefined,
     me: q.get("me") || "anders",
   };
+}
+
+export function writeParams(p: ViewParams): void {
+  const url = new URL(location.href);
+  const q = url.searchParams;
+  const set = (k: string, v: string | undefined) => (v ? q.set(k, v) : q.delete(k));
+  set("scope", p.scope === "everything" ? undefined : p.scope);
+  set("repo", p.scope === "repo" ? p.repo : undefined);
+  set("id", p.scope === "idea" ? p.id : undefined);
+  set("focus", p.focus);
+  const next = url.toString();
+  if (next !== location.href) history.replaceState(history.state, "", next);
 }

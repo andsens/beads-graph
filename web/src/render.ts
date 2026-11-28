@@ -69,7 +69,8 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
 
   const order = scene.drawOrder();
   const S = (id: string) => cam.toScreen(scene.pos.get(id) ?? { x: 0, y: 0 });
-  const alpha = (id: string) => scene.alpha.get(id) ?? 1;
+  const FADED = 0.3;
+  const alpha = (id: string) => (scene.alpha.get(id) ?? 1) * (model.nodes.get(id)?.faded ? FADED : 1);
 
   // Ring guides around each sun with planets: depth reads as distance.
   ctx.lineWidth = 1;
@@ -95,7 +96,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   ctx.beginPath();
   for (const id of order) {
     const m = model.nodes.get(id)!;
-    if (!m.parent || m.satelliteOf) continue;
+    if (!m.parent || m.satelliteOf || m.faded) continue;
     const a = S(m.parent);
     const b = S(id);
     ctx.moveTo(a.x, a.y);
@@ -312,6 +313,7 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 
 function labelPriority(m: ModelNode, st: RenderState): number {
   if (st.selected === m.node.id || st.hovered === m.node.id) return 0;
+  if (m.faded) return 9;
   if (!m.parent && !m.satelliteOf && m.children.length > 0) return 1;
   if (st.sessions.has(m.node.id) || m.waitsOnMe) return 2;
   switch (m.visual) {
@@ -354,7 +356,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
     const box: [number, number, number, number] = [c.x - w / 2 - 2, c.y + r + 3, c.x + w / 2 + 2, c.y + r + 3 + h];
     if (pri !== 0 && placed.some((q) => box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1])) continue;
     placed.push(box);
-    ctx.globalAlpha = (scene.alpha.get(m.node.id) ?? 1) * (m.visual === "done" || m.visual === "deferred" ? 0.7 : 1);
+    ctx.globalAlpha = (scene.alpha.get(m.node.id) ?? 1) * (m.visual === "done" || m.visual === "deferred" ? 0.7 : 1) * (m.faded && pri !== 0 ? 0.45 : 1);
     ctx.lineWidth = 3;
     ctx.strokeStyle = pal.bg;
     ctx.lineJoin = "round";

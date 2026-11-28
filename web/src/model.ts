@@ -22,6 +22,8 @@ export interface ModelNode {
   visual: Visual;
   waitsOnMe: boolean;
   openDecision: boolean;
+  /** Outside the system the view is about (scope=idea): context, drawn faded. */
+  faded: boolean;
 }
 
 export interface Model {
@@ -41,7 +43,7 @@ export function visualOf(n: GraphNode): Visual {
   return "waiting";
 }
 
-export function buildModel(g: Graph, me: string): Model {
+export function buildModel(g: Graph, me: string, faded: ReadonlySet<string> = new Set()): Model {
   const nodes = new Map<string, ModelNode>();
   g.nodes.forEach((node, order) => {
     if (nodes.has(node.id)) return;
@@ -56,6 +58,7 @@ export function buildModel(g: Graph, me: string): Model {
       visual: visualOf(node),
       waitsOnMe: node.assignee === me && node.status !== "closed",
       openDecision: (node.labels ?? []).includes("open-decision"),
+      faded: faded.has(node.id),
     });
   });
 

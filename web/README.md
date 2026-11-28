@@ -19,16 +19,22 @@ in-memory graph (`POST /dev/mutate`, dev only) to watch reflows. `PORT` and `HOS
 ## Layout (aim-rw0)
 
 - One sun per root (an issue without a parent in the graph); suns are packed along a spiral in graph order.
+  `scope=idea&id=X` makes X the only sun: its descendants and their decisions, plus every node that shares an
+  edge with them, faded. That scope neither reads nor writes `/api/layout`, which takes no scope.
 - Ring = dependency depth: at least one past the parent, one past every `blocks` dependency in the same system.
   Done subtrees sit closer to the core.
 - Each subtree owns an angular sector sized by its capacity (subtree size plus 30 % slack, rounded up to a step).
   New children land in the slack; a sector and its later siblings move only when a capacity crosses a step.
   The root sector is the whole circle, so slack running out there rebalances the whole sun.
-- Siblings in graph JSON order (the contract has no creation time). A hash of the issue ID offsets every node.
+- Siblings in graph JSON order (the contract has no creation time). Where a sun or subtree starts its children
+  (and so where its slack sits) comes from a hash of its ID; a hash of the issue ID also offsets every node.
 - Decisions orbit the node they govern: their parent, else the node they are `related` to, else the node they
   block.
 - Every change animates from where nodes were. Positions go to `PUT /api/layout`; a node is pinned only when
   dragged (a dragged sun takes its system along). "Tidy subtree" in the details panel drops the pins below a node.
+
+The address is the deep link (`history.replaceState`): `scope`, `repo`, `id` and `focus` follow as you click
+nodes, open a system ("Its system alone" in the details) or go back to "Everything".
 
 Controls: drag the background to pan, wheel or pinch to zoom, `+` `-` `0` (fit), arrows, `Esc`; click a node for
 details, drag it to pin it; the minimap pans.

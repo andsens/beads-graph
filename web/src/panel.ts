@@ -7,6 +7,9 @@ export interface PanelActions {
   select(id: string): void;
   tidy(id: string): void;
   close(): void;
+  /** Show this node's system alone (scope=idea). */
+  system(id: string): void;
+  isSun(id: string): boolean;
 }
 
 type Child = Node | string | null | undefined | false;
@@ -85,6 +88,11 @@ export class Panel {
 
     const tidy = el("button", { class: "secondary", title: "Drop pins in this subtree and reflow it" }, "Tidy subtree");
     tidy.addEventListener("click", () => this.actions.tidy(id));
+    let system: HTMLElement | null = null;
+    if (!this.actions.isSun(id) && !m.satelliteOf) {
+      system = el("button", { class: "secondary", title: "This issue as the sun, its descendants and their neighbours" }, "Its system alone");
+      system.addEventListener("click", () => this.actions.system(id));
+    }
 
     const parts: Child[] = [
       el("header", {}, el("div", { class: "id" }, n.id), close),
@@ -103,7 +111,7 @@ export class Panel {
       m.satellites.length
         ? el("section", {}, el("h3", {}, `Decisions (${m.satellites.length})`), el("ul", { class: "rel" }, ...m.satellites.map((c) => el("li", {}, link(c), " ", model.nodes.get(c)!.node.title))))
         : null,
-      el("footer", {}, tidy),
+      el("footer", {}, system, system ? " " : null, tidy),
     ];
     this.root.replaceChildren(...parts.filter((c): c is Node | string => !!c));
     this.root.hidden = false;
