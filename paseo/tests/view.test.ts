@@ -19,8 +19,11 @@ describe("viewUrl", () => {
       "http://h/?scope=repo&repo=andsens%2Fbeads-graph&theme=light",
     );
   });
-  it("keeps a configured URL's own query except the view parameters", () => {
+  it("replaces a configured URL's view parameters when the surface brings any", () => {
     expect(viewUrl("http://h/?me=claude&scope=repo#x", { focus: "a" }, "dark")).toBe("http://h/?me=claude&focus=a&theme=dark");
+  });
+  it("keeps a configured URL's view parameters as defaults when the surface brings none", () => {
+    expect(viewUrl("http://h/?scope=idea&id=aim-fal", {}, "dark")).toBe("http://h/?scope=idea&id=aim-fal&theme=dark");
   });
   it("picks only the view parameters", () => {
     expect(viewParams({ scope: "everything", theme: "light", x: "y" })).toEqual({ scope: "everything" });

@@ -14,14 +14,15 @@ export function viewParams(params: PluginScreenParams): PluginScreenParams {
 
 /**
  * The URL a frame embeds: the served view's base URL with the view parameters and Paseo's theme.
- * Parameters already in the base URL (a configured one) give way to these.
+ * View parameters in the base URL (a configured one) are defaults: the surface's own replace them
+ * all when it brings any.
  */
 export function viewUrl(base: string, params: PluginScreenParams, theme: ThemeMode): string {
   const [withoutHash] = base.split("#", 1) as [string];
   const [path, query = ""] = withoutHash.split("?", 2) as [string, string?];
   const search = new URLSearchParams(query);
   const picked = viewParams(params);
-  for (const key of VIEW_PARAMS) search.delete(key);
+  if (Object.keys(picked).length) for (const key of VIEW_PARAMS) search.delete(key);
   for (const [key, value] of Object.entries(picked)) search.set(key, value);
   search.set("theme", theme);
   return `${path}?${search.toString()}`;
