@@ -16,6 +16,10 @@ the layout in memory, `event: graph` on changes. `/dev/host.html` embeds the vie
 side of section 4 with fake sessions: capabilities, theme, focus, session states, and buttons that change the
 in-memory graph (`POST /dev/mutate`, dev only) to watch reflows. `PORT` and `HOST` change the listen address.
 
+Like the core's `serve --dev` (contract section 2), the dev server rebuilds on every change under `src/` or
+`static/` and sends `event: reload`; an open view reloads itself and comes back to the same scope and focus (from
+its URL), camera and selection (from sessionStorage), and positions (written before the reload).
+
 ## Layout (aim-rw0)
 
 - One sun per root (an issue without a parent in the graph); suns are packed along a spiral in graph order.

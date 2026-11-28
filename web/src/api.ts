@@ -32,9 +32,10 @@ export async function putLayout(layout: Layout): Promise<void> {
   }
 }
 
-/** Calls onChange after every `event: graph`. */
-export function watchGraph(onChange: () => void): void {
+/** Calls onChange after every `event: graph`, and onReload after every `event: reload` (dev mode: the view was rebuilt). */
+export function watchEvents(onChange: () => void, onReload: () => void): void {
   if (typeof EventSource === "undefined") return;
   const es = new EventSource("api/events");
   es.addEventListener("graph", () => onChange());
+  es.addEventListener("reload", () => onReload());
 }

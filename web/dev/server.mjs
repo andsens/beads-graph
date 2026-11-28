@@ -4,10 +4,14 @@
 //   http://127.0.0.1:8000/                      the view, read-only (no host)
 //   http://127.0.0.1:8000/dev/host.html         the view in a stub host with fake sessions
 //
+// Like the core's dev mode (contract section 2): every rebuild that changes the bundle, and every change under
+// static/, sends `event: reload`, and the open view reloads itself where it was.
+//
 // Dev only, not part of the contract: POST /dev/mutate changes the in-memory graph and fires `event: graph`,
 // so reflows can be tried. PORT and HOST override the listen address.
 import { context } from "esbuild";
-import { readFileSync } from "node:fs";
+import { readFileSync, watch } from "node:fs";
+import { createHash } from "node:crypto";
 import http from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,8 +28,41 @@ let layout = { positions: {} };
 const listeners = new Set();
 let counter = 0;
 
-const ctx = await context({ ...options, outdir: join(web, "static"), write: false, absWorkingDir: web, logLevel: "warning" });
+function broadcast(event) {
+  for (const l of listeners) l.write(`event: ${event}\ndata:\n\n`);
+}
+
+// Reload only when the bundle really changed: serving can rebuild without any edit.
+let lastBundle;
+const reloadOnRebuild = {
+  name: "reload-on-rebuild",
+  setup(build) {
+    build.onEnd((result) => {
+      if (result.errors.length || !result.outputFiles) return;
+      const h = createHash("sha256");
+      for (const f of result.outputFiles) if (!f.path.endsWith(".map")) h.update(f.contents);
+      const digest = h.digest("hex");
+      if (lastBundle !== undefined && digest !== lastBundle) {
+        console.log("rebuilt: reload");
+        broadcast("reload");
+      }
+      lastBundle = digest;
+    });
+  },
+};
+
+const ctx = await context({ ...options, outdir: join(web, "static"), write: false, absWorkingDir: web, logLevel: "warning", plugins: [reloadOnRebuild] });
+await ctx.watch();
 const es = await ctx.serve({ servedir: join(web, "static"), host: "127.0.0.1", port: 0 });
+
+let staticTimer;
+watch(join(web, "static"), () => {
+  clearTimeout(staticTimer);
+  staticTimer = setTimeout(() => {
+    console.log("static changed: reload");
+    broadcast("reload");
+  }, 50);
+});
 
 function repoSlice(g, repo) {
   const label = `repo:${repo.replace("/", "--")}`;
@@ -112,7 +149,7 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === "/dev/mutate" && req.method === "POST") {
     const r = mutate(JSON.parse(await body(req)));
-    if (r) for (const l of listeners) l.write("event: graph\ndata:\n\n");
+    if (r) broadcast("graph");
     return json(res, r ? 200 : 400, { result: r });
   }
   if (url.pathname === "/dev/host.html") {

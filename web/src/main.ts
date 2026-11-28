@@ -1,4 +1,4 @@
-import { fetchGraph, fetchLayout, putLayout, watchGraph } from "./api";
+import { fetchGraph, fetchLayout, putLayout, watchEvents } from "./api";
 import { Camera } from "./camera";
 import { Host } from "./host";
 import { Minimap } from "./minimap";
@@ -185,7 +185,13 @@ async function load(first: boolean): Promise<void> {
       applyView(model, new Set(repoPart.nodes.map((n) => n.id)));
     }
     scene.setModel(model, false);
-    if (first) {
+    const resume = initial ? takeResume() : undefined;
+    if (resume) {
+      // Back from a dev-mode reload: the same camera and selection; scope and focus came back through the URL.
+      cam.moveTo(resume.x, resume.y, resume.k, true);
+      if (resume.selected && model.nodes.has(resume.selected) && !model.nodes.get(resume.selected)!.hidden) state.selected = resume.selected;
+      initial = false;
+    } else if (first) {
       const focus = params.focus && model.nodes.has(params.focus) && !model.nodes.get(params.focus)!.hidden ? params.focus : undefined;
       // The idea scope looks at its sun where it sits in the global layout.
       const target = focus ?? (params.scope === "idea" ? params.id : undefined);
@@ -407,9 +413,55 @@ function frame(now: number): void {
   }
 }
 
+// --- Dev mode: reload on rebuild and come back to the same place ----------------------------------------
+
+const RESUME_KEY = "beads-graph:resume";
+
+interface Resume {
+  url: string;
+  at: number;
+  x: number;
+  y: number;
+  k: number;
+  selected?: string;
+}
+
+async function reloadView(): Promise<void> {
+  // Write the positions first, so the reloaded view starts where this one ends.
+  window.clearTimeout(putTimer);
+  if (scene.model) {
+    const snap = scene.snapshot();
+    const body = JSON.stringify(snap);
+    if (body !== lastPut) {
+      lastPut = body;
+      await putLayout(snap);
+    }
+  }
+  const r: Resume = { url: location.href, at: Date.now(), x: cam.x, y: cam.y, k: cam.k, selected: state.selected };
+  try {
+    sessionStorage.setItem(RESUME_KEY, JSON.stringify(r));
+  } catch {
+    // No storage (a sandboxed frame): the reload still comes back to the scope and focus in the URL.
+  }
+  location.reload();
+}
+
+function takeResume(): Resume | undefined {
+  try {
+    const raw = sessionStorage.getItem(RESUME_KEY);
+    sessionStorage.removeItem(RESUME_KEY);
+    if (!raw) return undefined;
+    const r = JSON.parse(raw) as Resume;
+    const fresh = Date.now() - r.at < 30_000;
+    return fresh && r.url === location.href && [r.x, r.y, r.k].every(Number.isFinite) ? r : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 status();
 void load(true).finally(() => {
-  watchGraph(() => void load(false));
+  watchEvents(() => void load(false), () => void reloadView());
   host.ready();
 });
 requestAnimationFrame(frame);
