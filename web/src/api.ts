@@ -1,9 +1,9 @@
 // The core HTTP API of docs/contracts.md, section 2. Paths are relative so the view works under any prefix.
 import type { Graph, Layout } from "./types";
-import type { ViewParams } from "./params";
 
-export async function fetchGraph(p: ViewParams): Promise<Graph> {
-  const url = p.scope === "repo" && p.repo ? `api/graph?repo=${encodeURIComponent(p.repo)}` : "api/graph";
+/** The whole graph, or with `repo` the part of it that belongs to that repository. */
+export async function fetchGraph(repo?: string): Promise<Graph> {
+  const url = repo ? `api/graph?repo=${encodeURIComponent(repo)}` : "api/graph";
   const res = await fetch(url);
   if (!res.ok) throw new Error(`GET ${url}: ${res.status}`);
   return (await res.json()) as Graph;

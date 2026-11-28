@@ -61,7 +61,7 @@ export class Minimap {
     const ty = (y: number) => (y - this.box[1]) * this.scale + this.oy;
     for (const [id, p] of scene.pos) {
       const m = model.nodes.get(id);
-      if (!m) continue;
+      if (!m || m.hidden) continue;
       ctx.fillStyle =
         m.visual === "active" ? pal.active : m.visual === "ready" ? pal.ready : m.visual === "done" ? pal.done : pal.waiting;
       ctx.globalAlpha = (m.visual === "deferred" ? 0.4 : m.satelliteOf ? 0.5 : 0.9) * (m.faded ? 0.35 : 1);

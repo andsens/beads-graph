@@ -180,7 +180,7 @@ export class Scene {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const id of ids ?? this.pos.keys()) {
       const p = this.pos.get(id);
-      if (!p) continue;
+      if (!p || this.model?.nodes.get(id)?.hidden) continue;
       x0 = Math.min(x0, p.x);
       y0 = Math.min(y0, p.y);
       x1 = Math.max(x1, p.x);
@@ -197,7 +197,7 @@ export class Scene {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const id of ids ?? pts.keys()) {
       const p = pts.get(id);
-      if (!p) continue;
+      if (!p || this.model.nodes.get(id)?.hidden) continue;
       x0 = Math.min(x0, p.x);
       y0 = Math.min(y0, p.y);
       x1 = Math.max(x1, p.x);

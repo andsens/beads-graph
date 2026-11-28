@@ -19,8 +19,10 @@ in-memory graph (`POST /dev/mutate`, dev only) to watch reflows. `PORT` and `HOS
 ## Layout (aim-rw0)
 
 - One sun per root (an issue without a parent in the graph); suns are packed along a spiral in graph order.
-  `scope=idea&id=X` makes X the only sun: its descendants and their decisions, plus every node that shares an
-  edge with them, faded. That scope neither reads nor writes `/api/layout`, which takes no scope.
+  One global layout (aim-y1f0): every scope lays out the whole graph and shares the stored positions; a scope
+  only picks what shows and where the camera looks. `scope=idea&id=X` shows X, its descendants and their
+  decisions, plus every node that shares an edge with them, faded, and centres on X. `scope=repo` shows what
+  `GET /api/graph?repo=` returns.
 - Ring = dependency depth: at least one past the parent, one past every `blocks` dependency in the same system.
   Done subtrees sit closer to the core.
 - Each subtree owns an angular sector sized by its capacity (subtree size plus 30 % slack, rounded up to a step).

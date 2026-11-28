@@ -38,7 +38,7 @@ export function hitTest(scene: Scene, cam: Camera, sx: number, sy: number): stri
   for (let i = order.length - 1; i >= 0; i--) {
     const id = order[i]!;
     const p = scene.pos.get(id);
-    if (!p) continue;
+    if (!p || model.nodes.get(id)!.hidden) continue;
     const s = cam.toScreen(p);
     const d = Math.hypot(s.x - sx, s.y - sy);
     const r = screenRadius(model.nodes.get(id)!, cam) + 4;
@@ -77,7 +77,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   ctx.strokeStyle = pal.ringGuide;
   for (const sun of scene.ideal?.suns ?? []) {
     const m = model.nodes.get(sun.id)!;
-    if (m.children.length === 0) continue;
+    if (m.children.length === 0 || m.hidden) continue;
     const c = S(sun.id);
     const maxRing = model.maxRing.get(sun.id) ?? 0;
     for (let i = 1; i <= maxRing; i++) {
@@ -96,7 +96,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   ctx.beginPath();
   for (const id of order) {
     const m = model.nodes.get(id)!;
-    if (!m.parent || m.satelliteOf || m.faded) continue;
+    if (!m.parent || m.satelliteOf || m.faded || m.hidden || model.nodes.get(m.parent)!.hidden) continue;
     const a = S(m.parent);
     const b = S(id);
     ctx.moveTo(a.x, a.y);
@@ -109,6 +109,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     if (e.type === "parent-child") continue;
     const from = model.nodes.get(e.from)!;
     const to = model.nodes.get(e.to)!;
+    if (from.hidden || to.hidden) continue;
     const a = S(e.to);
     const b = S(e.from);
     const quiet = from.visual === "done" && to.visual === "done";
@@ -146,6 +147,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   // Nodes.
   for (const id of order) {
     const m = model.nodes.get(id)!;
+    if (m.hidden) continue;
     const c = S(id);
     const r = screenRadius(m, cam);
     if (c.x < -50 || c.y < -50 || c.x > width + 50 || c.y > height + 50) continue;
@@ -330,6 +332,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
   const candidates: { m: ModelNode; pri: number }[] = [];
   for (const id of scene.drawOrder()) {
     const m = model.nodes.get(id)!;
+    if (m.hidden) continue;
     const pri = labelPriority(m, st);
     const r = nodeRadius(m) * cam.k;
     // Level of detail: the closer you zoom, the more labels show.

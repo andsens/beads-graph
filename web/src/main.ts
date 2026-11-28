@@ -7,7 +7,7 @@ import { Panel } from "./panel";
 import { readParams, writeParams, type ViewParams } from "./params";
 import { hitTest, render, type RenderState } from "./render";
 import { Scene } from "./scene";
-import { ideaSlice } from "./scope";
+import { applyView, ideaView } from "./scope";
 import { palettes } from "./theme";
 import type { Session, ThemeMode } from "./types";
 
@@ -48,6 +48,7 @@ const host = new Host({
     dirty = true;
   },
   focus(nodeId) {
+    if (isHidden(nodeId)) return setView({ scope: "everything", focus: nodeId });
     focusOn(nodeId);
     params.focus = nodeId;
     writeParams(params);
@@ -60,6 +61,7 @@ const host = new Host({
 
 const panel = new Panel(document.getElementById("panel")!, host, {
   select(id) {
+    if (isHidden(id)) return setView({ scope: "everything", focus: id });
     select(id);
     centreOn(id);
   },
@@ -78,6 +80,11 @@ const panel = new Panel(document.getElementById("panel")!, host, {
 });
 
 const minimap = new Minimap(document.getElementById("minimap") as HTMLCanvasElement, cam, () => (dirty = true));
+
+/** In the graph but outside the current scope. */
+function isHidden(id: string): boolean {
+  return scene.model?.nodes.get(id)?.hidden ?? false;
+}
 
 function select(id: string | undefined): void {
   state.selected = id;
@@ -132,15 +139,10 @@ function fitAll(instant = false): void {
 
 let lastPut = "";
 let putTimer: number | undefined;
-// Positions are stored for the everything and repo scopes only: /api/layout takes no scope, and an idea's system
-// is laid out with its sun at the origin, which would overwrite the positions of the bigger picture.
-const persists = () => params.scope !== "idea";
-
+// One global layout (aim-y1f0): every scope lays out and stores the whole graph, so all of them share the positions.
 scene.onSettled = () => {
-  if (!persists()) return;
   window.clearTimeout(putTimer);
   putTimer = window.setTimeout(() => {
-    if (!persists()) return;
     const snap = scene.snapshot();
     const body = JSON.stringify(snap);
     if (body === lastPut) return;
@@ -165,26 +167,34 @@ async function load(first: boolean): Promise<void> {
   try {
     if (params.scope === "repo" && !params.repo) throw new Error("scope=repo needs a repo parameter (owner/name).");
     if (params.scope === "idea" && !params.id) throw new Error("scope=idea needs an id parameter (an issue ID).");
-    const [graph, layout] = await Promise.all([fetchGraph(params), first && persists() ? fetchLayout() : Promise.resolve(undefined)]);
+    // The layout always comes from the whole graph; a scope only picks what shows and where the camera looks.
+    const [graph, repoPart, layout] = await Promise.all([
+      fetchGraph(),
+      params.scope === "repo" ? fetchGraph(params.repo) : Promise.resolve(undefined),
+      initial ? fetchLayout() : Promise.resolve(undefined),
+    ]);
     if (layout) {
       scene.loadStored(layout);
       lastPut = JSON.stringify(layout);
-    } else if (first) {
-      scene.loadStored({ positions: {} });
     }
+    const model = buildModel(graph, params.me);
     if (params.scope === "idea") {
-      const slice = ideaSlice(graph, params.id!, params.me);
-      scene.setModel(buildModel(slice.graph, params.me, slice.faded), false);
-    } else {
-      scene.setModel(buildModel(graph, params.me), false);
+      const v = ideaView(model, params.id!);
+      applyView(model, v.visible, v.faded);
+    } else if (repoPart) {
+      applyView(model, new Set(repoPart.nodes.map((n) => n.id)));
     }
+    scene.setModel(model, false);
     if (first) {
-      if (params.focus && scene.model!.nodes.has(params.focus)) focusOn(params.focus, !scene.pos.size || initial);
+      const focus = params.focus && model.nodes.has(params.focus) && !model.nodes.get(params.focus)!.hidden ? params.focus : undefined;
+      // The idea scope looks at its sun where it sits in the global layout.
+      const target = focus ?? (params.scope === "idea" ? params.id : undefined);
+      if (target) focusOn(target, initial);
       else fitAll(initial);
       initial = false;
     }
     writeParams(params);
-    if (state.selected && !scene.model!.nodes.has(state.selected)) state.selected = undefined;
+    if (state.selected && (!scene.model!.nodes.has(state.selected) || scene.model!.nodes.get(state.selected)!.hidden)) state.selected = undefined;
     refreshPanel();
     status();
     showError(undefined);
@@ -204,7 +214,7 @@ function status(): void {
   const m = scene.model;
   const parts: string[] = [];
   parts.push(params.scope === "repo" ? `repo ${params.repo ?? "?"}` : params.scope === "idea" ? `idea ${params.id ?? "?"}` : "everything");
-  if (m) parts.push(`${m.nodes.size} issues`);
+  if (m) parts.push(`${[...m.nodes.values()].filter((n) => !n.hidden).length} issues`);
   parts.push(host.embedded ? (host.name ? `host: ${host.name}` : "host: waiting…") : "read-only");
   document.getElementById("status")!.textContent = parts.join(" · ");
   document.getElementById("everything")!.hidden = params.scope === "everything";
