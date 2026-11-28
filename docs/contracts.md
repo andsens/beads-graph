@@ -140,12 +140,14 @@ A session object:
   "title": "aim-fal.7: Rust port …",
   "state": "running",
   "harness": "paseo",
-  "where": "desktop"
+  "where": "desktop",
+  "updatedAt": "2026-11-28T18:35:12.345Z"
 }
 ```
 
 `state`: `running`, `waiting` (needs input or a permission), `idle`, `failed`, `done`. `where` is a human-readable
-place (a machine name); the view only displays it.
+place (a machine name); the view only displays it. `updatedAt` is the session's last update in the harness, as RFC
+3339; the view uses it to pick the most recently updated of several sessions on a node.
 
 ### View → host
 

@@ -19,6 +19,8 @@ export const SessionSchema = z.object({
   state: SessionStateSchema,
   harness: z.string(),
   where: z.string(),
+  /** The agent's last update in Paseo, RFC 3339. */
+  updatedAt: z.string(),
 });
 export type Session = z.infer<typeof SessionSchema>;
 

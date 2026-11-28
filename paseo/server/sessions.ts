@@ -7,6 +7,7 @@ import { NODE_LABEL, type Session, type SessionState } from "../shared/contracts
 export interface AgentLike {
   id: string;
   title: string | null;
+  updatedAt: string;
   status: "initializing" | "idle" | "running" | "error" | "closed";
   labels?: Record<string, string>;
   pendingPermissions: readonly unknown[];
@@ -56,6 +57,7 @@ export function toSession(agent: AgentLike, where: string): Session | null {
     state: sessionState(agent),
     harness: "paseo",
     where,
+    updatedAt: agent.updatedAt,
   };
 }
 

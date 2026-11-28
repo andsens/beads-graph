@@ -71,6 +71,7 @@ const session: Session = {
   state: "running",
   harness: "paseo",
   where: "desktop",
+  updatedAt: "2026-11-28T18:35:12.345Z",
 };
 
 function setup(
