@@ -408,7 +408,8 @@ canvas.addEventListener("dblclick", (e) => {
   if (!id) return;
   const s = sessionToOpen(id);
   if (s) host.openSession(s.id); // sends only with open-session
-  else host.startSession(id); // sends only with start-session
+  // Starts only on a ready node, the same rule as the panel's button (Anders, on aim-fal.4).
+  else if (scene.model?.nodes.get(id)?.node.ready) host.startSession(id); // sends only with start-session
 });
 
 /** Of the sessions on a node, the one that most needs a look: waiting, running, idle, then the rest; within a

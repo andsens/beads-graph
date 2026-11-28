@@ -170,8 +170,9 @@ The view sends only types the host listed in `capabilities`.
 
 A double click on a node sends `open-session` for its session; of several, the one that most needs a look: `waiting`,
 then `running`, then `idle`, before `done` and `failed`, and within a state the latest `updatedAt` (where that's
-missing, the later in the host's `sessions` list). A double click on a node without a session sends `start-session`
-for it. Without the capability the type needs, a double click does nothing beyond what the single click does.
+missing, the later in the host's `sessions` list). A double click on a ready node without a session sends
+`start-session` for it, the same rule as the view's own start control; on a node that isn't ready it does nothing.
+Without the capability the type needs, a double click does nothing beyond what the single click does.
 
 ## 5. Sessions and nodes
 
