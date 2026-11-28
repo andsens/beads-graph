@@ -153,7 +153,8 @@ A session object:
 }
 ```
 
-`state`: `running`, `waiting` (needs input or a permission), `idle`, `failed`, `done`. `where` is a human-readable
+`state`: `running`, `waiting` (needs input or a permission), `idle`, `failed`, `done` (finished; in Paseo an archived
+or closed agent). The host reports done sessions too, so a node keeps the sessions that worked it. `where` is a human-readable
 place (a machine name); the view only displays it. `updatedAt` is the session's last update in the harness, as RFC
 3339; the view uses it to pick the most recently updated of several sessions on a node.
 
@@ -170,7 +171,8 @@ The view sends only types the host listed in `capabilities`.
 
 A double click on a node sends `open-session` for its session; of several, the one that most needs a look: `waiting`,
 then `running`, then `idle`, before `done` and `failed`, and within a state the latest `updatedAt` (where that's
-missing, the later in the host's `sessions` list). A double click on a ready node without a session sends
+missing, the later in the host's `sessions` list). So a node whose sessions are all done opens the latest of them
+instead of starting a new one (Anders, on aim-fal.4). A double click on a ready node without a session sends
 `start-session` for it, the same rule as the view's own start control; on a node that isn't ready it does nothing.
 Without the capability the type needs, a double click does nothing beyond what the single click does.
 

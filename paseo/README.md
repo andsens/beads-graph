@@ -36,6 +36,8 @@ app and in Paseo on the web, not from a `paseo://` URL.
 State mapping, in Paseo's own precedence: archived or closed → `done`; a pending permission →
 `waiting`; an error (lifecycle or unread) → `failed`; running, initializing or background work →
 `running`; anything else, a finished turn included → `idle`.
+The bridge lists archived agents too (`filter: { includeArchived: true }`), so done sessions stay on
+their nodes and a double click on a node whose sessions are all done opens the latest.
 
 ```sh
 npm install

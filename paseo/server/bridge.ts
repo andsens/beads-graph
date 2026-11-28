@@ -9,6 +9,12 @@ import { type AgentLike, SessionIndex } from "./sessions";
 /** The daemon's maximum page size for agent lists. */
 const PAGE_LIMIT = 200;
 
+/**
+ * Archived agents too: they are the done sessions of a node, and a double click on a node whose
+ * sessions are all done opens the latest of them (docs/contracts.md, section 4).
+ */
+const FILTER = { includeArchived: true };
+
 type PaseoApi = PluginHandlerContext["paseo"];
 type ListResult = Awaited<ReturnType<PaseoApi["agents"]["list"]>>;
 
@@ -23,7 +29,10 @@ async function restOfList(paseo: PaseoApi, first: ListResult): Promise<AgentLike
   const agents: AgentLike[] = first.entries.map((entry) => entry.agent);
   let page = first.pageInfo;
   while (page.hasMore && page.nextCursor) {
-    const next = await paseo.agents.list({ page: { limit: PAGE_LIMIT, cursor: page.nextCursor } });
+    const next = await paseo.agents.list({
+      filter: FILTER,
+      page: { limit: PAGE_LIMIT, cursor: page.nextCursor },
+    });
     agents.push(...next.entries.map((entry) => entry.agent));
     page = next.pageInfo;
   }
@@ -31,8 +40,9 @@ async function restOfList(paseo: PaseoApi, first: ListResult): Promise<AgentLike
 }
 
 /**
- * Follows the daemon's agents: the whole list on start and after each reconnect (a subscription
- * snapshot), single upserts and removals in between. Returns the stop function.
+ * Follows the daemon's agents, archived ones included: the whole list on start and after each
+ * reconnect (a subscription snapshot), single upserts and removals in between. Returns the stop
+ * function.
  */
 export function watchAgents(paseo: PaseoApi, events: AgentEvents): () => Promise<void> {
   let stopped = false;
@@ -50,7 +60,11 @@ export function watchAgents(paseo: PaseoApi, events: AgentEvents): () => Promise
   };
 
   (async () => {
-    const first = await paseo.agents.list({ subscribe: {}, page: { limit: PAGE_LIMIT } });
+    const first = await paseo.agents.list({
+      subscribe: {},
+      filter: FILTER,
+      page: { limit: PAGE_LIMIT },
+    });
     const subscription = first.subscription;
     if (stopped) {
       await subscription.release();

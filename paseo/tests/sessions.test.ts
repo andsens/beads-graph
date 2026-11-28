@@ -162,15 +162,16 @@ function fakePaseo(pages: AgentLike[][]) {
 }
 
 describe("watchAgents", () => {
-  it("loads every page, follows updates, reloads on snapshot, releases on stop", async () => {
+  it("loads every page with archived agents, follows updates, reloads on snapshot, releases on stop", async () => {
     const one = agent({ id: "a" });
     const two = agent({ id: "b" });
     const fake = fakePaseo([[one], [two]]);
     const events = { replace: vi.fn(), upsert: vi.fn(), remove: vi.fn(), error: vi.fn() };
     const stop = watchAgents(fake.paseo, events);
     await vi.waitFor(() => expect(events.replace).toHaveBeenCalledWith([one, two]));
-    expect(fake.list).toHaveBeenCalledWith({ subscribe: {}, page: { limit: 200 } });
-    expect(fake.list).toHaveBeenCalledWith({ page: { limit: 200, cursor: "c1" } });
+    const filter = { includeArchived: true };
+    expect(fake.list).toHaveBeenCalledWith({ subscribe: {}, filter, page: { limit: 200 } });
+    expect(fake.list).toHaveBeenCalledWith({ filter, page: { limit: 200, cursor: "c1" } });
 
     fake.observer()!.update({ type: "agent_update", payload: { kind: "upsert", agent: two } });
     fake.observer()!.update({ type: "agent_update", payload: { kind: "remove", agentId: "a" } });
