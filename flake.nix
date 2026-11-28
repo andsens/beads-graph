@@ -54,6 +54,24 @@
             runHook postInstall
           '';
         };
+        # The Paseo plugin as a directory to register (agent-sandbox's Paseo module: plugins): the files of
+        # paseo/package.json. Its imports are all the host's, so it needs no node_modules
+        paseo-plugin = pkgs.runCommand "beads-graph-paseo-plugin" { } ''
+          cp -r ${
+            nixpkgs.lib.fileset.toSource {
+              root = ./paseo;
+              fileset = nixpkgs.lib.fileset.unions [
+                ./paseo/paseo-plugin.json
+                ./paseo/OVERVIEW.md
+                ./paseo/index.client.tsx
+                ./paseo/index.server.ts
+                ./paseo/client
+                ./paseo/server
+                ./paseo/shared
+              ];
+            }
+          } $out
+        '';
         beads-graph = pkgs.rustPlatform.buildRustPackage {
           pname = "beads-graph";
           version = (nixpkgs.lib.importTOML ./Cargo.toml).package.version;
@@ -86,7 +104,7 @@
       });
 
       checks = forAll (pkgs: {
-        inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) beads-graph view;
+        inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) beads-graph view paseo-plugin;
       });
 
       devShells = forAll (pkgs: {
