@@ -1,0 +1,88 @@
+import type { Session } from "../shared/contracts";
+import {
+  type Capability,
+  type Envelope,
+  type HostMessage,
+  type ThemeMode,
+  envelope,
+  parseViewMessage,
+} from "./protocol";
+
+export interface HostBridgeOptions {
+  /** Posts a message to the embedded view. */
+  post(message: Envelope<HostMessage>): void;
+  /** What this host offers; the view gets these in `hello`, and other requests are ignored. */
+  capabilities: readonly Capability[];
+  openSession(sessionId: string): void;
+  startSession(nodeId: string): Promise<unknown>;
+  sendMessage(sessionId: string, text: string): Promise<unknown>;
+  onError?(error: unknown): void;
+}
+
+export interface HostBridge {
+  /** Handles a message from the view. */
+  receive(data: unknown): void;
+  /** The current sessions; sent now if the view is ready, and on its next `ready`. */
+  setSessions(sessions: Session[]): void;
+  focus(nodeId: string): void;
+  theme(mode: ThemeMode): void;
+  /** Changes what the host offers; a ready view gets a new `hello`. */
+  setCapabilities(capabilities: readonly Capability[]): void;
+}
+
+/**
+ * The host side of the view ↔ host protocol (docs/contracts.md, section 4), without the DOM: the
+ * caller wires `post` and `receive` to the frame.
+ */
+export function createHostBridge(options: HostBridgeOptions): HostBridge {
+  let capabilities = [...options.capabilities];
+  const offers = (capability: Capability) => capabilities.includes(capability);
+  let sessions: Session[] = [];
+  let ready = false;
+
+  const post = (message: HostMessage) => options.post(envelope(message));
+  const fail = (error: unknown) => options.onError?.(error);
+  const postSessions = () => {
+    if (ready && offers("sessions")) post({ type: "sessions", sessions });
+  };
+
+  return {
+    receive(data) {
+      const message = parseViewMessage(data);
+      if (!message) return;
+      switch (message.type) {
+        case "ready":
+          ready = true;
+          post({ type: "hello", host: "paseo", capabilities });
+          postSessions();
+          return;
+        case "open-session":
+          if (offers("open-session")) options.openSession(message.sessionId);
+          return;
+        case "start-session":
+          if (offers("start-session")) options.startSession(message.nodeId).catch(fail);
+          return;
+        case "send-message":
+          if (offers("send-message")) {
+            options.sendMessage(message.sessionId, message.text).catch(fail);
+          }
+          return;
+      }
+    },
+    setSessions(next) {
+      sessions = next;
+      postSessions();
+    },
+    focus(nodeId) {
+      if (ready) post({ type: "focus", nodeId });
+    },
+    theme(mode) {
+      if (ready) post({ type: "theme", mode });
+    },
+    setCapabilities(next) {
+      const changed = next.length !== capabilities.length || next.some((c) => !offers(c));
+      capabilities = [...next];
+      if (changed && ready) post({ type: "hello", host: "paseo", capabilities });
+    },
+  };
+}

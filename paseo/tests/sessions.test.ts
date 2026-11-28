@@ -1,0 +1,244 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  type AgentEvents,
+  firstPrompt,
+  followSessions,
+  sendMessage,
+  startSession,
+  watchAgents,
+} from "../server/bridge";
+import { type AgentLike, SessionIndex, nodeIdOf, sessionState, toSession } from "../server/sessions";
+import { NODE_METADATA_KEY } from "../shared/contracts";
+
+function agent(overrides: Partial<AgentLike> = {}): AgentLike {
+  return {
+    id: "a1",
+    title: "aim-fal.4: bridge",
+    status: "idle",
+    metadata: { [NODE_METADATA_KEY]: "aim-fal.4" },
+    pendingPermissions: [],
+    ...overrides,
+  };
+}
+
+describe("nodeIdOf", () => {
+  it("reads the node ID from agent metadata", () => {
+    expect(nodeIdOf(agent())).toBe("aim-fal.4");
+    expect(nodeIdOf(agent({ metadata: { [NODE_METADATA_KEY]: "  aim-x " } }))).toBe("aim-x");
+  });
+
+  it("is null without one", () => {
+    expect(nodeIdOf(agent({ metadata: undefined }))).toBeNull();
+    expect(nodeIdOf(agent({ metadata: {} }))).toBeNull();
+    expect(nodeIdOf(agent({ metadata: { [NODE_METADATA_KEY]: "" } }))).toBeNull();
+    expect(nodeIdOf(agent({ metadata: { [NODE_METADATA_KEY]: 7 } }))).toBeNull();
+  });
+});
+
+describe("sessionState", () => {
+  it.each<[string, Partial<AgentLike>, string]>([
+    ["running", { status: "running" }, "running"],
+    ["initializing", { status: "initializing" }, "running"],
+    ["background work", { status: "idle", backgroundWork: { runningCount: 1 } }, "running"],
+    ["pending permission", { status: "running", pendingPermissions: [{}] }, "waiting"],
+    ["permission attention", { attentionReason: "permission", requiresAttention: true }, "waiting"],
+    ["error status", { status: "error" }, "failed"],
+    ["unread error", { requiresAttention: true, attentionReason: "error" }, "failed"],
+    ["idle", { status: "idle" }, "idle"],
+    ["finished, unread", { requiresAttention: true, attentionReason: "finished" }, "idle"],
+    ["closed", { status: "closed" }, "done"],
+    ["archived", { status: "running", archivedAt: "2026-11-28T18:00:00Z" }, "done"],
+  ])("%s", (_name, overrides, state) => {
+    expect(sessionState(agent(overrides))).toBe(state);
+  });
+});
+
+describe("toSession", () => {
+  it("gives the contract's session object", () => {
+    expect(toSession(agent({ status: "running" }), "desktop")).toEqual({
+      id: "a1",
+      nodeId: "aim-fal.4",
+      title: "aim-fal.4: bridge",
+      state: "running",
+      harness: "paseo",
+      where: "desktop",
+    });
+  });
+
+  it("falls back to the node ID as title, and is null for agents on no node", () => {
+    expect(toSession(agent({ title: null }), "d")?.title).toBe("aim-fal.4");
+    expect(toSession(agent({ metadata: {} }), "d")).toBeNull();
+  });
+});
+
+describe("SessionIndex", () => {
+  it("keeps agents on nodes, ordered, and says when the list changed", () => {
+    const index = new SessionIndex("d");
+    expect(
+      index.replace([
+        agent({ id: "b", metadata: { [NODE_METADATA_KEY]: "n2" } }),
+        agent({ id: "a", metadata: { [NODE_METADATA_KEY]: "n2" } }),
+        agent({ id: "c", metadata: { [NODE_METADATA_KEY]: "n1" } }),
+        agent({ id: "x", metadata: {} }),
+      ]),
+    ).toBe(true);
+    expect(index.sessions().map((s) => s.id)).toEqual(["c", "a", "b"]);
+    expect(index.upsert(agent({ id: "x", metadata: {} }))).toBe(false);
+    expect(index.upsert(agent({ id: "c", metadata: { [NODE_METADATA_KEY]: "n1" } }))).toBe(false);
+    expect(
+      index.upsert(agent({ id: "c", status: "running", metadata: { [NODE_METADATA_KEY]: "n1" } })),
+    ).toBe(true);
+    expect(index.upsert(agent({ id: "c", metadata: {} }))).toBe(true);
+    expect(index.sessions().map((s) => s.id)).toEqual(["a", "b"]);
+    expect(index.remove("a")).toBe(true);
+    expect(index.remove("a")).toBe(false);
+  });
+});
+
+describe("followSessions", () => {
+  it("pushes the first list even when empty, then only changes", () => {
+    let events!: AgentEvents;
+    const push = vi.fn();
+    followSessions((e) => ((events = e), async () => {}), "d", push);
+    events.upsert(agent()); // before the first list: dropped
+    expect(push).not.toHaveBeenCalled();
+    events.replace([]);
+    expect(push).toHaveBeenLastCalledWith([]);
+    events.upsert(agent({ id: "z", metadata: {} }));
+    expect(push).toHaveBeenCalledTimes(1);
+    events.upsert(agent({ status: "running" }));
+    expect(push).toHaveBeenCalledTimes(2);
+    expect(push.mock.lastCall![0][0]).toMatchObject({ id: "a1", state: "running" });
+    events.remove("a1");
+    expect(push).toHaveBeenLastCalledWith([]);
+  });
+});
+
+/** A fake of the parts of the Paseo SDK the bridge uses. */
+function fakePaseo(pages: AgentLike[][]) {
+  let observer: {
+    snapshot(s: unknown): void;
+    update(m: unknown): void;
+    error?(e: unknown): void;
+  } | null = null;
+  const release = vi.fn(async () => {});
+  const page = (i: number) => ({
+    entries: pages[i]!.map((a) => ({ agent: a })),
+    pageInfo: { hasMore: i + 1 < pages.length, nextCursor: i + 1 < pages.length ? `c${i + 1}` : null },
+  });
+  const list = vi.fn(async (options: { page?: { cursor?: string }; subscribe?: object }) => {
+    const i = options.page?.cursor ? Number(options.page.cursor.slice(1)) : 0;
+    return {
+      ...page(i),
+      subscription: options.subscribe
+        ? {
+            subscribe: (o: typeof observer) => {
+              observer = o;
+              return () => (observer = null);
+            },
+            release,
+          }
+        : undefined,
+    };
+  });
+  const create = vi.fn(async () => ({ id: "new-agent" }));
+  const workspaceCreate = vi.fn(async () => ({ id: "ws-agent" }));
+  const send = vi.fn(async () => {});
+  const paseo = {
+    agents: { list, create, ref: vi.fn(() => ({ send })) },
+    workspaces: { ref: vi.fn(() => ({ agents: { create: workspaceCreate } })) },
+  };
+  return {
+    paseo: paseo as never,
+    list,
+    create,
+    workspaceCreate,
+    send,
+    release,
+    observer: () => observer,
+    page,
+  };
+}
+
+describe("watchAgents", () => {
+  it("loads every page, follows updates, reloads on snapshot, releases on stop", async () => {
+    const one = agent({ id: "a" });
+    const two = agent({ id: "b" });
+    const fake = fakePaseo([[one], [two]]);
+    const events = { replace: vi.fn(), upsert: vi.fn(), remove: vi.fn(), error: vi.fn() };
+    const stop = watchAgents(fake.paseo, events);
+    await vi.waitFor(() => expect(events.replace).toHaveBeenCalledWith([one, two]));
+    expect(fake.list).toHaveBeenCalledWith({ subscribe: {}, page: { limit: 200 } });
+    expect(fake.list).toHaveBeenCalledWith({ page: { limit: 200, cursor: "c1" } });
+
+    fake.observer()!.update({ type: "agent_update", payload: { kind: "upsert", agent: two } });
+    fake.observer()!.update({ type: "agent_update", payload: { kind: "remove", agentId: "a" } });
+    fake.observer()!.update({ type: "agent_stream", payload: {} });
+    expect(events.upsert).toHaveBeenCalledWith(two);
+    expect(events.remove).toHaveBeenCalledWith("a");
+
+    events.replace.mockClear();
+    fake.observer()!.snapshot(fake.page(0));
+    await vi.waitFor(() => expect(events.replace).toHaveBeenCalledWith([one, two]));
+
+    await stop();
+    expect(fake.release).toHaveBeenCalled();
+    expect(fake.observer()).toBeNull();
+    expect(events.error).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed list", async () => {
+    const fake = fakePaseo([[]]);
+    fake.list.mockRejectedValueOnce(new Error("offline"));
+    const events = { replace: vi.fn(), upsert: vi.fn(), remove: vi.fn(), error: vi.fn() };
+    watchAgents(fake.paseo, events);
+    await vi.waitFor(() => expect(events.error).toHaveBeenCalled());
+  });
+});
+
+describe("startSession", () => {
+  const settings = { provider: "claude/opus", modeId: "", viewUrl: "" };
+
+  it("starts in a workspace with the node in metadata and a first prompt", async () => {
+    const fake = fakePaseo([[]]);
+    const id = await startSession(fake.paseo, settings, { nodeId: "aim-fal.4", workspaceId: "w1" });
+    expect(id).toBe("ws-agent");
+    expect(fake.workspaceCreate).toHaveBeenCalledWith({
+      config: { provider: "claude/opus" },
+      title: "aim-fal.4",
+      prompt: firstPrompt("aim-fal.4"),
+      metadata: { [NODE_METADATA_KEY]: "aim-fal.4" },
+    });
+    expect(firstPrompt("aim-fal.4")).toContain("br show aim-fal.4");
+  });
+
+  it("starts in a directory, with the mode when set", async () => {
+    const fake = fakePaseo([[]]);
+    await startSession(fake.paseo, { ...settings, modeId: "bypassPermissions" }, {
+      nodeId: "n",
+      cwd: "/repo",
+    });
+    expect(fake.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cwd: "/repo",
+        config: { provider: "claude/opus", modeId: "bypassPermissions" },
+      }),
+    );
+  });
+
+  it("refuses without a provider or a place", async () => {
+    const fake = fakePaseo([[]]);
+    await expect(
+      startSession(fake.paseo, { ...settings, provider: " " }, { nodeId: "n", cwd: "/r" }),
+    ).rejects.toThrow(/provider/);
+    await expect(startSession(fake.paseo, settings, { nodeId: "n" })).rejects.toThrow(/workspace/);
+  });
+});
+
+describe("sendMessage", () => {
+  it("sends to the agent", async () => {
+    const fake = fakePaseo([[]]);
+    await sendMessage(fake.paseo, "a1", "status?");
+    expect(fake.send).toHaveBeenCalledWith("status?");
+  });
+});

@@ -1,0 +1,67 @@
+import { useRpc, useSubscription } from "@getpaseo/plugin/client";
+import { useEffect, useMemo, useRef } from "react";
+import { sendMessageRpc, sessionsSubscription, startSessionRpc } from "../shared/contracts";
+import { type HostBridge, createHostBridge } from "./bridge";
+import type { Capability, ThemeMode } from "./protocol";
+
+export interface HostBridgeConfig {
+  /** Shows an agent in Paseo; without it, the view gets no open control. */
+  openAgent?: (agentId: string) => void;
+  /** Where a start opens its agent; null hides the start control. */
+  startIn: { workspaceId?: string; cwd?: string } | null;
+  theme: ThemeMode;
+  onError?: (error: unknown) => void;
+}
+
+/**
+ * The bridge for one embedded view: sessions from the plugin server, starts and messages through
+ * its RPCs. Wire `onMessage` and `onPoster` to `EmbeddedView`.
+ */
+export function useHostBridge(config: HostBridgeConfig) {
+  const startSession = useRpc(startSessionRpc);
+  const sendMessage = useRpc(sendMessageRpc);
+  const latest = useRef(config);
+  latest.current = config;
+  const poster = useRef<((message: unknown) => void) | null>(null);
+
+  const capabilities = useMemo(() => {
+    const list: Capability[] = ["sessions", "send-message"];
+    if (config.openAgent) list.push("open-session");
+    if (config.startIn) list.push("start-session");
+    return list;
+  }, [config.openAgent !== undefined, config.startIn !== null]);
+
+  const bridge = useRef<HostBridge | null>(null);
+  if (!bridge.current) {
+    bridge.current = createHostBridge({
+      post: (message) => poster.current?.(message),
+      capabilities,
+      openSession: (agentId) => latest.current.openAgent?.(agentId),
+      startSession: async (nodeId) => {
+        const where = latest.current.startIn;
+        if (!where) return;
+        // The new agent shows up through `sessions`; the user stays in the view.
+        await startSession({ nodeId, ...where });
+      },
+      sendMessage: (sessionId, text) => sendMessage({ sessionId, text }),
+      onError: (error) => latest.current.onError?.(error),
+    });
+  }
+  const current = bridge.current;
+
+  useEffect(() => current.setCapabilities(capabilities), [current, capabilities]);
+  useEffect(() => current.theme(config.theme), [current, config.theme]);
+
+  const subscription = useSubscription(sessionsSubscription, {}, ({ sessions }) =>
+    current.setSessions(sessions),
+  );
+
+  return {
+    bridge: current,
+    subscription,
+    onMessage: (data: unknown) => current.receive(data),
+    onPoster: (post: ((message: unknown) => void) | null) => {
+      poster.current = post;
+    },
+  };
+}
