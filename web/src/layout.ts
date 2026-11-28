@@ -131,25 +131,85 @@ function quantiseExtent(e: number): number {
   return base * Math.pow(1.25, Math.ceil(Math.log(e / base) / Math.log(1.25)));
 }
 
-function packSuns(items: { id: string; extent: number }[]): Sun[] {
-  const placed: Sun[] = [];
-  for (const it of items) {
-    if (placed.length === 0) {
-      placed.push({ id: it.id, x: 0, y: 0, extent: it.extent });
-      continue;
-    }
-    // Walk an Archimedean spiral out from the origin; take the first spot that overlaps nothing.
-    let theta = 0;
-    for (;;) {
-      const r = (theta / (2 * Math.PI)) * 60;
-      const x = Math.cos(theta) * r;
-      const y = Math.sin(theta) * r;
-      if (placed.every((p) => Math.hypot(p.x - x, p.y - y) >= p.extent + it.extent)) {
-        placed.push({ id: it.id, x, y, extent: it.extent });
-        break;
-      }
-      theta += Math.min(0.5, 20 / Math.max(r, 1));
-    }
+// Sun packing. Each sun takes the first point of one fixed Archimedean spiral (out from the origin) where it
+// overlaps no sun placed before it. The points are computed once and shared, the overlap test asks a grid instead
+// of every placed sun, and while the first suns keep their IDs and extents their places are reused from the last
+// run: the same places as a plain scan, at a fraction of the cost (aim-fal.16).
+const spiral: number[] = [];
+let spiralTheta = 0;
+
+function spiralPoint(i: number): number {
+  while (spiral.length / 2 <= i) {
+    const r = (spiralTheta / (2 * Math.PI)) * 60;
+    spiral.push(Math.cos(spiralTheta) * r, Math.sin(spiralTheta) * r);
+    spiralTheta += Math.min(0.5, 20 / Math.max(r, 1));
   }
+  return i * 2;
+}
+
+const CELL = 128;
+
+class SunGrid {
+  private cells = new Map<number, Sun[]>();
+
+  private key(cx: number, cy: number): number {
+    return (cx + 32768) * 65536 + (cy + 32768);
+  }
+
+  add(s: Sun): void {
+    const x0 = Math.floor((s.x - s.extent) / CELL), x1 = Math.floor((s.x + s.extent) / CELL);
+    const y0 = Math.floor((s.y - s.extent) / CELL), y1 = Math.floor((s.y + s.extent) / CELL);
+    for (let cx = x0; cx <= x1; cx++)
+      for (let cy = y0; cy <= y1; cy++) {
+        const k = this.key(cx, cy);
+        const l = this.cells.get(k);
+        if (l) l.push(s);
+        else this.cells.set(k, [s]);
+      }
+  }
+
+  /** Whether a sun of this extent at (x, y) would overlap one already placed. */
+  overlaps(x: number, y: number, extent: number): boolean {
+    const x0 = Math.floor((x - extent) / CELL), x1 = Math.floor((x + extent) / CELL);
+    const y0 = Math.floor((y - extent) / CELL), y1 = Math.floor((y + extent) / CELL);
+    for (let cx = x0; cx <= x1; cx++)
+      for (let cy = y0; cy <= y1; cy++) {
+        const l = this.cells.get(this.key(cx, cy));
+        if (!l) continue;
+        for (const p of l) if (Math.hypot(p.x - x, p.y - y) < p.extent + extent) return true;
+      }
+    return false;
+  }
+}
+
+let lastPacked: Sun[] = [];
+
+function packSuns(items: { id: string; extent: number }[]): Sun[] {
+  // Reuse the places of the leading suns that haven't changed since the last run.
+  let k = 0;
+  while (k < items.length && k < lastPacked.length && items[k]!.id === lastPacked[k]!.id && items[k]!.extent === lastPacked[k]!.extent) k++;
+  const placed: Sun[] = lastPacked.slice(0, k).map((s) => ({ ...s }));
+  const grid = new SunGrid();
+  for (const s of placed) grid.add(s);
+  for (const it of items.slice(k)) {
+    let sun: Sun;
+    if (placed.length === 0) {
+      sun = { id: it.id, x: 0, y: 0, extent: it.extent };
+    } else {
+      let i = 0;
+      for (;;) {
+        const j = spiralPoint(i);
+        const x = spiral[j]!, y = spiral[j + 1]!;
+        if (!grid.overlaps(x, y, it.extent)) {
+          sun = { id: it.id, x, y, extent: it.extent };
+          break;
+        }
+        i++;
+      }
+    }
+    placed.push(sun);
+    grid.add(sun);
+  }
+  lastPacked = placed.map((s) => ({ ...s }));
   return placed;
 }

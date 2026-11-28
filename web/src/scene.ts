@@ -47,6 +47,23 @@ export class Scene {
       this.from.set(id, { ...start });
       this.pos.set(id, { ...start });
     }
+    // Nothing moves and nothing is new (a graph event that changed text or state only): no reflow, one redraw.
+    let moves = this.born.size > 0;
+    if (!moves && !instant) {
+      for (const [id, f] of this.from) {
+        const t = this.target(id, this.from);
+        if (Math.abs(t.x - f.x) > 0.5 || Math.abs(t.y - f.y) > 0.5) {
+          moves = true;
+          break;
+        }
+      }
+    }
+    if (!moves) {
+      for (const id of ids) this.pos.set(id, this.target(id));
+      for (const id of ids) this.alpha.set(id, 1);
+      this.animating = false;
+      return;
+    }
     this.animStart = instant ? now - REFLOW_MS : now;
     this.animating = true;
     this.step(now);

@@ -1,4 +1,5 @@
-import { fetchGraph, fetchLayout, putLayout, watchEvents } from "./api";
+import { fetchGraphText, fetchLayout, putLayout, watchEvents } from "./api";
+import type { Graph } from "./types";
 import { Camera } from "./camera";
 import { Host } from "./host";
 import { Minimap } from "./minimap";
@@ -173,6 +174,42 @@ scene.onSettled = () => {
 };
 
 let initial = true;
+let lastGraphKey = "";
+
+// Graph events come in bursts (an importer writes once a second, br writes several rows per change): reload once
+// the burst has been quiet for a moment, but at least every RELOAD_MAX_WAIT while it goes on, never two at once.
+const RELOAD_QUIET = 400;
+const RELOAD_MAX_WAIT = 2000;
+let reloadTimer: number | undefined;
+let burstStart = 0;
+let reloading = false;
+let reloadAgain = false;
+
+function scheduleReload(): void {
+  const now = performance.now();
+  if (reloadTimer === undefined) burstStart = now;
+  window.clearTimeout(reloadTimer);
+  const wait = Math.max(0, Math.min(RELOAD_QUIET, burstStart + RELOAD_MAX_WAIT - now));
+  reloadTimer = window.setTimeout(() => void runReload(), wait);
+}
+
+async function runReload(): Promise<void> {
+  reloadTimer = undefined;
+  if (reloading) {
+    reloadAgain = true;
+    return;
+  }
+  reloading = true;
+  try {
+    await load(false);
+  } finally {
+    reloading = false;
+    if (reloadAgain) {
+      reloadAgain = false;
+      scheduleReload();
+    }
+  }
+}
 
 /** Switch scope in place; the address follows. */
 function setView(next: Partial<ViewParams>): void {
@@ -189,11 +226,17 @@ async function load(first: boolean): Promise<void> {
     if (params.scope === "repo" && !params.repo) throw new Error("scope=repo needs a repo parameter (owner/name).");
     if (params.scope === "idea" && !params.id) throw new Error("scope=idea needs an id parameter (an issue ID).");
     // The layout always comes from the whole graph; a scope only picks what shows and where the camera looks.
-    const [graph, repoPart, layout] = await Promise.all([
-      fetchGraph(),
-      params.scope === "repo" ? fetchGraph(params.repo) : Promise.resolve(undefined),
+    const [text, repoText, layout] = await Promise.all([
+      fetchGraphText(),
+      params.scope === "repo" ? fetchGraphText(params.repo) : Promise.resolve(undefined),
       initial ? fetchLayout() : Promise.resolve(undefined),
     ]);
+    // An event that changed nothing this view shows (another part of the store, a no-op write): no work at all.
+    const key = `${text}\u0000${repoText ?? ""}`;
+    if (!first && key === lastGraphKey) return;
+    lastGraphKey = key;
+    const graph = JSON.parse(text) as Graph;
+    const repoPart = repoText === undefined ? undefined : (JSON.parse(repoText) as Graph);
     if (layout) {
       scene.loadStored(layout);
       lastPut = JSON.stringify(layout);
@@ -591,7 +634,7 @@ function takeResume(): Resume | undefined {
 status();
 void load(true).finally(() => {
   void loadDev();
-  watchEvents(() => void load(false), () => void reloadView());
+  watchEvents(scheduleReload, () => void reloadView());
   host.ready();
 });
 invalidate();

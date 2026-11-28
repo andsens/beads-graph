@@ -8,7 +8,7 @@
 // static/, sends `event: reload`, and the open view reloads itself where it was.
 //
 // Dev only, not part of the contract: POST /dev/mutate changes the in-memory graph and fires `event: graph`,
-// so reflows can be tried. PORT and HOST override the listen address.
+// so reflows can be tried. PORT and HOST override the listen address, GRAPH and LAYOUT the graph and layout files.
 import { context } from "esbuild";
 import { appendFileSync, existsSync, readFileSync, watch } from "node:fs";
 import { createHash } from "node:crypto";
@@ -19,12 +19,13 @@ import { options } from "../build.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const web = join(here, "..");
-const fixture = join(web, "..", "docs", "fixtures", "graph.json");
+// GRAPH and LAYOUT point at other JSON files (a snapshot of the real store, for profiling).
+const fixture = process.env.GRAPH ?? join(web, "..", "docs", "fixtures", "graph.json");
 const port = Number(process.env.PORT ?? 8000);
 const host = process.env.HOST ?? "127.0.0.1";
 
 let graph = JSON.parse(readFileSync(fixture, "utf8"));
-let layout = { positions: {} };
+let layout = process.env.LAYOUT ? JSON.parse(readFileSync(process.env.LAYOUT, "utf8")) : { positions: {} };
 const listeners = new Set();
 let counter = 0;
 
