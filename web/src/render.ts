@@ -192,11 +192,12 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const sess = st.sessions.get(id);
     const plain = r < TINY && !sess?.length && !m.waitsOnMe && st.selected !== id && st.hovered !== id;
     if (plain) {
+      // Tiny nodes keep their kind's shape (dots, diamonds for decisions), batched by shape and colour.
       const [color, a] = tinyStyle(m, pal);
-      const key = `${color}|${Math.round(a * alpha(id) * 20) / 20}`;
+      const key = `${isDecision(m) ? "d" : "o"}|${color}|${Math.round(a * alpha(id) * 20) / 20}`;
       let l = tiny.get(key);
       if (!l) tiny.set(key, (l = []));
-      l.push(c.x - r, c.y - r, r * 2);
+      l.push(c.x, c.y, r);
       continue;
     }
     ctx.globalAlpha = alpha(id);
@@ -212,11 +213,24 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     }
   }
   for (const [key, l] of tiny) {
-    const [color, a] = key.split("|") as [string, string];
+    const [shape, color, a] = key.split("|") as [string, string, string];
     ctx.globalAlpha = Number(a);
     ctx.fillStyle = color;
     ctx.beginPath();
-    for (let k = 0; k < l.length; k += 3) ctx.rect(l[k]!, l[k + 1]!, l[k + 2]!, l[k + 2]!);
+    for (let k = 0; k < l.length; k += 3) {
+      const x = l[k]!, y = l[k + 1]!, r = l[k + 2]!;
+      if (shape === "d") {
+        const d = r * 1.25;
+        ctx.moveTo(x, y - d);
+        ctx.lineTo(x + d, y);
+        ctx.lineTo(x, y + d);
+        ctx.lineTo(x - d, y);
+        ctx.closePath();
+      } else {
+        ctx.moveTo(x + r, y);
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+      }
+    }
     ctx.fill();
   }
   ctx.globalAlpha = 1;
@@ -225,8 +239,13 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   if (st.notes?.length) drawNotes(ctx, scene, cam, pal, st.notes);
 }
 
+/** Drawn as a diamond: decisions, satellites or not. */
+function isDecision(m: ModelNode): boolean {
+  return !!m.satelliteOf || m.node.type === "decision";
+}
+
 function tinyStyle(m: ModelNode, pal: Palette): [string, number] {
-  if (m.satelliteOf || m.node.type === "decision") return [m.openDecision ? pal.me : m.node.status !== "closed" ? pal.waiting : pal.done, 1];
+  if (isDecision(m)) return [m.openDecision ? pal.me : m.node.status !== "closed" ? pal.waiting : pal.done, 1];
   switch (m.visual) {
     case "done": return [pal.done, 1];
     case "active": return [pal.active, 1];
@@ -394,17 +413,36 @@ function drawEdgePulses(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera
     if (s.x >= -margin && s.x <= w + margin && s.y >= -margin && s.y <= h + margin) continue;
     // Where the ray from the centre towards the node leaves the canvas.
     const dx = s.x - cx, dy = s.y - cy;
-    const t = Math.min(dx !== 0 ? (dx > 0 ? w - cx : -cx) / dx : Infinity, dy !== 0 ? (dy > 0 ? h - cy : -cy) / dy : Infinity);
-    const ex = cx + dx * t, ey = cy + dy * t;
+    const tx = dx !== 0 ? (dx > 0 ? w - cx : -cx) / dx : Infinity;
+    const ty = dy !== 0 ? (dy > 0 ? h - cy : -cy) / dy : Infinity;
+    // A band clinging to the side the ray leaves through (aim-fal.17): long along it, thin across it, brightest
+    // on the edge itself. A radial gradient squashed into an ellipse centred on the edge, so half of it is off
+    // the canvas; near a corner its centre stays far enough in that most of the band is on screen.
+    const vertical = tx <= ty; // the left or right side
     const waiting = act === "waiting";
     const phase = (Math.sin((now / (waiting ? 520 : 900)) * Math.PI) + 1) / 2;
-    const alpha = (waiting ? 0.28 : 0.14) + (waiting ? 0.3 : 0.14) * phase;
-    const radius = waiting ? 90 : 70;
-    const g = ctx.createRadialGradient(ex, ey, 0, ex, ey, radius);
-    g.addColorStop(0, withAlpha(pal.session[act]!, alpha));
-    g.addColorStop(1, withAlpha(pal.session[act]!, 0));
+    const alpha = (waiting ? 0.5 : 0.28) + (waiting ? 0.35 : 0.2) * phase;
+    const along = waiting ? 120 : 90; // half the band's length
+    const across = (waiting ? 12 : 9) * (0.85 + 0.3 * phase);
+    let ex: number, ey: number;
+    if (vertical) {
+      ex = dx > 0 ? w : 0;
+      ey = Math.max(along * 0.6, Math.min(h - along * 0.6, cy + dy * tx));
+    } else {
+      ey = dy > 0 ? h : 0;
+      ex = Math.max(along * 0.6, Math.min(w - along * 0.6, cx + dx * ty));
+    }
+    const color = pal.session[act]!;
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    g.addColorStop(0, withAlpha(color, alpha));
+    g.addColorStop(0.35, withAlpha(color, alpha * 0.55));
+    g.addColorStop(1, withAlpha(color, 0));
+    ctx.save();
+    ctx.translate(ex, ey);
+    ctx.scale(vertical ? across : along, vertical ? along : across);
     ctx.fillStyle = g;
-    ctx.fillRect(ex - radius, ey - radius, radius * 2, radius * 2);
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
   }
 }
 
