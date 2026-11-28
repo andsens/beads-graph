@@ -123,3 +123,5 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
   padding: 4px 6px; resize: vertical;
 }
 #toolbar button[hidden] { display: none; }
+.sw.act-running { border: 2px solid var(--s-running); border-left-color: transparent; border-right-color: transparent; }
+.sw.act-waiting { border: 2px solid var(--s-waiting); box-shadow: 0 0 0 2px color-mix(in srgb, var(--s-waiting) 35%, transparent); }

@@ -19,6 +19,19 @@ const scene = new Scene();
 const state: RenderState = { sessions: new Map() };
 let sessions: Session[] = [];
 let dirty = true;
+let frameRequested = false;
+
+/** Something changed: draw once on the next frame. The loop runs on only while something moves or is active. */
+function invalidate(): void {
+  dirty = true;
+  schedule();
+}
+
+function schedule(): void {
+  if (frameRequested) return;
+  frameRequested = true;
+  requestAnimationFrame(frame);
+}
 
 // Theme: the host's message wins, then the URL, then the browser.
 const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -26,7 +39,7 @@ let hostTheme: ThemeMode | undefined;
 const theme = (): ThemeMode => hostTheme ?? params.theme ?? (media.matches ? "dark" : "light");
 const applyTheme = () => {
   document.documentElement.dataset.theme = theme();
-  dirty = true;
+  invalidate();
 };
 media.addEventListener("change", applyTheme);
 applyTheme();
@@ -45,7 +58,7 @@ const host = new Host({
       state.sessions.set(s.nodeId, l);
     }
     refreshPanel();
-    dirty = true;
+    invalidate();
   },
   focus(nodeId) {
     if (isHidden(nodeId)) return setView({ scope: "everything", focus: nodeId });
@@ -79,7 +92,7 @@ const panel = new Panel(document.getElementById("panel")!, host, {
   },
 });
 
-const minimap = new Minimap(document.getElementById("minimap") as HTMLCanvasElement, cam, () => (dirty = true));
+const minimap = new Minimap(document.getElementById("minimap") as HTMLCanvasElement, cam, () => invalidate());
 
 /** In the graph but outside the current scope. */
 function isHidden(id: string): boolean {
@@ -94,7 +107,7 @@ function select(id: string | undefined): void {
     writeParams(params);
   }
   refreshPanel();
-  dirty = true;
+  invalidate();
 }
 
 function refreshPanel(): void {
@@ -126,13 +139,13 @@ function focusOn(id: string, instant = false): void {
   const hh = Math.max(p.y - b[1], b[3] - p.y, 120);
   cam.frame(p.x - hw, p.y - hh, p.x + hw, p.y + hh, instant, 1.5);
   state.pulse = { id, start: performance.now() + (instant ? 0 : 400) };
-  dirty = true;
+  invalidate();
 }
 
 function fitAll(instant = false): void {
   const b = scene.targetBounds();
   if (b) cam.frame(b[0], b[1], b[2], b[3], instant);
-  dirty = true;
+  invalidate();
 }
 
 // --- Loading ---------------------------------------------------------------------------------------------
@@ -207,7 +220,7 @@ async function load(first: boolean): Promise<void> {
   } catch (e) {
     showError(e instanceof Error ? e.message : String(e));
   }
-  dirty = true;
+  invalidate();
 }
 
 function showError(msg: string | undefined): void {
@@ -235,7 +248,7 @@ function resize(): void {
   canvas.height = Math.round(h * dpr);
   cam.width = w;
   cam.height = h;
-  dirty = true;
+  invalidate();
 }
 new ResizeObserver(resize).observe(canvas);
 // A move to a screen with another pixel ratio changes devicePixelRatio without a resize.
@@ -278,7 +291,7 @@ canvas.addEventListener("pointermove", (e) => {
     if (h !== state.hovered) {
       state.hovered = h;
       canvas.style.cursor = h ? "pointer" : "grab";
-      dirty = true;
+      invalidate();
     }
     return;
   }
@@ -289,7 +302,7 @@ canvas.addEventListener("pointermove", (e) => {
     cam.zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d / (gesture.dist || d));
     cam.panBy((p.x - prev.x) / 2, (p.y - prev.y) / 2);
     gesture.dist = d;
-    dirty = true;
+    invalidate();
     return;
   }
   if (!gesture.moved && Math.hypot(p.x - gesture.startX, p.y - gesture.startY) < 4) return;
@@ -300,7 +313,7 @@ canvas.addEventListener("pointermove", (e) => {
   } else if (gesture.kind === "drag" && gesture.id) {
     scene.dragTo(gesture.id, cam.toWorld(p.x, p.y));
   }
-  dirty = true;
+  invalidate();
 });
 
 const endPointer = (e: PointerEvent) => {
@@ -314,14 +327,14 @@ const endPointer = (e: PointerEvent) => {
   else if (gesture.kind === "drag") scene.endDrag();
   canvas.style.cursor = state.hovered ? "pointer" : "grab";
   gesture = undefined;
-  dirty = true;
+  invalidate();
 };
 canvas.addEventListener("pointerup", endPointer);
 canvas.addEventListener("pointercancel", endPointer);
 canvas.addEventListener("pointerleave", () => {
   if (state.hovered && !gesture) {
     state.hovered = undefined;
-    dirty = true;
+    invalidate();
   }
 });
 
@@ -335,7 +348,7 @@ canvas.addEventListener(
     const dy = e.deltaY * unitScale;
     if (e.ctrlKey || e.metaKey || Math.abs(e.deltaX) < 1) cam.zoomAt(p.x, p.y, Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015)));
     else cam.panBy(-e.deltaX * unitScale, -dy);
-    dirty = true;
+    invalidate();
   },
   { passive: false },
 );
@@ -372,16 +385,16 @@ window.addEventListener("keydown", (e) => {
     default:
       return;
   }
-  dirty = true;
+  invalidate();
 });
 
 document.getElementById("zoom-in")!.addEventListener("click", () => {
   cam.zoomAt(cam.width / 2, cam.height / 2, 1.25);
-  dirty = true;
+  invalidate();
 });
 document.getElementById("zoom-out")!.addEventListener("click", () => {
   cam.zoomAt(cam.width / 2, cam.height / 2, 0.8);
-  dirty = true;
+  invalidate();
 });
 document.getElementById("fit")!.addEventListener("click", () => fitAll());
 const everything = document.getElementById("everything")!;
@@ -393,23 +406,28 @@ document.getElementById("legend-toggle")!.addEventListener("click", () => {
 
 // --- Frame loop ------------------------------------------------------------------------------------------
 
+/** A session works on a node that this scope shows: its node is animated (aim-fal.11). */
+function isActive(s: Session): boolean {
+  if (s.state !== "running" && s.state !== "waiting") return false;
+  const m = scene.model?.nodes.get(s.nodeId);
+  return !!m && !m.hidden;
+}
+
 function frame(now: number): void {
-  // Ask for the next frame first, so one bad frame can't stop the loop.
-  requestAnimationFrame(frame);
-  const moving = cam.step(now) || scene.step(now);
-  const m = scene.model;
-  // Breathing in-progress nodes, pulsing waiting sessions and the focus pulse keep the loop drawing.
-  const live =
-    (m && [...m.nodes.values()].some((n) => n.visual === "active")) ||
-    sessions.some((s) => s.state === "waiting") ||
-    (state.pulse && now - state.pulse.start < 1300);
-  if (dirty || moving || live || scene.busy) {
+  frameRequested = false;
+  // Step both; a camera move must not pause a reflow.
+  const camMoving = cam.step(now);
+  const sceneMoving = scene.step(now);
+  const live = sessions.some(isActive) || (state.pulse !== undefined && now - state.pulse.start < 1300);
+  // Without movement or activity the loop stops; invalidate() starts it again.
+  if (camMoving || sceneMoving || live || scene.busy) schedule();
+  if (dirty || camMoving || sceneMoving || live) {
+    dirty = false;
     const dpr = window.devicePixelRatio || 1;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const pal = palettes[theme()];
     render(ctx, scene, cam, pal, state, now);
     minimap.draw(scene, pal);
-    dirty = false;
   }
 }
 
@@ -464,4 +482,4 @@ void load(true).finally(() => {
   watchEvents(() => void load(false), () => void reloadView());
   host.ready();
 });
-requestAnimationFrame(frame);
+invalidate();

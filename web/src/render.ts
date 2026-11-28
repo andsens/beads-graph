@@ -152,10 +152,12 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const r = screenRadius(m, cam);
     if (c.x < -50 || c.y < -50 || c.x > width + 50 || c.y > height + 50) continue;
     ctx.globalAlpha = alpha(id);
-    drawNode(ctx, m, c, r, pal, now);
-    if (m.waitsOnMe) drawMeMarker(ctx, c, r, pal);
     const sess = st.sessions.get(id);
-    if (sess?.length) drawSessionBadge(ctx, c, r, sess, pal, now);
+    const act = activity(sess);
+    if (act) drawActivity(ctx, c, r, act, pal, now);
+    drawNode(ctx, m, c, r, pal);
+    if (m.waitsOnMe) drawMeMarker(ctx, c, r, pal);
+    if (sess?.length) drawSessionBadge(ctx, c, r, sess, pal);
     if (st.selected === id || st.hovered === id) {
       ctx.strokeStyle = pal.selection;
       ctx.lineWidth = st.selected === id ? 2 : 1;
@@ -183,9 +185,84 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   }
 
   drawLabels(ctx, scene, cam, pal, st);
+  drawEdgePulses(ctx, scene, cam, pal, st, now);
 }
 
-function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: number, pal: Palette, now: number): void {
+/** The activity on a node: waiting if any session waits for you, else running if any runs; idle, failed, done: none. */
+export function activity(list: Session[] | undefined): "running" | "waiting" | undefined {
+  if (list?.some((s) => s.state === "waiting")) return "waiting";
+  if (list?.some((s) => s.state === "running")) return "running";
+  return undefined;
+}
+
+/** A session works here: running turns an arc around the node, waiting (it needs you) sends out stronger rings. */
+function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, state: "running" | "waiting", pal: Palette, now: number): void {
+  const color = pal.session[state]!;
+  ctx.save();
+  ctx.strokeStyle = color;
+  if (state === "running") {
+    const a = (now / 2400) * Math.PI * 2;
+    ctx.lineWidth = 2;
+    ctx.lineCap = "round";
+    ctx.globalAlpha *= 0.85;
+    for (const off of [0, Math.PI]) {
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, r + 6, a + off, a + off + Math.PI * 0.55);
+      ctx.stroke();
+    }
+  } else {
+    ctx.lineWidth = 2;
+    ctx.globalAlpha *= 0.9;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, r + 5, 0, Math.PI * 2);
+    ctx.stroke();
+    for (const phase of [0, 0.5]) {
+      const t = ((now / 1300 + phase) % 1 + 1) % 1;
+      ctx.globalAlpha = 0.75 * (1 - t);
+      ctx.lineWidth = 2.5 * (1 - t) + 0.5;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, r + 5 + t * 22, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/** Activity out of view: the canvas edge glows towards each active node, in its animation colour. */
+function drawEdgePulses(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState, now: number): void {
+  const model = scene.model!;
+  const { width: w, height: h } = cam;
+  const cx = w / 2, cy = h / 2;
+  for (const [id, list] of st.sessions) {
+    const m = model.nodes.get(id);
+    const act = activity(list);
+    const p = scene.pos.get(id);
+    if (!m || m.hidden || !act || !p) continue;
+    const s = cam.toScreen(p);
+    const margin = screenRadius(m, cam) + 8;
+    if (s.x >= -margin && s.x <= w + margin && s.y >= -margin && s.y <= h + margin) continue;
+    // Where the ray from the centre towards the node leaves the canvas.
+    const dx = s.x - cx, dy = s.y - cy;
+    const t = Math.min(dx !== 0 ? (dx > 0 ? w - cx : -cx) / dx : Infinity, dy !== 0 ? (dy > 0 ? h - cy : -cy) / dy : Infinity);
+    const ex = cx + dx * t, ey = cy + dy * t;
+    const waiting = act === "waiting";
+    const phase = (Math.sin((now / (waiting ? 520 : 900)) * Math.PI) + 1) / 2;
+    const alpha = (waiting ? 0.28 : 0.14) + (waiting ? 0.3 : 0.14) * phase;
+    const radius = waiting ? 90 : 70;
+    const g = ctx.createRadialGradient(ex, ey, 0, ex, ey, radius);
+    g.addColorStop(0, withAlpha(pal.session[act]!, alpha));
+    g.addColorStop(1, withAlpha(pal.session[act]!, 0));
+    ctx.fillStyle = g;
+    ctx.fillRect(ex - radius, ey - radius, radius * 2, radius * 2);
+  }
+}
+
+function withAlpha(hex: string, a: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a.toFixed(3)})`;
+}
+
+function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: number, pal: Palette): void {
   const circle = (rad: number) => {
     ctx.beginPath();
     ctx.arc(c.x, c.y, rad, 0, Math.PI * 2);
@@ -209,18 +286,17 @@ function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: numb
       circle(r);
       ctx.fill();
       break;
-    case "active": {
-      const breathe = 0.5 + 0.5 * Math.sin(now / 450);
+    case "active":
+      // Static: motion is kept for session activity (aim-fal.11).
       ctx.fillStyle = pal.active;
       ctx.save();
-      ctx.globalAlpha *= 0.18 + 0.12 * breathe;
-      circle(r + 5 + 2 * breathe);
+      ctx.globalAlpha *= 0.24;
+      circle(r + 5);
       ctx.fill();
       ctx.restore();
       circle(r);
       ctx.fill();
       break;
-    }
     case "ready":
       ctx.fillStyle = pal.ready;
       ctx.save();
@@ -270,22 +346,13 @@ function drawMeMarker(ctx: CanvasRenderingContext2D, c: Point, r: number, pal: P
   ctx.stroke();
 }
 
-function drawSessionBadge(ctx: CanvasRenderingContext2D, c: Point, r: number, sessions: Session[], pal: Palette, now: number): void {
+function drawSessionBadge(ctx: CanvasRenderingContext2D, c: Point, r: number, sessions: Session[], pal: Palette): void {
   const top = topSession(sessions)!;
   const color = pal.session[top.state] ?? pal.session.idle!;
   const x = c.x + r * 0.75 + 5, y = c.y - r * 0.75 - 5;
   const label = sessions.length > 1 ? String(sessions.length) : "";
   ctx.font = "600 9px system-ui, sans-serif";
   const w = Math.max(12, label ? ctx.measureText(label).width + 8 : 12);
-  if (top.state === "waiting") {
-    const t = (now % 1400) / 1400;
-    ctx.save();
-    ctx.globalAlpha *= 0.4 * (1 - t);
-    ctx.fillStyle = color;
-    roundRect(ctx, x - w / 2 - 4 * t, y - 6 - 4 * t, w + 8 * t, 12 + 8 * t, 6 + 4 * t);
-    ctx.fill();
-    ctx.restore();
-  }
   ctx.fillStyle = color;
   ctx.strokeStyle = pal.bg;
   ctx.lineWidth = 1.5;
