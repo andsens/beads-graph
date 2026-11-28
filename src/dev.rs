@@ -16,6 +16,8 @@ pub struct Dev {
     pub build: Vec<String>,
     /// How often the sources are looked at
     pub poll: Duration,
+    /// The issue the marker tool's notes are filed under; without it notes can't be filed
+    pub feedback_parent: Option<String>,
 }
 
 impl Dev {
@@ -24,6 +26,7 @@ impl Dev {
             web_dir,
             build: ["npm", "run", "--silent", "build"].map(String::from).into(),
             poll: Duration::from_millis(200),
+            feedback_parent: None,
         }
     }
 

@@ -58,6 +58,14 @@ async fn put_json(app: &Router, uri: &str, body: &str) -> StatusCode {
     send(app, req).await.0
 }
 
+async fn post_json(app: &Router, uri: &str, body: serde_json::Value) -> (StatusCode, Vec<u8>) {
+    let req = Request::post(uri)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    send(app, req).await
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn graph_whole_and_by_repo() {
     let ws = workspace();
@@ -221,6 +229,7 @@ fn web_dir() -> (tempfile::TempDir, Dev) {
         .map(String::from)
         .into(),
         poll: Duration::from_millis(50),
+        feedback_parent: None,
     };
     (dir, dev)
 }
@@ -322,4 +331,126 @@ fn serve_prints_its_url_first() {
     child.wait().unwrap();
     assert!(res.starts_with("HTTP/1.1 200"), "{res}");
     assert!(res.contains(&format!("\"id\":\"{id}\"")), "{res}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn annotations_only_in_dev_mode() {
+    let ws = workspace();
+    let app = app(&ws);
+    assert_eq!(
+        get(&app, "/api/dev/annotations").await.0,
+        StatusCode::NOT_FOUND
+    );
+    let note = serde_json::json!({"text": "t", "nodeId": null, "x": 0.0, "y": 0.0, "url": "u"});
+    assert_eq!(
+        post_json(&app, "/api/dev/annotations", note.clone())
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+
+    // dev mode without a feedback parent: dev mode shows, notes can't be filed
+    let (_web, dev) = web_dir();
+    let app = router(ws.tracker.clone(), store(&ws), Some(dev)).unwrap();
+    let (status, body) = get(&app, "/api/dev/annotations").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        serde_json::json!({"annotations": []})
+    );
+    assert_eq!(
+        post_json(&app, "/api/dev/annotations", note).await.0,
+        StatusCode::CONFLICT
+    );
+
+    let (_web, mut dev) = web_dir();
+    dev.feedback_parent = Some("t-nope".into());
+    assert!(router(ws.tracker.clone(), store(&ws), Some(dev)).is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn annotations_filed_as_issues_and_read_back() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let idea = create(t, "idea", |i| i.labels = vec!["acct:private".into()]);
+    let step = create(t, "step", |i| i.parent = Some(idea.clone()));
+    let feedback = create(t, "view feedback", |_| {});
+    let (_web, mut dev) = web_dir();
+    dev.feedback_parent = Some(feedback.clone());
+    let app = router(t.clone(), store(&ws), Some(dev)).unwrap();
+
+    let url = format!("http://127.0.0.1:1/?scope=idea&id={idea}&focus={step}");
+    let (status, body) = post_json(
+        &app,
+        "/api/dev/annotations",
+        serde_json::json!({"text": "move this label left\nit hides the edge", "nodeId": step, "x": 12.5, "y": -3.0, "url": url}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let on_node = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (_, body) = post_json(
+        &app,
+        "/api/dev/annotations",
+        serde_json::json!({"text": "empty corner", "nodeId": null, "x": 1.0, "y": 2.0, "url": "u"}),
+    )
+    .await;
+    let in_space = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let g = t.graph().unwrap();
+    let issue = g.nodes.iter().find(|n| n.id == on_node).unwrap();
+    assert_eq!(issue.parent.as_deref(), Some(feedback.as_str()));
+    assert_eq!(issue.kind, "task");
+    assert_eq!(issue.title, "move this label left …");
+    assert_eq!(issue.labels, ["acct:private", "view-feedback"]);
+    let description = issue.description.as_deref().unwrap();
+    for want in [
+        "move this label left\nit hides the edge",
+        &format!("Node: {step}"),
+        "At: 12.5, -3",
+        &format!("View: {url}"),
+    ] {
+        assert!(
+            description.contains(want),
+            "{want:?} not in {description:?}"
+        );
+    }
+    let spaced = g.nodes.iter().find(|n| n.id == in_space).unwrap();
+    assert_eq!(spaced.labels, ["acct:shared", "view-feedback"]);
+
+    let (status, body) = get(&app, "/api/dev/annotations").await;
+    assert_eq!(status, StatusCode::OK);
+    let mut got = serde_json::from_slice::<serde_json::Value>(&body).unwrap();
+    let list = got["annotations"].as_array_mut().unwrap();
+    list.sort_by_key(|n| n["id"].as_str().unwrap().to_string());
+    let mut want = vec![
+        serde_json::json!({"id": on_node, "text": "move this label left\nit hides the edge", "nodeId": step, "x": 12.5, "y": -3.0, "url": url}),
+        serde_json::json!({"id": in_space, "text": "empty corner", "nodeId": null, "x": 1.0, "y": 2.0, "url": "u"}),
+    ];
+    want.sort_by_key(|n| n["id"].as_str().unwrap().to_string());
+    assert_eq!(*list, want);
+
+    // closed notes are done; empty text isn't a note
+    let tracker = t.clone();
+    let done = on_node.clone();
+    tokio::task::spawn_blocking(move || tracker.close(&done, "fixed"))
+        .await
+        .unwrap()
+        .unwrap();
+    let (_, body) = get(&app, "/api/dev/annotations").await;
+    let got = serde_json::from_slice::<serde_json::Value>(&body).unwrap();
+    assert_eq!(got["annotations"].as_array().unwrap().len(), 1);
+    assert_eq!(got["annotations"][0]["id"], in_space.as_str());
+    let (status, _) = post_json(
+        &app,
+        "/api/dev/annotations",
+        serde_json::json!({"text": "  ", "nodeId": null, "x": 0.0, "y": 0.0, "url": "u"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }

@@ -11,7 +11,7 @@ use axum::Json;
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::{Query, State};
-use axum::http::{StatusCode, Uri, header};
+use axum::http::{Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,7 @@ use tokio::sync::{Mutex, broadcast};
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::{BroadcastStream, IntervalStream};
 
+use crate::annotations::{self, NewNote, Note};
 use crate::dev::{self, Dev};
 use crate::tracker::{Graph, Tracker};
 
@@ -124,6 +125,8 @@ struct AppState<T> {
     frames: broadcast::Sender<&'static str>,
     /// The directory the view comes from in dev mode; the embedded copy otherwise
     dist: Option<PathBuf>,
+    /// Dev mode: where the marker tool's notes go
+    feedback_parent: Option<String>,
 }
 
 /// The API's router over a tracker. Starts one watcher on the tracker's changes and fans them out to every
@@ -146,6 +149,12 @@ where
                 let _ = tx.send(GRAPH_EVENT);
             }
         })?;
+    if let Some(parent) = dev.as_ref().and_then(|d| d.feedback_parent.as_deref()) {
+        let g = tracker.graph()?;
+        if !g.nodes.iter().any(|n| n.id == parent) {
+            anyhow::bail!("--feedback-parent {parent}: no such issue");
+        }
+    }
     if let Some(dev) = &dev {
         let weak = frames.downgrade();
         dev.watch(move || {
@@ -161,13 +170,21 @@ where
         tracker,
         layout,
         frames,
-        dist: dev.map(|d| d.dist()),
+        dist: dev.as_ref().map(|d| d.dist()),
+        feedback_parent: dev.as_ref().and_then(|d| d.feedback_parent.clone()),
     });
-    Ok(Router::new()
+    let mut app = Router::new();
+    if dev.is_some() {
+        app = app.route(
+            "/api/dev/annotations",
+            get(get_annotations::<T>).post(post_annotation::<T>),
+        );
+    }
+    Ok(app
         .route("/api/graph", get(graph::<T>))
         .route("/api/events", get(events::<T>))
         .route("/api/layout", get(get_layout::<T>).put(put_layout::<T>))
-        .fallback(get(view::<T>))
+        .fallback(view::<T>)
         .with_state(state))
 }
 
@@ -219,11 +236,7 @@ async fn graph<T>(
 where
     T: Tracker + Clone + Send + Sync + 'static,
 {
-    // br blocks (and runs on a big-stack thread of its own inside); keep it off the async workers
-    let tracker = s.tracker.clone();
-    let mut g = tokio::task::spawn_blocking(move || tracker.graph())
-        .await
-        .context("reading the graph")??;
+    let mut g = read_graph(&s.tracker).await?;
     if let Some(repo) = q.repo.filter(|r| !r.is_empty()) {
         g = g.for_repo(&repo);
     }
@@ -263,6 +276,64 @@ async fn events<T>(State(s): State<Arc<AppState<T>>>) -> Response {
         .into_response()
 }
 
+/// br blocks (and runs on a big-stack thread of its own inside): keep it off the async workers
+async fn read_graph<T>(tracker: &T) -> Result<Graph>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    let tracker = tracker.clone();
+    tokio::task::spawn_blocking(move || tracker.graph())
+        .await
+        .context("reading the graph")?
+}
+
+#[derive(Serialize)]
+struct Annotations {
+    annotations: Vec<Note>,
+}
+
+/// Dev mode only (the route exists only then): the open notes. Without a feedback parent there are none, and the view
+/// still learns that it runs in dev mode.
+async fn get_annotations<T>(
+    State(s): State<Arc<AppState<T>>>,
+) -> Result<Json<Annotations>, ApiError>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    let annotations = match &s.feedback_parent {
+        Some(parent) => annotations::notes(&read_graph(&s.tracker).await?, parent),
+        None => Vec::new(),
+    };
+    Ok(Json(Annotations { annotations }))
+}
+
+async fn post_annotation<T>(
+    State(s): State<Arc<AppState<T>>>,
+    Json(note): Json<NewNote>,
+) -> Result<Response, ApiError>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    let Some(parent) = s.feedback_parent.clone() else {
+        return Ok((
+            StatusCode::CONFLICT,
+            "no --feedback-parent: notes have nowhere to go\n",
+        )
+            .into_response());
+    };
+    if note.text.trim().is_empty() {
+        return Ok((StatusCode::BAD_REQUEST, "text is required\n").into_response());
+    }
+    let graph = read_graph(&s.tracker).await?;
+    let issue = note.issue(&graph, &parent);
+    let tracker = s.tracker.clone();
+    let id = tokio::task::spawn_blocking(move || tracker.create(&issue))
+        .await
+        .context("filing the note")??;
+    eprintln!("beads-graph: note filed as {id}");
+    Ok(Json(serde_json::json!({ "id": id })).into_response())
+}
+
 async fn get_layout<T>(State(s): State<Arc<AppState<T>>>) -> Result<Json<Layout>, ApiError> {
     Ok(Json(s.layout.load().await?))
 }
@@ -275,7 +346,11 @@ async fn put_layout<T>(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn view<T>(State(s): State<Arc<AppState<T>>>, uri: Uri) -> Response {
+/// The view's files for GET; anything else that no route took is 404, as the contract has it for the dev endpoints
+async fn view<T>(State(s): State<Arc<AppState<T>>>, method: Method, uri: Uri) -> Response {
+    if method != Method::GET && method != Method::HEAD {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     let path = uri.path().trim_start_matches('/');
     let path = if path.is_empty() { "index.html" } else { path };
     let (mime, data) = match &s.dist {

@@ -39,6 +39,9 @@ enum Command {
         /// WEB_DIR/static, and tell the open views to reload
         #[arg(long, value_name = "WEB_DIR")]
         dev: Option<PathBuf>,
+        /// Dev mode: the issue the marker tool files its notes under
+        #[arg(long, value_name = "ID", requires = "dev")]
+        feedback_parent: Option<String>,
     },
 }
 
@@ -68,7 +71,12 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             writeln!(out)?;
             Ok(())
         }
-        Command::Serve { db, port, dev } => {
+        Command::Serve {
+            db,
+            port,
+            dev,
+            feedback_parent,
+        } => {
             let tracker = BrTracker::open(Options {
                 db,
                 ..Options::default()
@@ -77,7 +85,10 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             tokio::runtime::Runtime::new()?.block_on(serve::serve(
                 tracker,
                 layout,
-                dev.map(Dev::new),
+                dev.map(|web_dir| Dev {
+                    feedback_parent,
+                    ..Dev::new(web_dir)
+                }),
                 port,
             ))
         }
