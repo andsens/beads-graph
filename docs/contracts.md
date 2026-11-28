@@ -80,6 +80,15 @@ instead of the embedded copy, rebuilds it on every change to `<web-dir>/src` or 
 sends `event: reload`. The view reloads itself on that event and comes back where it was, from its URL (section 3)
 and the stored layout.
 
+Marker tool, dev mode only: the view offers a marker. With it active, a click on the canvas (on a node or on empty
+space) opens a text box; the note is posted to `POST /api/dev/annotations` as
+`{"text": "…", "nodeId": "aim-…" | null, "x": 0.0, "y": 0.0, "url": "<the view's URL at that moment>"}`, with `x`/`y` in
+layout units. The core files each note as an issue in the tracker: type `task`, labels `view-feedback` plus the
+account label of the graph's root it sits under (else `acct:shared`), a child of the issue configured with
+`--feedback-parent <id>`, the text as title (shortened) and description, and the node, coordinates and URL in the
+description, so whoever works on the view finds it with the rest of the work and can open the exact spot. The answer is
+`{"id": "<new issue ID>"}`. Without `--dev` the endpoint doesn't exist.
+
 ## 3. View URL
 
 `GET /` takes these query parameters, so a bridge configures the view through the URL it embeds:
