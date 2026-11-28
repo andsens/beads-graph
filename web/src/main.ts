@@ -51,7 +51,12 @@ const host = new Host({
     refreshPanel();
   },
   sessions(list) {
+    // The bridge pushes the list on every agent update; one that changes nothing drawn changes nothing here
+    // but the data (updatedAt), so the panel isn't rebuilt and nothing redraws.
+    const shown = visibleSessions(list);
     sessions = list;
+    if (shown === lastShown) return;
+    lastShown = shown;
     state.sessions = new Map();
     for (const s of list) {
       const l = state.sessions.get(s.nodeId) ?? [];
@@ -348,12 +353,28 @@ canvas.addEventListener("dblclick", (e) => {
 });
 
 /** Of the sessions on a node, the one that most needs a look: waiting, running, idle, then the rest; within a
- *  state the last in the host's list. */
+ *  state the latest updatedAt, and where that's missing on either, the later in the host's list. */
 function sessionToOpen(nodeId: string): Session | undefined {
   const rank = (st: string) => ({ waiting: 0, running: 1, idle: 2 })[st] ?? 3;
+  const time = (s: Session) => (s.updatedAt ? Date.parse(s.updatedAt) : NaN);
   let best: Session | undefined;
-  for (const s of sessions) if (s.nodeId === nodeId && (!best || rank(s.state) <= rank(best.state))) best = s;
+  for (const s of sessions) {
+    if (s.nodeId !== nodeId) continue;
+    if (!best || rank(s.state) < rank(best.state)) {
+      best = s;
+      continue;
+    }
+    if (rank(s.state) > rank(best.state)) continue;
+    const a = time(s), b = time(best);
+    if (Number.isNaN(a) || Number.isNaN(b) ? true : a >= b) best = s;
+  }
   return best;
+}
+
+/** What of a sessions list shows on screen (badges, activity, the panel): everything but updatedAt. */
+let lastShown = "";
+function visibleSessions(list: Session[]): string {
+  return JSON.stringify(list.map((s) => [s.id, s.nodeId, s.title, s.state, s.harness, s.where]));
 }
 canvas.addEventListener("pointercancel", endPointer);
 canvas.addEventListener("pointerleave", () => {

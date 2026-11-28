@@ -44,6 +44,8 @@ export interface Session {
   state: SessionState | string;
   harness: string;
   where: string;
+  /** Last update in the harness, RFC 3339. */
+  updatedAt?: string;
 }
 
 export type Capability = "open-session" | "start-session" | "send-message" | "sessions";
