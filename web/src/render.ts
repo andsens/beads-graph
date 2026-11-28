@@ -155,7 +155,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const sess = st.sessions.get(id);
     const act = activity(sess);
     if (act) drawActivity(ctx, c, r, act, pal, now);
-    drawNode(ctx, m, c, r, pal);
+    drawNode(ctx, m, c, r, pal, now);
     if (m.waitsOnMe) drawMeMarker(ctx, c, r, pal);
     if (sess?.length) drawSessionBadge(ctx, c, r, sess, pal);
     if (st.selected === id || st.hovered === id) {
@@ -262,7 +262,7 @@ function withAlpha(hex: string, a: number): string {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a.toFixed(3)})`;
 }
 
-function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: number, pal: Palette): void {
+function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: number, pal: Palette, now: number): void {
   const circle = (rad: number) => {
     ctx.beginPath();
     ctx.arc(c.x, c.y, rad, 0, Math.PI * 2);
@@ -286,17 +286,20 @@ function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: numb
       circle(r);
       ctx.fill();
       break;
-    case "active":
-      // Static: motion is kept for session activity (aim-fal.11).
+    case "active": {
+      // Breathing (aim-fal.12): slow, faint and in the node's own colour, so it never reads as session activity,
+      // which turns arcs or sends out rings in the session colours.
+      const breathe = 0.5 + 0.5 * Math.sin((now / 4000) * Math.PI * 2);
       ctx.fillStyle = pal.active;
       ctx.save();
-      ctx.globalAlpha *= 0.24;
-      circle(r + 5);
+      ctx.globalAlpha *= 0.14 + 0.18 * breathe;
+      circle(r + 4 + 3 * breathe);
       ctx.fill();
       ctx.restore();
       circle(r);
       ctx.fill();
       break;
+    }
     case "ready":
       ctx.fillStyle = pal.ready;
       ctx.save();

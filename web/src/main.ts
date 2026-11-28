@@ -413,16 +413,28 @@ function isActive(s: Session): boolean {
   return !!m && !m.hidden;
 }
 
+/** An in-progress node this scope shows: it breathes (aim-fal.12). */
+function breathing(): boolean {
+  for (const m of scene.model?.nodes.values() ?? []) if (m.visual === "active" && !m.hidden) return true;
+  return false;
+}
+
+let lastDraw = 0;
+
 function frame(now: number): void {
   frameRequested = false;
   // Step both; a camera move must not pause a reflow.
   const camMoving = cam.step(now);
   const sceneMoving = scene.step(now);
   const live = sessions.some(isActive) || (state.pulse !== undefined && now - state.pulse.start < 1300);
-  // Without movement or activity the loop stops; invalidate() starts it again.
-  if (camMoving || sceneMoving || live || scene.busy) schedule();
-  if (dirty || camMoving || sceneMoving || live) {
+  const breathes = breathing();
+  // Without movement, activity or breathing the loop stops; invalidate() starts it again.
+  if (camMoving || sceneMoving || live || breathes || scene.busy) schedule();
+  // Breathing alone is slow: about 20 frames a second are plenty.
+  const breathFrame = breathes && now - lastDraw >= 50;
+  if (dirty || camMoving || sceneMoving || live || breathFrame) {
     dirty = false;
+    lastDraw = now;
     const dpr = window.devicePixelRatio || 1;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const pal = palettes[theme()];
