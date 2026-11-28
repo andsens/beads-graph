@@ -1,3 +1,5 @@
-//! The core of beads-graph: the seam to the issue tracker ([`tracker`]) and its br implementation ([`br`]).
+//! The core of beads-graph: the seam to the issue tracker ([`tracker`]), its br implementation ([`br`]) and the HTTP
+//! server for the view ([`serve`]).
 pub mod br;
+pub mod serve;
 pub mod tracker;

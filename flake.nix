@@ -32,6 +32,28 @@
     {
       packages = forAll (pkgs: {
         default = self.packages.${pkgs.stdenv.hostPlatform.system}.beads-graph;
+        # The view's static files (web/dist), which the binary embeds
+        view = pkgs.buildNpmPackage {
+          pname = "beads-graph-view";
+          version = (nixpkgs.lib.importTOML ./Cargo.toml).package.version;
+          src = nixpkgs.lib.fileset.toSource {
+            root = ./web;
+            fileset = nixpkgs.lib.fileset.unions [
+              ./web/package.json
+              ./web/package-lock.json
+              ./web/build.mjs
+              ./web/tsconfig.json
+              ./web/src
+              ./web/static
+            ];
+          };
+          npmDepsHash = "sha256-a9+RbYD1udkQRhcx4z+w0LkNgitzQR14XyzAnddnfLc=";
+          installPhase = ''
+            runHook preInstall
+            cp -r dist $out
+            runHook postInstall
+          '';
+        };
         beads-graph = pkgs.rustPlatform.buildRustPackage {
           pname = "beads-graph";
           version = (nixpkgs.lib.importTOML ./Cargo.toml).package.version;
@@ -44,7 +66,12 @@
               ./tests
             ];
           };
-          cargoHash = "sha256-9/j7SHQYulqDbLqB1Vmay3H80oxie7hjPRrUcx7MSAQ=";
+          cargoHash = "sha256-0L58Gclm72gG4PY2HjOZtpPxdyhoRJSCGJl2yvEhuiI=";
+          # rust-embed reads web/dist at compile time
+          preBuild = ''
+            mkdir -p web
+            cp -r ${self.packages.${pkgs.stdenv.hostPlatform.system}.view} web/dist
+          '';
           nativeBuildInputs = [ pkgs.pkg-config ];
           buildInputs = [ pkgs.openssl ];
           inherit env;
@@ -59,7 +86,7 @@
       });
 
       checks = forAll (pkgs: {
-        inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) beads-graph;
+        inherit (self.packages.${pkgs.stdenv.hostPlatform.system}) beads-graph view;
       });
 
       devShells = forAll (pkgs: {
@@ -69,6 +96,7 @@
             pkgs.clippy
             pkgs.rustfmt
             pkgs.rust-analyzer
+            pkgs.nodejs
           ];
           inherit env;
         };

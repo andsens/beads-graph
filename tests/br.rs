@@ -1,53 +1,10 @@
-//! The br tracker against a throwaway workspace, initialised through br's own init.
+//! The br tracker against a throwaway workspace.
+mod common;
+
 use std::time::Duration;
 
-use beads_graph::br::{BrTracker, Options};
-use beads_graph::tracker::{Edge, Graph, NewIssue, Node, Tracker, repo_label};
-use beads_rust::cli::OutputFormat;
-use beads_rust::output::OutputContext;
-
-struct Workspace {
-    _dir: tempfile::TempDir,
-    jsonl: std::path::PathBuf,
-    tracker: BrTracker,
-}
-
-fn workspace() -> Workspace {
-    let dir = tempfile::tempdir().unwrap();
-    // br's init, like every call into br, needs more stack than a test thread has
-    let root = dir.path().to_path_buf();
-    std::thread::Builder::new()
-        .stack_size(32 << 20)
-        .spawn(move || {
-            let ctx = OutputContext::from_output_format(OutputFormat::Text, true, true);
-            beads_rust::cli::commands::init::execute(Some("t".into()), false, Some(&root), &ctx)
-        })
-        .unwrap()
-        .join()
-        .unwrap()
-        .unwrap();
-    let beads = dir.path().join(".beads");
-    let tracker = BrTracker::open(Options {
-        db: Some(beads.join("beads.db")),
-        actor: Some("test".into()),
-        poll: Duration::from_millis(50),
-    })
-    .unwrap();
-    Workspace {
-        jsonl: beads.join("issues.jsonl"),
-        _dir: dir,
-        tracker,
-    }
-}
-
-fn create(t: &BrTracker, title: &str, f: impl FnOnce(&mut NewIssue)) -> String {
-    let mut issue = NewIssue {
-        title: title.into(),
-        ..NewIssue::default()
-    };
-    f(&mut issue);
-    t.create(&issue).unwrap()
-}
+use beads_graph::tracker::{Edge, Graph, Node, Tracker, repo_label};
+use common::{create, workspace};
 
 fn node<'a>(g: &'a Graph, id: &str) -> &'a Node {
     g.nodes

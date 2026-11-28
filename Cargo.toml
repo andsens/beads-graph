@@ -15,9 +15,16 @@ path = "src/main.rs"
 # runs. Default features add self-update, which a library user doesn't want.
 beads_rust = { git = "https://github.com/Dicklesworthstone/beads_rust", tag = "v0.7.6", default-features = false }
 anyhow = "1"
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 clap = { version = "4", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The view from web/dist; build it first (npm run build in web/), the Nix package does
+rust-embed = { version = "8", features = ["mime-guess"] }
+tokio = { version = "1", features = ["fs", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-stream = { version = "0.1", features = ["sync", "time"] }
 
 [dev-dependencies]
 tempfile = "3"
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }

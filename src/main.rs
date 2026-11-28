@@ -1,9 +1,10 @@
-//! beads-graph serves an interactive view of an issue graph. For now it only dumps the graph the tracker adapter reads.
+//! beads-graph serves an interactive view of an issue graph, or dumps the graph the tracker adapter reads.
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use beads_graph::br::{BrTracker, Options};
+use beads_graph::serve::{self, LayoutStore};
 use beads_graph::tracker::Tracker;
 use clap::{Parser, Subcommand};
 
@@ -24,6 +25,15 @@ enum Command {
         /// Only the part of the graph that belongs to this repository
         #[arg(long, value_name = "OWNER/NAME")]
         repo: Option<String>,
+    },
+    /// Serve the view and its API on 127.0.0.1; prints `listening <url>` as the first line on stdout
+    Serve {
+        /// br database (default: br's own discovery)
+        #[arg(long)]
+        db: Option<PathBuf>,
+        /// Port to listen on (default: a free one)
+        #[arg(long, default_value_t = 0)]
+        port: u16,
     },
 }
 
@@ -52,6 +62,14 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             serde_json::to_writer_pretty(&mut out, &graph)?;
             writeln!(out)?;
             Ok(())
+        }
+        Command::Serve { db, port } => {
+            let tracker = BrTracker::open(Options {
+                db,
+                ..Options::default()
+            })?;
+            let layout = LayoutStore::for_workspace(tracker.beads_dir())?;
+            tokio::runtime::Runtime::new()?.block_on(serve::serve(tracker, layout, port))
         }
     }
 }
