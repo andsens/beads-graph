@@ -1,0 +1,460 @@
+//! The layout's MCP server (docs/contracts.md, section 6): agents read the layout around a node and place or move
+//! nodes, following the guidance in the server instructions and tool descriptions. Streamable HTTP at `POST /mcp`,
+//! stateless: every request is answered with one JSON body, and the server never opens a stream of its own.
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::placement::{self, Query, Region, Shape};
+use crate::serve::{AppState, Position, read_graph};
+use crate::tracker::Tracker;
+
+/// The protocol versions this server speaks, newest first. It answers `initialize` with the client's version when it
+/// is one of these, else the newest.
+const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// The server instructions: how to lay out the graph. Tool descriptions repeat what applies to each tool.
+pub const INSTRUCTIONS: &str = "\
+beads-graph lays out the issue graph by hand: every node sits where an agent or Anders put it, and the view draws \
+exactly that. Read the layout around the nodes you're about to place, place them, then read the checks in the \
+answer and fix what they report.
+
+Coordinates are layout units: x grows to the right, y grows downwards. A task is drawn with radius 8, a feature 11, \
+an epic 15 (5 more at the top of a tree), a decision 4.5; done nodes are smaller. Each node's title is drawn \
+centred below it.
+
+How to lay out:
+
+1. A parent and its children form one group. Put the children around their parent or in a fan to one side of it, \
+close enough that the group reads as one, with clear space between it and the next group.
+2. A chain of `blocks` edges reads in one direction: put what is blocked after what blocks it (to the right, or \
+below), in the order the work happens.
+3. A decision sits right beside what it governs (its parent, else the node it is related to, else the node it \
+blocks), about 30 units from it.
+4. Keep the rims of two nodes at least 20 units apart, so their titles don't run into each other. A decision and \
+the node it governs may sit closer (8).
+5. Cross as few edges as you can. Order siblings so their edges to other groups leave on the side those groups are \
+on. Put groups with many edges between them next to each other. An edge that has to cross a group goes round it, \
+not through it.
+6. A new node goes beside its parent, in the free space of its group, without moving what is already placed. If \
+there's no room, move the group's nodes apart a little rather than piling up; leave other groups alone unless \
+you were asked to reorder.
+7. Roots (issues without a parent) with their trees are islands. Keep islands apart from each other by at least \
+the width of a small group (about 150 units).
+
+The checks: `overlaps` lists node pairs closer than rule 4 allows, `crossings` the edge pairs whose straight lines \
+cross. Every place and move answers with the checks for the nodes it touched. Aim for no overlaps; crossings \
+that remain should be the ones you couldn't avoid.";
+
+fn tools() -> Value {
+    json!([
+        {
+            "name": "layout_read",
+            "title": "Read the layout",
+            "description": "\
+    The layout around some nodes: their positions, radii and parents, the edges at them, where those edges lead \
+    (`outside`), the other placed nodes nearby (`nearby`, what a placement could collide with), and the checks \
+    (overlaps, crossings, nodes without a position). Name the nodes by `ids`, by `around` (a node and everything within \
+    `depth` edges of it, parent links included), by `region` (every placed node inside a rectangle), or a mix. Before \
+    placing a new node, read around its parent; before reordering a group, read around its top node with a depth that \
+    covers it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "ids": {"type": "array", "items": {"type": "string"}, "description": "Issue IDs"},
+                    "around": {"type": "string", "description": "An issue ID: it and its neighbours"},
+                    "depth": {"type": "integer", "minimum": 0, "maximum": 6, "description": "How many edges out from `around` (default 1)"},
+                    "region": {
+                        "type": "object",
+                        "properties": {
+                            "x0": {"type": "number"}, "y0": {"type": "number"},
+                            "x1": {"type": "number"}, "y1": {"type": "number"}
+                        },
+                        "required": ["x0", "y0", "x1", "y1"],
+                        "description": "A rectangle in layout units"
+                    },
+                    "margin": {"type": "number", "minimum": 0, "description": "How far beyond the nodes' bounds to report `nearby` nodes (default 150)"}
+                }
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "layout_place",
+            "title": "Place nodes",
+            "description": "\
+    Puts nodes at the positions given, in layout units, and marks them placed. The view moves them there at once. \
+    Follow the layout rules of the server instructions: children around their parent, `blocks` chains in one \
+    direction, decisions beside what they govern, 20 units between rims, as few crossing edges as you can. The answer \
+    holds the checks for the placed nodes: fix any overlap it reports.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "positions": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "object",
+                            "properties": {"x": {"type": "number"}, "y": {"type": "number"}},
+                            "required": ["x", "y"]
+                        },
+                        "description": "Issue ID to position, e.g. {\"aim-fal.21\": {\"x\": 120, \"y\": -40}}"
+                    }
+                },
+                "required": ["positions"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "layout_move",
+            "title": "Move nodes",
+            "description": "\
+    Shifts nodes by dx, dy in layout units, keeping their shape; with `subtree`, each node's descendants move along. \
+    Use it to make room for a new node or to move a whole group next to the group it has edges to. Nodes without a \
+    position are skipped and listed in the answer. The answer holds the checks for the moved nodes.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "ids": {"type": "array", "items": {"type": "string"}, "description": "Issue IDs"},
+                    "dx": {"type": "number"},
+                    "dy": {"type": "number"},
+                    "subtree": {"type": "boolean", "description": "Move each node's descendants too (default false)"}
+                },
+                "required": ["ids", "dx", "dy"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+        }
+    ])
+}
+
+/// `GET /mcp`: this server opens no stream of its own (allowed by the transport)
+pub(crate) async fn get() -> Response {
+    (
+        StatusCode::METHOD_NOT_ALLOWED,
+        [(header::ALLOW, "POST")],
+        "POST JSON-RPC messages here\n",
+    )
+        .into_response()
+}
+
+/// `POST /mcp`: one JSON-RPC message, or a batch. Requests get a JSON body; notifications and responses 202.
+pub(crate) async fn post<T>(
+    State(s): State<Arc<AppState<T>>>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    // DNS rebinding: a page elsewhere must not reach this through the user's browser
+    if let Some(origin) = headers.get(header::ORIGIN)
+        && !local_origin(origin.to_str().unwrap_or(""))
+    {
+        return (StatusCode::FORBIDDEN, "origin not allowed\n").into_response();
+    }
+    let msg: Value = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(e) => {
+            return Json(error(Value::Null, -32700, &format!("parse error: {e}"))).into_response();
+        }
+    };
+    let answers: Vec<Value> = match msg {
+        Value::Array(msgs) => {
+            let mut out = Vec::new();
+            for m in msgs {
+                out.extend(handle(&s, m).await);
+            }
+            if out.is_empty() {
+                return StatusCode::ACCEPTED.into_response();
+            }
+            return Json(Value::Array(out)).into_response();
+        }
+        m => handle(&s, m).await.into_iter().collect(),
+    };
+    match answers.into_iter().next() {
+        Some(a) => Json(a).into_response(),
+        None => StatusCode::ACCEPTED.into_response(),
+    }
+}
+
+fn local_origin(origin: &str) -> bool {
+    let Some(rest) = origin
+        .strip_prefix("http://")
+        .or_else(|| origin.strip_prefix("https://"))
+    else {
+        return false;
+    };
+    let host = match rest.rsplit_once(':') {
+        Some((h, port)) if port.chars().all(|c| c.is_ascii_digit()) => h,
+        _ => rest,
+    };
+    matches!(host, "127.0.0.1" | "localhost" | "[::1]")
+}
+
+fn error(id: Value, code: i64, message: &str) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+}
+
+fn ok(id: Value, result: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "result": result})
+}
+
+/// The answer to one message; none for notifications and responses
+async fn handle<T>(s: &AppState<T>, msg: Value) -> Option<Value>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    let id = msg.get("id").cloned();
+    let Some(method) = msg.get("method").and_then(Value::as_str) else {
+        // a response to something we never asked, or garbage without an ID: nothing to answer
+        return id.map(|id| error(id, -32600, "invalid request"));
+    };
+    let id = id?; // a notification (initialized, cancelled): nothing to answer
+    let params = msg.get("params").cloned().unwrap_or(json!({}));
+    Some(match method {
+        "initialize" => {
+            let asked = params.get("protocolVersion").and_then(Value::as_str);
+            let version = asked
+                .filter(|v| VERSIONS.contains(v))
+                .unwrap_or(VERSIONS[0]);
+            ok(
+                id,
+                json!({
+                    "protocolVersion": version,
+                    "capabilities": {"tools": {"listChanged": false}},
+                    "serverInfo": {"name": "beads-graph", "title": "beads-graph layout", "version": env!("CARGO_PKG_VERSION")},
+                    "instructions": INSTRUCTIONS,
+                }),
+            )
+        }
+        "ping" => ok(id, json!({})),
+        "tools/list" => ok(id, json!({"tools": tools()})),
+        "tools/call" => {
+            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+            let args = params.get("arguments").cloned().unwrap_or(json!({}));
+            match name {
+                "layout_read" | "layout_place" | "layout_move" => match call(s, name, args).await {
+                    Ok(v) => ok(id, text_result(&v, false)),
+                    Err(Failure::Tool(m)) => ok(id, text_result(&json!({"error": m}), true)),
+                    Err(Failure::Internal(e)) => {
+                        eprintln!("beads-graph: mcp {name}: {e:#}");
+                        error(id, -32603, &format!("{e:#}"))
+                    }
+                },
+                _ => error(id, -32602, &format!("unknown tool {name:?}")),
+            }
+        }
+        _ => error(id, -32601, &format!("method not found: {method}")),
+    })
+}
+
+fn text_result(v: &Value, is_error: bool) -> Value {
+    let text = serde_json::to_string_pretty(v).expect("JSON serialises");
+    json!({"content": [{"type": "text", "text": text}], "structuredContent": v, "isError": is_error})
+}
+
+enum Failure {
+    /// The agent's mistake (unknown ID, bad arguments): told to the agent as a tool error
+    Tool(String),
+    Internal(anyhow::Error),
+}
+
+impl From<anyhow::Error> for Failure {
+    fn from(e: anyhow::Error) -> Self {
+        Self::Internal(e)
+    }
+}
+
+fn args<A: for<'de> Deserialize<'de>>(v: Value) -> Result<A, Failure> {
+    serde_json::from_value(v).map_err(|e| Failure::Tool(format!("arguments: {e}")))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReadArgs {
+    #[serde(default)]
+    ids: Vec<String>,
+    around: Option<String>,
+    depth: Option<usize>,
+    region: Option<RegionArg>,
+    margin: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct RegionArg {
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
+}
+
+#[derive(Deserialize)]
+struct XY {
+    x: f64,
+    y: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PlaceArgs {
+    positions: BTreeMap<String, XY>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MoveArgs {
+    ids: Vec<String>,
+    dx: f64,
+    dy: f64,
+    #[serde(default)]
+    subtree: bool,
+}
+
+fn unknown(ids: &[String]) -> Failure {
+    Failure::Tool(format!("not in the graph: {}", ids.join(", ")))
+}
+
+async fn call<T>(s: &AppState<T>, name: &str, raw: Value) -> Result<Value, Failure>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    let graph = read_graph(&s.tracker).await?;
+    let shape = Shape::new(&graph);
+    match name {
+        "layout_read" => {
+            let a: ReadArgs = args(raw)?;
+            let region = a.region.map(|r| Region {
+                x0: r.x0.min(r.x1),
+                y0: r.y0.min(r.y1),
+                x1: r.x0.max(r.x1),
+                y1: r.y0.max(r.y1),
+            });
+            if a.ids.is_empty() && a.around.is_none() && region.is_none() {
+                return Err(Failure::Tool(
+                    "name the nodes: ids, around or region".into(),
+                ));
+            }
+            if a.depth.is_some_and(|d| d > 6) {
+                return Err(Failure::Tool("depth: at most 6".into()));
+            }
+            let q = Query {
+                ids: a.ids,
+                around: a.around.map(|id| (id, a.depth.unwrap_or(1))),
+                region,
+                margin: a.margin,
+            };
+            let layout = s.layout.load().await?;
+            let ids = placement::select(&shape, &layout, &q).map_err(|u| unknown(&u))?;
+            if ids.len() > placement::MAX_NODES {
+                return Err(Failure::Tool(format!(
+                    "{} nodes; at most {} at once: a smaller depth or region",
+                    ids.len(),
+                    placement::MAX_NODES
+                )));
+            }
+            let report = placement::read(
+                &shape,
+                &layout,
+                &ids,
+                q.margin.filter(|m| m.is_finite() && *m >= 0.0),
+            );
+            Ok(serde_json::to_value(report).expect("report serialises"))
+        }
+        "layout_place" => {
+            let a: PlaceArgs = args(raw)?;
+            if a.positions.is_empty() {
+                return Err(Failure::Tool("positions: none given".into()));
+            }
+            let missing: Vec<String> = a
+                .positions
+                .keys()
+                .filter(|id| !shape.contains(id))
+                .cloned()
+                .collect();
+            if !missing.is_empty() {
+                return Err(unknown(&missing));
+            }
+            if a.positions
+                .values()
+                .any(|p| !p.x.is_finite() || !p.y.is_finite())
+            {
+                return Err(Failure::Tool("x and y must be finite".into()));
+            }
+            let changes = a
+                .positions
+                .iter()
+                .map(|(id, p)| {
+                    (
+                        id.clone(),
+                        Some(Position {
+                            x: p.x,
+                            y: p.y,
+                            pinned: true,
+                        }),
+                    )
+                })
+                .collect();
+            let layout = s.patch_layout(&changes).await?;
+            let ids: Vec<String> = a.positions.into_keys().collect();
+            Ok(json!({"placed": ids.len(), "checks": placement::checks(&shape, &layout, &ids)}))
+        }
+        "layout_move" => {
+            let a: MoveArgs = args(raw)?;
+            if !a.dx.is_finite() || !a.dy.is_finite() {
+                return Err(Failure::Tool("dx and dy must be finite".into()));
+            }
+            let missing: Vec<String> = a
+                .ids
+                .iter()
+                .filter(|id| !shape.contains(id))
+                .cloned()
+                .collect();
+            if !missing.is_empty() {
+                return Err(unknown(&missing));
+            }
+            let mut ids: Vec<String> = Vec::new();
+            for id in &a.ids {
+                let more = if a.subtree {
+                    shape.subtree(id)
+                } else {
+                    vec![id.clone()]
+                };
+                for m in more {
+                    if !ids.contains(&m) {
+                        ids.push(m);
+                    }
+                }
+            }
+            let before = s.layout.load().await?;
+            let mut changes = BTreeMap::new();
+            let mut skipped = Vec::new();
+            for id in &ids {
+                match before.positions.get(id).filter(|p| p.is_valid()) {
+                    Some(p) => {
+                        changes.insert(
+                            id.clone(),
+                            Some(Position {
+                                x: p.x + a.dx,
+                                y: p.y + a.dy,
+                                pinned: true,
+                            }),
+                        );
+                    }
+                    None => skipped.push(id.clone()),
+                }
+            }
+            // Read and write aren't one step: a place in between on the same nodes loses to this move, which is
+            // what the agent that moved last asked for
+            let layout = s.patch_layout(&changes).await?;
+            let moved: Vec<String> = changes.into_keys().collect();
+            Ok(
+                json!({"moved": moved.len(), "skipped": skipped, "checks": placement::checks(&shape, &layout, &moved)}),
+            )
+        }
+        _ => unreachable!("tool names are matched by the caller"),
+    }
+}

@@ -9,9 +9,12 @@ The parts:
 - **view** (web/): the graph in the browser, on canvas. Knows nothing about any harness.
 - **host bridge** (paseo/ for Paseo): embeds the view and carries harness actions (sessions) between the view and
   the harness. One bridge exists; a shared bridge abstraction waits for the second one.
+- **placing agents**: lay the graph out by hand through the core's MCP server (section 6).
 
 ```
 issue tracker (br) ── core ──HTTP──▶ view ◀──postMessage──▶ host bridge ── harness (Paseo)
+                       ▲
+                       └──MCP── placing agents
 ```
 
 ## 1. Graph JSON
@@ -65,15 +68,26 @@ bridge that starts it can read the URL.
 | `GET /` | the view (embedded static files) |
 | `GET /api/graph` | Graph JSON, the whole graph |
 | `GET /api/graph?repo=<owner>/<name>` | Graph JSON, the part that belongs to that repository: nodes labelled `repo:<owner>--<name>`, their descendants without a `repo:` label of their own, and the ancestors of all of them |
-| `GET /api/events` | server-sent events; `event: graph` with an empty data line after every change to the graph, and in dev mode `event: reload` after every rebuild of the view |
+| `GET /api/events` | server-sent events; `event: graph` with an empty data line after every change to the graph, `event: layout` after every change to the layout (below), and in dev mode `event: reload` after every rebuild of the view |
 | `GET /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": false}}}` |
 | `PUT /api/layout` | the same shape; replaces the stored positions |
+| `PATCH /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": true}, "<id>": null}}`; sets the positions named, drops those given as `null`, keeps the rest |
+| `POST /mcp` | the layout's MCP server (section 6) |
 | `GET /api/camera?view=<view>` | `{"x": 0.0, "y": 0.0, "zoom": 1.0}`, where that view was left; 404 when none is stored |
 | `PUT /api/camera?view=<view>` | the same shape; stores it for that view, leaving the other views' cameras as they are |
 
 Positions are the view's state, not the tracker's: the core keeps them in its own file under
 `$XDG_STATE_HOME/beads-graph/` (default `~/.local/state/beads-graph/`), one file per graph, keyed by issue ID.
-Coordinates are in layout units, the idea at the origin.
+Coordinates are in layout units, x to the right and y downwards. `pinned` says someone placed the node (dragged it in
+the view or placed it through MCP), as opposed to a position nobody chose.
+
+The layout has several writers: the view, and agents through MCP. Each writer sends only what it changed, with `PATCH`;
+`PUT` is for replacing the layout whole. After every write the core sends `event: layout` to every client, its data
+line the change as JSON on one line: `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": true}, "<id>": null}}`
+(`null`: dropped), or after a `PUT` `{"replace": true, "positions": {…}}` with the whole layout. A writer gets its own
+change back too. An `event: layout` with an empty data line means the client missed changes (it fell behind the
+stream) and fetches `GET /api/layout` whole. A client applies layout events to what it shows and keeps them: a view
+that is open while an agent places nodes moves them there and never writes its older positions back over them.
 
 The camera is the view's state too, one per view and graph, beside the layout: `x` and `y` are the layout point at the
 centre of the canvas, `zoom` is CSS pixels per layout unit. `<view>` names the view by its scope: `everything`,
@@ -184,3 +198,35 @@ accounts, session IDs don't. The bridge records the node ID on the session in th
 (`paseo agent run`/`update`) and the MCP tools alike, while agent metadata only from the plugin SDK. Agents that claim a node in the tracker do so with
 `br update <id> --claim --actor claude --harness <harness> --agent-name <agent ID>`, so the graph still says who
 works on what, everywhere.
+
+## 6. Layout MCP server
+
+The core serves an MCP server at `POST /mcp` on its own address (the dev server: `http://127.0.0.1:8730/mcp`), for
+agents that lay the graph out. Transport: streamable HTTP, stateless. Every request gets one JSON body back,
+notifications and responses `202 Accepted`; `GET /mcp` is `405`, as the server opens no stream of its own. A request
+with an `Origin` header other than `http://127.0.0.1`, `http://localhost` or `http://[::1]` (any port) is refused with
+`403`, so a page elsewhere can't reach the server through the user's browser. Protocol versions: `2025-11-25`,
+`2025-06-18`, `2025-03-26`, `2024-11-05`; the server answers `initialize` with the client's when it is one of these,
+else the newest.
+
+The layout guidance lives with the server (Anders, 2026-11-28): in the server instructions (`initialize`) and in the
+tool descriptions. They are the place to change how agents lay out the graph; `src/mcp.rs` holds both.
+
+| Tool | Arguments | Answer |
+|---|---|---|
+| `layout_read` | any of `ids` (issue IDs), `around` (an issue ID) with `depth` (edges out, default 1, at most 6; parent links count), `region` (`{x0, y0, x1, y1}`: every placed node inside); `margin` (default 150) | `nodes`: the named nodes with `x`, `y` (absent when not stored), `pinned`, `radius`, `title`, `type`, `status`, `parent`; `edges`: those with an end among them; `outside`: where the far ends of those edges are placed; `nearby`: other placed nodes in the named nodes' bounds grown by `margin`; `bounds`; `checks` |
+| `layout_place` | `positions`: issue ID to `{x, y}` | stores them with `pinned: true`; `placed` (a count) and `checks` for those nodes |
+| `layout_move` | `ids`, `dx`, `dy`, `subtree` (default false: with it, each node's descendants through `parent` move too) | adds `dx`, `dy` to their stored positions, `pinned: true`; `moved` (a count), `skipped` (named nodes without a position) and `checks` for the moved nodes |
+
+`checks`: `overlaps`, pairs of nodes (`a`, `b`, `distance`, `needed`) closer than their radii plus 20 units (8 between a
+decision and a node it shares an edge with); `crossings`, pairs of edges (`a`, `b`, each `[from, to]`) whose straight
+lines between centres cross, edges sharing an end excepted; `unplaced`, named nodes without a position. A check covers
+the named nodes against every placed node and their edges against every edge with both ends placed.
+
+`radius` is the one the view draws (web/src/render.ts, `nodeRadius`): task 8, feature 11, epic 15, 5 more at the top
+of a tree with children, a decision without children 4.5, three quarters of that when closed.
+
+Answers come as `structuredContent` and as the same JSON in a text block. The agent's mistakes (an ID not in the
+graph, missing or malformed arguments, too many nodes for one read: more than 400) are tool results with
+`isError: true` and change nothing; unknown tools and methods are JSON-RPC errors. Every place and move is a `PATCH` of
+the layout, with its `event: layout`.

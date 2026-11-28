@@ -518,3 +518,211 @@ async fn annotations_filed_as_issues_and_read_back() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+async fn patch_json(app: &Router, uri: &str, body: serde_json::Value) -> StatusCode {
+    let req = Request::patch(uri)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    send(app, req).await.0
+}
+
+async fn events(app: &Router) -> Body {
+    let res = app
+        .clone()
+        .oneshot(Request::get("/api/events").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    res.into_body()
+}
+
+async fn layout_of(app: &Router) -> serde_json::Value {
+    let (_, body) = get(app, "/api/layout").await;
+    serde_json::from_slice(&body).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn layout_patch_merges_and_is_announced() {
+    let ws = workspace();
+    let app = app(&ws);
+    let start = serde_json::json!({"positions": {
+        "t-1": {"x": 1.0, "y": 1.0, "pinned": false},
+        "t-2": {"x": 2.0, "y": 2.0, "pinned": false},
+    }});
+    let mut ev = events(&app).await;
+    put_json(&app, "/api/layout", &start.to_string()).await;
+    expect_frame(&mut ev, r#"event: layout"#).await;
+
+    let mut ev = events(&app).await;
+    let status = patch_json(
+        &app,
+        "/api/layout",
+        serde_json::json!({"positions": {"t-2": null, "t-3": {"x": 3.0, "y": -3.0, "pinned": true}}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    expect_frame(
+        &mut ev,
+        r#"event: layout
+data: {"positions":{"t-2":null,"t-3":{"x":3.0,"y":-3.0,"pinned":true}}}"#,
+    )
+    .await;
+    assert_eq!(
+        layout_of(&app).await,
+        serde_json::json!({"positions": {
+            "t-1": {"x": 1.0, "y": 1.0, "pinned": false},
+            "t-3": {"x": 3.0, "y": -3.0, "pinned": true},
+        }})
+    );
+}
+
+async fn mcp(app: &Router, method: &str, params: serde_json::Value) -> serde_json::Value {
+    let (status, body) = post_json(
+        app,
+        "/mcp",
+        serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["id"], 1, "{v}");
+    v
+}
+
+async fn tool(app: &Router, name: &str, args: serde_json::Value) -> (bool, serde_json::Value) {
+    let v = mcp(
+        app,
+        "tools/call",
+        serde_json::json!({"name": name, "arguments": args}),
+    )
+    .await;
+    let r = &v["result"];
+    (r["isError"] == true, r["structuredContent"].clone())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_handshake() {
+    let ws = workspace();
+    let app = app(&ws);
+    let v = mcp(
+        &app,
+        "initialize",
+        serde_json::json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}),
+    )
+    .await;
+    assert_eq!(v["result"]["protocolVersion"], "2025-06-18");
+    assert!(
+        v["result"]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("crossing")
+    );
+    // a notification gets 202 and no body
+    let (status, body) = post_json(
+        &app,
+        "/mcp",
+        serde_json::json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert!(body.is_empty());
+    let v = mcp(&app, "tools/list", serde_json::json!({})).await;
+    let names: Vec<_> = v["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(names, ["layout_read", "layout_place", "layout_move"]);
+    let v = mcp(&app, "nope", serde_json::json!({})).await;
+    assert_eq!(v["error"]["code"], -32601);
+
+    // a page elsewhere doesn't get in through the browser
+    let req = Request::post("/mcp")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ORIGIN, "https://evil.example")
+        .body(Body::from(r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#))
+        .unwrap();
+    assert_eq!(send(&app, req).await.0, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_places_moves_and_reads() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let epic = create(t, "plan", |i| i.kind = Some("epic".into()));
+    let a = create(t, "a", |i| i.parent = Some(epic.clone()));
+    let b = create(t, "b", |i| i.parent = Some(epic.clone()));
+    let app = app(&ws);
+
+    let mut ev = events(&app).await;
+    let (err, r) = tool(
+        &app,
+        "layout_place",
+        serde_json::json!({"positions": {epic.clone(): {"x": 0, "y": 0}, a.clone(): {"x": 100, "y": 0}, b.clone(): {"x": 105, "y": 0}}}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    assert_eq!(r["placed"], 3);
+    // a and b sit on top of each other
+    assert_eq!(r["checks"]["overlaps"].as_array().unwrap().len(), 1, "{r}");
+    expect_frame(
+        &mut ev,
+        &format!(r#""{a}":{{"x":100.0,"y":0.0,"pinned":true}}"#),
+    )
+    .await;
+
+    let (err, r) = tool(
+        &app,
+        "layout_move",
+        serde_json::json!({"ids": [b.clone()], "dx": -205, "dy": 0}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    assert_eq!(r["moved"], 1);
+    assert!(
+        r["checks"]["overlaps"].as_array().unwrap().is_empty(),
+        "{r}"
+    );
+
+    let (err, r) = tool(
+        &app,
+        "layout_move",
+        serde_json::json!({"ids": [epic.clone()], "dx": 10, "dy": 10, "subtree": true}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    assert_eq!(r["moved"], 3);
+    assert_eq!(
+        layout_of(&app).await["positions"][&b],
+        serde_json::json!({"x": -90.0, "y": 10.0, "pinned": true})
+    );
+
+    let (err, r) = tool(
+        &app,
+        "layout_read",
+        serde_json::json!({"around": epic.clone()}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    let ids: Vec<_> = r["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids.len(), 3, "{r}");
+    assert_eq!(r["nodes"][0]["radius"], 20.0);
+
+    // the agent's mistakes come back as tool errors, and change nothing
+    let (err, r) = tool(
+        &app,
+        "layout_place",
+        serde_json::json!({"positions": {"t-nope": {"x": 0, "y": 0}}}),
+    )
+    .await;
+    assert!(err);
+    assert!(r["error"].as_str().unwrap().contains("t-nope"), "{r}");
+    let (err, _) = tool(&app, "layout_read", serde_json::json!({})).await;
+    assert!(err);
+}

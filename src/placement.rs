@@ -1,0 +1,667 @@
+//! The geometry behind the layout's MCP server (docs/contracts.md, section 6): what is around a node, and the checks
+//! a placing agent reads back (nodes too close together, edges that cross). Pure functions over a graph and a layout.
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+
+use serde::Serialize;
+
+use crate::serve::{Layout, Position};
+use crate::tracker::Graph;
+
+/// Space to keep between the rims of two nodes, in layout units, so their labels (drawn centred below) stay apart
+pub const CLEARANCE: f64 = 20.0;
+/// The same for a decision and the node it governs, which it sits right next to
+pub const SATELLITE_CLEARANCE: f64 = 8.0;
+/// How far around the asked nodes `read` reports other placed nodes, unless asked otherwise
+pub const NEARBY_MARGIN: f64 = 150.0;
+/// The most nodes one `read` reports in full; past that the agent narrows the question
+pub const MAX_NODES: usize = 400;
+
+/// What the reader knows about the graph's shape: who is whose parent, who has children
+pub struct Shape<'a> {
+    graph: &'a Graph,
+    index: HashMap<&'a str, usize>,
+    has_children: HashSet<&'a str>,
+    /// Every edge's other end, per node, both directions
+    adjacent: HashMap<&'a str, Vec<&'a str>>,
+}
+
+impl<'a> Shape<'a> {
+    pub fn new(graph: &'a Graph) -> Self {
+        let index = graph
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(i, n)| (n.id.as_str(), i))
+            .collect::<HashMap<_, _>>();
+        let has_children = graph
+            .nodes
+            .iter()
+            .filter_map(|n| n.parent.as_deref())
+            .collect();
+        let mut adjacent: HashMap<&str, Vec<&str>> = HashMap::new();
+        for e in &graph.edges {
+            if index.contains_key(e.from.as_str()) && index.contains_key(e.to.as_str()) {
+                adjacent.entry(&e.from).or_default().push(&e.to);
+                adjacent.entry(&e.to).or_default().push(&e.from);
+            }
+        }
+        // parent without an edge of its own (the graph JSON mirrors it, but don't rely on that)
+        for n in &graph.nodes {
+            if let Some(p) = n.parent.as_deref().filter(|p| index.contains_key(p)) {
+                let l = adjacent.entry(&n.id).or_default();
+                if !l.contains(&p) {
+                    l.push(p);
+                    adjacent.entry(p).or_default().push(&n.id);
+                }
+            }
+        }
+        Self {
+            graph,
+            index,
+            has_children,
+            adjacent,
+        }
+    }
+
+    pub fn contains(&self, id: &str) -> bool {
+        self.index.contains_key(id)
+    }
+
+    fn node(&self, id: &str) -> Option<&'a crate::tracker::Node> {
+        self.index.get(id).map(|&i| &self.graph.nodes[i])
+    }
+
+    /// The radius the view draws a node with, in layout units (web/src/render.ts, nodeRadius): a decision without
+    /// children is a small satellite; epics and features are bigger; the top of a tree a little more; done shrinks.
+    pub fn radius(&self, id: &str) -> f64 {
+        let Some(n) = self.node(id) else { return 8.0 };
+        let is_decision = n.kind == "decision" && !self.has_children.contains(id);
+        if is_decision {
+            return 4.5;
+        }
+        let mut r = match n.kind.as_str() {
+            "epic" => 15.0,
+            "feature" => 11.0,
+            _ => 8.0,
+        };
+        if n.parent.is_none() && self.has_children.contains(id) {
+            r += 5.0;
+        }
+        if n.status == "closed" {
+            r *= 0.75;
+        }
+        r
+    }
+
+    fn is_satellite(&self, id: &str) -> bool {
+        self.node(id)
+            .is_some_and(|n| n.kind == "decision" && !self.has_children.contains(id))
+    }
+
+    /// Whether two nodes share an edge or a parent link
+    fn linked(&self, a: &str, b: &str) -> bool {
+        self.adjacent.get(a).is_some_and(|l| l.contains(&b))
+    }
+
+    /// `id` and its descendants through `parent`
+    pub fn subtree(&self, id: &str) -> Vec<String> {
+        let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
+        for n in &self.graph.nodes {
+            if let Some(p) = n.parent.as_deref() {
+                children.entry(p).or_default().push(&n.id);
+            }
+        }
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        let mut stack = vec![id];
+        while let Some(n) = stack.pop() {
+            if !seen.insert(n) {
+                continue;
+            }
+            out.push(n.to_string());
+            stack.extend(children.get(n).into_iter().flatten().copied());
+        }
+        out
+    }
+
+    /// The nodes within `depth` edges of `id` (any edge type, parent links included)
+    pub fn around(&self, id: &str, depth: usize) -> Vec<String> {
+        let mut seen = HashSet::from([id]);
+        let mut out = vec![id.to_string()];
+        let mut queue = VecDeque::from([(id, 0)]);
+        while let Some((n, d)) = queue.pop_front() {
+            if d == depth {
+                continue;
+            }
+            for &m in self.adjacent.get(n).into_iter().flatten() {
+                if seen.insert(m) {
+                    out.push(m.to_string());
+                    queue.push_back((m, d + 1));
+                }
+            }
+        }
+        out
+    }
+}
+
+/// A rectangle in layout units
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Region {
+    pub x0: f64,
+    pub y0: f64,
+    pub x1: f64,
+    pub y1: f64,
+}
+
+impl Region {
+    fn contains(&self, p: &Position) -> bool {
+        p.x >= self.x0 && p.x <= self.x1 && p.y >= self.y0 && p.y <= self.y1
+    }
+
+    fn grow(self, by: f64) -> Self {
+        Self {
+            x0: self.x0 - by,
+            y0: self.y0 - by,
+            x1: self.x1 + by,
+            y1: self.y1 + by,
+        }
+    }
+
+    fn bounds<'p>(points: impl IntoIterator<Item = &'p Position>) -> Option<Self> {
+        points.into_iter().fold(None, |r, p| {
+            Some(match r {
+                None => Self {
+                    x0: p.x,
+                    y0: p.y,
+                    x1: p.x,
+                    y1: p.y,
+                },
+                Some(r) => Self {
+                    x0: r.x0.min(p.x),
+                    y0: r.y0.min(p.y),
+                    x1: r.x1.max(p.x),
+                    y1: r.y1.max(p.y),
+                },
+            })
+        })
+    }
+}
+
+/// One node as `read` reports it
+#[derive(Debug, Serialize)]
+pub struct NodeReport {
+    pub id: String,
+    pub title: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    /// Absent: the node has no stored position
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub x: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub y: Option<f64>,
+    /// Someone placed it (dragged in the view, or placed through MCP), as opposed to a position nobody chose
+    pub pinned: bool,
+    pub radius: f64,
+}
+
+/// A placed node near the asked ones: what a placement could collide with
+#[derive(Debug, Serialize)]
+pub struct NearbyReport {
+    pub id: String,
+    pub title: String,
+    pub x: f64,
+    pub y: f64,
+    pub radius: f64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct EdgeReport {
+    pub from: String,
+    pub to: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+}
+
+/// The answer of `read`
+#[derive(Debug, Serialize)]
+pub struct Report {
+    /// The asked nodes, in full
+    pub nodes: Vec<NodeReport>,
+    /// The edges with an end among the asked nodes
+    pub edges: Vec<EdgeReport>,
+    /// The far ends of those edges that aren't among the asked nodes, where they are placed
+    pub outside: Vec<NearbyReport>,
+    /// Other placed nodes in the asked nodes' bounds, grown by the margin
+    pub nearby: Vec<NearbyReport>,
+    /// The bounds of the asked nodes that are placed
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bounds: Option<Region>,
+    pub checks: Checks,
+}
+
+/// Problems a placement leaves, for the agent to read back
+#[derive(Debug, Default, Serialize)]
+pub struct Checks {
+    /// Pairs of nodes closer than their radii plus the clearance
+    pub overlaps: Vec<Overlap>,
+    /// Pairs of edges whose straight lines cross
+    pub crossings: Vec<Crossing>,
+    /// Asked nodes without a stored position
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unplaced: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Overlap {
+    pub a: String,
+    pub b: String,
+    /// Distance between their centres
+    pub distance: f64,
+    /// The least distance the pair needs
+    pub needed: f64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Crossing {
+    pub a: [String; 2],
+    pub b: [String; 2],
+}
+
+/// What `read` reports on: the union of the parts given
+#[derive(Debug, Default)]
+pub struct Query {
+    pub ids: Vec<String>,
+    pub around: Option<(String, usize)>,
+    pub region: Option<Region>,
+    pub margin: Option<f64>,
+}
+
+/// The nodes a query names, in a stable order, or the IDs it names that aren't in the graph
+pub fn select(shape: &Shape, layout: &Layout, q: &Query) -> Result<Vec<String>, Vec<String>> {
+    let mut unknown: Vec<String> = q
+        .ids
+        .iter()
+        .chain(q.around.as_ref().map(|(id, _)| id))
+        .filter(|id| !shape.contains(id))
+        .cloned()
+        .collect();
+    unknown.dedup();
+    if !unknown.is_empty() {
+        return Err(unknown);
+    }
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut add = |id: String, out: &mut Vec<String>| {
+        if seen.insert(id.clone()) {
+            out.push(id);
+        }
+    };
+    for id in &q.ids {
+        add(id.clone(), &mut out);
+    }
+    if let Some((id, depth)) = &q.around {
+        for id in shape.around(id, *depth) {
+            add(id, &mut out);
+        }
+    }
+    if let Some(r) = &q.region {
+        for n in &shape.graph.nodes {
+            if layout.positions.get(&n.id).is_some_and(|p| r.contains(p)) {
+                add(n.id.clone(), &mut out);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The report on `ids` (from [`select`])
+pub fn read(shape: &Shape, layout: &Layout, ids: &[String], margin: Option<f64>) -> Report {
+    let asked: HashSet<&str> = ids.iter().map(String::as_str).collect();
+    let pos = |id: &str| layout.positions.get(id).filter(|p| p.is_valid());
+    let nodes: Vec<NodeReport> = ids
+        .iter()
+        .filter_map(|id| shape.node(id))
+        .map(|n| {
+            let p = pos(&n.id);
+            NodeReport {
+                id: n.id.clone(),
+                title: n.title.clone(),
+                kind: n.kind.clone(),
+                status: n.status.clone(),
+                parent: n.parent.clone(),
+                x: p.map(|p| p.x),
+                y: p.map(|p| p.y),
+                pinned: p.is_some_and(|p| p.pinned),
+                radius: shape.radius(&n.id),
+            }
+        })
+        .collect();
+    let mut edges = Vec::new();
+    let mut far = BTreeSet::new();
+    for e in &shape.graph.edges {
+        let (f, t) = (
+            asked.contains(e.from.as_str()),
+            asked.contains(e.to.as_str()),
+        );
+        if !(f || t) || !shape.contains(&e.from) || !shape.contains(&e.to) {
+            continue;
+        }
+        edges.push(EdgeReport {
+            from: e.from.clone(),
+            to: e.to.clone(),
+            kind: e.kind.clone(),
+        });
+        if !f {
+            far.insert(e.from.as_str());
+        }
+        if !t {
+            far.insert(e.to.as_str());
+        }
+    }
+    let brief = |id: &str| {
+        pos(id).map(|p| NearbyReport {
+            id: id.to_string(),
+            title: shape.node(id).map(|n| n.title.clone()).unwrap_or_default(),
+            x: p.x,
+            y: p.y,
+            radius: shape.radius(id),
+        })
+    };
+    let outside: Vec<NearbyReport> = far.iter().filter_map(|id| brief(id)).collect();
+    let bounds = Region::bounds(ids.iter().filter_map(|id| pos(id)));
+    let nearby = match bounds {
+        None => Vec::new(),
+        Some(b) => {
+            let area = b.grow(margin.unwrap_or(NEARBY_MARGIN));
+            shape
+                .graph
+                .nodes
+                .iter()
+                .filter(|n| !asked.contains(n.id.as_str()) && !far.contains(n.id.as_str()))
+                .filter(|n| pos(&n.id).is_some_and(|p| area.contains(p)))
+                .filter_map(|n| brief(&n.id))
+                .collect()
+        }
+    };
+    Report {
+        nodes,
+        edges,
+        outside,
+        nearby,
+        bounds,
+        checks: checks(shape, layout, ids),
+    }
+}
+
+/// The overlaps and crossings that involve `ids`: each of them against every placed node, each edge at one of them
+/// against every edge whose ends are placed. Edges are taken as straight lines between centres, which is how the view
+/// draws most of them.
+pub fn checks(shape: &Shape, layout: &Layout, ids: &[String]) -> Checks {
+    let pos = |id: &str| layout.positions.get(id).filter(|p| p.is_valid()).copied();
+    let focus: BTreeSet<&str> = ids.iter().map(String::as_str).collect();
+    let mut out = Checks {
+        unplaced: ids.iter().filter(|id| pos(id).is_none()).cloned().collect(),
+        ..Checks::default()
+    };
+
+    // Overlaps: on a grid, so each asked node looks at its neighbourhood only
+    const CELL: f64 = 100.0;
+    let cell = |p: &Position| ((p.x / CELL).floor() as i64, (p.y / CELL).floor() as i64);
+    let mut grid: HashMap<(i64, i64), Vec<(&str, Position)>> = HashMap::new();
+    for n in &shape.graph.nodes {
+        if let Some(p) = pos(&n.id) {
+            grid.entry(cell(&p)).or_default().push((&n.id, p));
+        }
+    }
+    let mut seen_pairs = HashSet::new();
+    for &a in &focus {
+        let Some(pa) = pos(a) else { continue };
+        let ra = shape.radius(a);
+        let (cx, cy) = cell(&pa);
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for &(b, pb) in grid.get(&(cx + dx, cy + dy)).into_iter().flatten() {
+                    if a == b {
+                        continue;
+                    }
+                    let pair = if a < b { (a, b) } else { (b, a) };
+                    if !seen_pairs.insert(pair) {
+                        continue;
+                    }
+                    let gap =
+                        if (shape.is_satellite(a) || shape.is_satellite(b)) && shape.linked(a, b) {
+                            SATELLITE_CLEARANCE
+                        } else {
+                            CLEARANCE
+                        };
+                    let needed = ra + shape.radius(b) + gap;
+                    let distance = (pa.x - pb.x).hypot(pa.y - pb.y);
+                    if distance < needed {
+                        out.overlaps.push(Overlap {
+                            a: pair.0.to_string(),
+                            b: pair.1.to_string(),
+                            distance: round(distance),
+                            needed: round(needed),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    // Crossings: each placed edge once, undirected, parent links included once
+    let mut segments: BTreeMap<(&str, &str), (Position, Position)> = BTreeMap::new();
+    for e in &shape.graph.edges {
+        let (Some(a), Some(b)) = (pos(&e.from), pos(&e.to)) else {
+            continue;
+        };
+        let key = if e.from < e.to {
+            (e.from.as_str(), e.to.as_str())
+        } else {
+            (e.to.as_str(), e.from.as_str())
+        };
+        segments.insert(key, (a, b));
+    }
+    let mine: Vec<_> = segments
+        .iter()
+        .filter(|(k, _)| focus.contains(k.0) || focus.contains(k.1))
+        .collect();
+    let mut seen_crossings = HashSet::new();
+    for (ka, sa) in &mine {
+        for (kb, sb) in &segments {
+            if *ka == kb || ka.0 == kb.0 || ka.0 == kb.1 || ka.1 == kb.0 || ka.1 == kb.1 {
+                continue;
+            }
+            let pair = if *ka < kb { (**ka, *kb) } else { (*kb, **ka) };
+            if seen_crossings.contains(&pair) || !cross(sa.0, sa.1, sb.0, sb.1) {
+                continue;
+            }
+            seen_crossings.insert(pair);
+            out.crossings.push(Crossing {
+                a: [pair.0.0.to_string(), pair.0.1.to_string()],
+                b: [pair.1.0.to_string(), pair.1.1.to_string()],
+            });
+        }
+    }
+    out
+}
+
+/// Whether segments ab and cd cross properly (touching at an end doesn't count)
+fn cross(a: Position, b: Position, c: Position, d: Position) -> bool {
+    let orient = |p: Position, q: Position, r: Position| {
+        (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)
+    };
+    let (d1, d2) = (orient(c, d, a), orient(c, d, b));
+    let (d3, d4) = (orient(a, b, c), orient(a, b, d));
+    ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0))
+        && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0))
+}
+
+fn round(v: f64) -> f64 {
+    (v * 10.0).round() / 10.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tracker::{Edge, Node};
+
+    fn node(id: &str, kind: &str, parent: Option<&str>) -> Node {
+        Node {
+            id: id.into(),
+            title: id.into(),
+            kind: kind.into(),
+            status: "open".into(),
+            priority: 2,
+            assignee: None,
+            labels: vec![],
+            description: None,
+            notes: None,
+            parent: parent.map(Into::into),
+            ready: false,
+        }
+    }
+
+    fn edge(from: &str, to: &str, kind: &str) -> Edge {
+        Edge {
+            from: from.into(),
+            to: to.into(),
+            kind: kind.into(),
+        }
+    }
+
+    fn at(x: f64, y: f64) -> Position {
+        Position { x, y, pinned: true }
+    }
+
+    fn layout(ps: &[(&str, f64, f64)]) -> Layout {
+        Layout {
+            positions: ps
+                .iter()
+                .map(|&(id, x, y)| (id.to_string(), at(x, y)))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn radius_follows_the_view() {
+        let g = Graph {
+            nodes: vec![
+                node("e", "epic", None),
+                node("t", "task", Some("e")),
+                node("d", "decision", Some("e")),
+            ],
+            edges: vec![],
+        };
+        let s = Shape::new(&g);
+        assert_eq!(s.radius("e"), 20.0);
+        assert_eq!(s.radius("t"), 8.0);
+        assert_eq!(s.radius("d"), 4.5);
+    }
+
+    #[test]
+    fn crossings_and_overlaps() {
+        // a-b and c-d cross in an X; e sits on top of a
+        let g = Graph {
+            nodes: ["a", "b", "c", "d", "e"]
+                .iter()
+                .map(|id| node(id, "task", None))
+                .collect(),
+            edges: vec![edge("a", "b", "blocks"), edge("c", "d", "related")],
+        };
+        let s = Shape::new(&g);
+        let l = layout(&[
+            ("a", 0.0, 0.0),
+            ("b", 200.0, 200.0),
+            ("c", 0.0, 200.0),
+            ("d", 200.0, 0.0),
+            ("e", 10.0, 0.0),
+        ]);
+        let c = checks(&s, &l, &["a".into()]);
+        assert_eq!(c.crossings.len(), 1);
+        assert_eq!(c.overlaps.len(), 1);
+        assert_eq!(
+            (c.overlaps[0].a.as_str(), c.overlaps[0].b.as_str()),
+            ("a", "e")
+        );
+        assert_eq!(c.overlaps[0].needed, 36.0);
+        // an edge from a shared end doesn't cross
+        let l = layout(&[
+            ("a", 0.0, 0.0),
+            ("b", 200.0, 200.0),
+            ("c", 0.0, 0.0),
+            ("d", 200.0, 0.0),
+        ]);
+        assert!(checks(&s, &l, &["a".into()]).crossings.is_empty());
+    }
+
+    #[test]
+    fn read_around_a_node() {
+        let g = Graph {
+            nodes: vec![
+                node("e", "epic", None),
+                node("a", "task", Some("e")),
+                node("b", "task", Some("e")),
+                node("x", "task", None),
+                node("far", "task", None),
+                node("u", "task", None),
+            ],
+            edges: vec![
+                edge("a", "e", "parent-child"),
+                edge("b", "e", "parent-child"),
+                edge("a", "x", "blocks"),
+                edge("u", "a", "related"),
+            ],
+        };
+        let s = Shape::new(&g);
+        let l = layout(&[
+            ("e", 0.0, 0.0),
+            ("a", 100.0, 0.0),
+            ("b", -100.0, 0.0),
+            ("x", 400.0, 0.0),
+            ("far", 5000.0, 0.0),
+        ]);
+        let q = Query {
+            around: Some(("b".into(), 1)),
+            ..Query::default()
+        };
+        let ids = select(&s, &l, &q).unwrap();
+        assert_eq!(ids, ["b", "e"]);
+        let r = read(&s, &l, &ids, None);
+        // a is the far end of e's edge; x and far are out of reach
+        assert_eq!(
+            r.outside.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(),
+            ["a"]
+        );
+        assert!(r.nearby.is_empty());
+        let ids = select(
+            &s,
+            &l,
+            &Query {
+                ids: vec!["a".into(), "u".into()],
+                ..Query::default()
+            },
+        )
+        .unwrap();
+        let r = read(&s, &l, &ids, None);
+        assert_eq!(r.checks.unplaced, ["u"]);
+        assert_eq!(
+            r.nearby.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(),
+            Vec::<&str>::new()
+        );
+        assert!(
+            select(
+                &s,
+                &l,
+                &Query {
+                    ids: vec!["nope".into()],
+                    ..Query::default()
+                }
+            )
+            .is_err()
+        );
+    }
+}

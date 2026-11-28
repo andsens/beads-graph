@@ -1,5 +1,5 @@
 //! The core HTTP API of docs/contracts.md, section 2: the embedded view, the graph, its changes as server-sent events,
-//! and the view's layout.
+//! the view's layout, and the layout's MCP server (section 6).
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::{Query, State};
 use axum::http::{Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, broadcast};
 use tokio_stream::StreamExt;
@@ -51,6 +51,12 @@ pub struct Camera {
     pub x: f64,
     pub y: f64,
     pub zoom: f64,
+}
+
+impl Position {
+    pub fn is_valid(&self) -> bool {
+        self.x.is_finite() && self.y.is_finite()
+    }
 }
 
 impl Camera {
@@ -108,6 +114,26 @@ impl LayoutStore {
     pub async fn store(&self, layout: &Layout) -> Result<()> {
         let _guard = self.lock.lock().await;
         write_atomic(&self.path, &serde_json::to_vec(layout)?).await
+    }
+
+    /// Merges `changes` into the stored layout in one read-modify-write: a position sets that node's, `None` drops
+    /// it, nodes not named keep theirs. Answers the layout as stored after the change.
+    pub async fn patch(&self, changes: &BTreeMap<String, Option<Position>>) -> Result<Layout> {
+        let _guard = self.lock.lock().await;
+        let mut layout = match tokio::fs::read(&self.path).await {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .with_context(|| format!("reading {}", self.path.display()))?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Layout::default(),
+            Err(e) => return Err(e).with_context(|| format!("reading {}", self.path.display())),
+        };
+        for (id, p) in changes {
+            match p {
+                Some(p) => layout.positions.insert(id.clone(), *p),
+                None => layout.positions.remove(id),
+            };
+        }
+        write_atomic(&self.path, &serde_json::to_vec(&layout)?).await?;
+        Ok(layout)
     }
 
     /// The cameras of this graph's views, in a file beside the layout's (`<layout>.cameras.json`): `PUT
@@ -169,11 +195,11 @@ fn state_home() -> Result<PathBuf> {
     Ok(PathBuf::from(home).join(".local/state"))
 }
 
-struct AppState<T> {
-    tracker: T,
-    layout: LayoutStore,
+pub(crate) struct AppState<T> {
+    pub(crate) tracker: T,
+    pub(crate) layout: LayoutStore,
     /// SSE frames for every `/api/events` client
-    frames: broadcast::Sender<&'static str>,
+    frames: broadcast::Sender<Bytes>,
     /// The directory the view comes from in dev mode; the embedded copy otherwise
     dist: Option<PathBuf>,
     /// Dev mode: where the marker tool's notes go
@@ -197,7 +223,7 @@ where
             while rx.recv().is_ok() {
                 let Some(tx) = weak.upgrade() else { return };
                 // no subscribers is fine: nobody is watching right now
-                let _ = tx.send(GRAPH_EVENT);
+                let _ = tx.send(Bytes::from_static(GRAPH_EVENT.as_bytes()));
             }
         })?;
     if let Some(parent) = dev.as_ref().and_then(|d| d.feedback_parent.as_deref()) {
@@ -212,7 +238,7 @@ where
             let Some(tx) = weak.upgrade() else {
                 return false;
             };
-            let _ = tx.send(RELOAD_EVENT);
+            let _ = tx.send(Bytes::from_static(RELOAD_EVENT.as_bytes()));
             true
         })?;
     }
@@ -234,8 +260,14 @@ where
     Ok(app
         .route("/api/graph", get(graph::<T>))
         .route("/api/events", get(events::<T>))
-        .route("/api/layout", get(get_layout::<T>).put(put_layout::<T>))
+        .route(
+            "/api/layout",
+            get(get_layout::<T>)
+                .put(put_layout::<T>)
+                .patch(patch_layout::<T>),
+        )
         .route("/api/camera", get(get_camera::<T>).put(put_camera::<T>))
+        .route("/mcp", post(crate::mcp::post::<T>).get(crate::mcp::get))
         .fallback(view::<T>)
         .with_state(state))
 }
@@ -302,22 +334,58 @@ const RELOAD_EVENT: &str = "event: reload\ndata:\n\n";
 /// A comment now and then, so proxies and the client see the connection alive
 const KEEP_ALIVE: &str = ":\n\n";
 
+/// The body of `event: layout`: the positions that changed (`None`: dropped), or with `replace` the whole layout
+#[derive(Serialize)]
+struct LayoutEvent<'a> {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    replace: bool,
+    positions: &'a BTreeMap<String, Option<Position>>,
+}
+
+impl<T> AppState<T> {
+    /// Tells every `/api/events` client which positions changed
+    pub(crate) fn layout_changed(
+        &self,
+        positions: &BTreeMap<String, Option<Position>>,
+        replace: bool,
+    ) {
+        let data = serde_json::to_string(&LayoutEvent { replace, positions })
+            .expect("positions serialise");
+        // no subscribers is fine: nobody is watching right now
+        let _ = self
+            .frames
+            .send(Bytes::from(format!("event: layout\ndata: {data}\n\n")));
+    }
+
+    /// Merges `changes` into the stored layout and tells the clients
+    pub(crate) async fn patch_layout(
+        &self,
+        changes: &BTreeMap<String, Option<Position>>,
+    ) -> Result<Layout> {
+        let layout = self.layout.patch(changes).await?;
+        if !changes.is_empty() {
+            self.layout_changed(changes, false);
+        }
+        Ok(layout)
+    }
+}
+
 async fn events<T>(State(s): State<Arc<AppState<T>>>) -> Response {
-    // A lagged receiver missed frames; the view only needs to know there was a change. In dev mode a reload stands
-    // in for whatever was missed, since it refetches everything anyway.
-    let lagged = if s.dist.is_some() {
+    // A lagged receiver missed frames. For the graph the view only needs to know there was a change; layout events
+    // carry positions, so a miss means fetching the layout whole. In dev mode a reload stands in for whatever was
+    // missed, since it refetches everything anyway.
+    let lagged: &'static str = if s.dist.is_some() {
         RELOAD_EVENT
     } else {
-        GRAPH_EVENT
+        // a layout event without data: fetch the layout whole
+        "event: graph\ndata:\n\nevent: layout\ndata:\n\n"
     };
-    let changes =
-        BroadcastStream::new(s.frames.subscribe()).map(move |frame| frame.unwrap_or(lagged));
+    let changes = BroadcastStream::new(s.frames.subscribe())
+        .map(move |frame| frame.unwrap_or_else(|_| Bytes::from_static(lagged.as_bytes())));
     let mut ticks = tokio::time::interval(Duration::from_secs(15));
     ticks.reset(); // the first tick would fire at once
-    let keep_alive = IntervalStream::new(ticks).map(|_| KEEP_ALIVE);
-    let stream = changes
-        .merge(keep_alive)
-        .map(|frame| Ok::<_, Infallible>(Bytes::from_static(frame.as_bytes())));
+    let keep_alive = IntervalStream::new(ticks).map(|_| Bytes::from_static(KEEP_ALIVE.as_bytes()));
+    let stream = changes.merge(keep_alive).map(Ok::<_, Infallible>);
     (
         [
             (header::CONTENT_TYPE, "text/event-stream"),
@@ -329,7 +397,7 @@ async fn events<T>(State(s): State<Arc<AppState<T>>>) -> Response {
 }
 
 /// br blocks (and runs on a big-stack thread of its own inside): keep it off the async workers
-async fn read_graph<T>(tracker: &T) -> Result<Graph>
+pub(crate) async fn read_graph<T>(tracker: &T) -> Result<Graph>
 where
     T: Tracker + Clone + Send + Sync + 'static,
 {
@@ -393,9 +461,36 @@ async fn get_layout<T>(State(s): State<Arc<AppState<T>>>) -> Result<Json<Layout>
 async fn put_layout<T>(
     State(s): State<Arc<AppState<T>>>,
     Json(layout): Json<Layout>,
-) -> Result<StatusCode, ApiError> {
+) -> Result<Response, ApiError> {
+    if !layout.positions.values().all(Position::is_valid) {
+        return Ok((StatusCode::BAD_REQUEST, "x and y must be finite\n").into_response());
+    }
     s.layout.store(&layout).await?;
-    Ok(StatusCode::NO_CONTENT)
+    let all = layout
+        .positions
+        .iter()
+        .map(|(id, p)| (id.clone(), Some(*p)))
+        .collect();
+    s.layout_changed(&all, true);
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// The body of `PATCH /api/layout`: the positions to set, `null` to drop one
+#[derive(Deserialize)]
+struct LayoutPatch {
+    #[serde(default)]
+    positions: BTreeMap<String, Option<Position>>,
+}
+
+async fn patch_layout<T>(
+    State(s): State<Arc<AppState<T>>>,
+    Json(patch): Json<LayoutPatch>,
+) -> Result<Response, ApiError> {
+    if !patch.positions.values().flatten().all(Position::is_valid) {
+        return Ok((StatusCode::BAD_REQUEST, "x and y must be finite\n").into_response());
+    }
+    s.patch_layout(&patch.positions).await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 #[derive(Deserialize)]

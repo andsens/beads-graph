@@ -1,7 +1,9 @@
 //! The core of beads-graph: the seam to the issue tracker ([`tracker`]), its br implementation ([`br`]) and the HTTP
-//! server for the view ([`serve`]).
+//! server for the view ([`serve`]) with the layout's MCP server ([`mcp`], over [`placement`]).
 pub mod annotations;
 pub mod br;
 pub mod dev;
+pub mod mcp;
+pub mod placement;
 pub mod serve;
 pub mod tracker;
