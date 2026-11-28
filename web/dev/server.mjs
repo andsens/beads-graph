@@ -10,7 +10,7 @@
 // Dev only, not part of the contract: POST /dev/mutate changes the in-memory graph and fires `event: graph`,
 // so reflows can be tried. PORT and HOST override the listen address.
 import { context } from "esbuild";
-import { readFileSync, watch } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, watch } from "node:fs";
 import { createHash } from "node:crypto";
 import http from "node:http";
 import { dirname, join } from "node:path";
@@ -146,6 +146,23 @@ const server = http.createServer(async (req, res) => {
     listeners.add(res);
     req.on("close", () => listeners.delete(res));
     return;
+  }
+  // The marker tool (contract section 2, dev mode). The core files notes as issues; this stub appends them to
+  // dev/annotations.jsonl. GET answers the notes so far, as the core answers the open ones.
+  if (url.pathname === "/api/dev/annotations") {
+    const file = join(here, "annotations.jsonl");
+    if (req.method === "GET") {
+      const notes = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+      return json(res, 200, { annotations: notes });
+    }
+    if (req.method === "POST") {
+      const note = JSON.parse(await body(req));
+      if (typeof note.text !== "string" || !note.text.trim()) return json(res, 400, { error: "text is required" });
+      const id = `dev-note-${Date.now().toString(36)}`;
+      appendFileSync(file, JSON.stringify({ id, ...note, at: new Date().toISOString() }) + "\n");
+      console.log(`note ${id}: ${note.text.slice(0, 60)}`);
+      return json(res, 200, { id });
+    }
   }
   if (url.pathname === "/dev/mutate" && req.method === "POST") {
     const r = mutate(JSON.parse(await body(req)));

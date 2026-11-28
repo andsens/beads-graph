@@ -7,6 +7,7 @@ import { Panel } from "./panel";
 import { readParams, writeParams, type ViewParams } from "./params";
 import { hitTest, render, type RenderState } from "./render";
 import { Scene } from "./scene";
+import { askNote, fetchNotes, postNote, type Note } from "./dev";
 import { applyView, ideaView } from "./scope";
 import { palettes } from "./theme";
 import type { Session, ThemeMode } from "./types";
@@ -323,7 +324,8 @@ const endPointer = (e: PointerEvent) => {
     if (pointers.size === 0) gesture = undefined;
     return;
   }
-  if (!gesture.moved) select(gesture.id);
+  if (!gesture.moved && markerOn) void annotate(gesture.startX, gesture.startY, gesture.id);
+  else if (!gesture.moved) select(gesture.id);
   else if (gesture.kind === "drag") scene.endDrag();
   canvas.style.cursor = state.hovered ? "pointer" : "grab";
   gesture = undefined;
@@ -368,7 +370,12 @@ window.addEventListener("keydown", (e) => {
       fitAll();
       break;
     case "Escape":
-      select(undefined);
+      if (markerOn) setMarker(false);
+      else select(undefined);
+      break;
+    case "m":
+      if (!devMode) return;
+      setMarker(!markerOn);
       break;
     case "ArrowLeft":
       cam.panBy(80, 0);
@@ -399,6 +406,54 @@ document.getElementById("zoom-out")!.addEventListener("click", () => {
 document.getElementById("fit")!.addEventListener("click", () => fitAll());
 const everything = document.getElementById("everything")!;
 everything.addEventListener("click", () => setView({ scope: "everything", focus: params.id ?? params.focus }));
+// --- Dev mode: the marker tool --------------------------------------------------------------------------
+
+let devMode = false;
+let markerOn = false;
+const markerButton = document.getElementById("marker")!;
+
+function setMarker(on: boolean): void {
+  markerOn = on;
+  markerButton.classList.toggle("on", on);
+  markerButton.setAttribute("aria-pressed", String(on));
+  canvas.classList.toggle("marking", on);
+}
+markerButton.addEventListener("click", () => setMarker(!markerOn));
+
+/** A click with the marker on: ask for the note there, post it, leave a marker. */
+async function annotate(sx: number, sy: number, nodeId: string | undefined): Promise<void> {
+  const world = cam.toWorld(sx, sy);
+  const r = canvas.getBoundingClientRect();
+  const label = nodeId ? `Note on ${nodeId}` : `Note at ${Math.round(world.x)}, ${Math.round(world.y)}`;
+  const text = await askNote(document.body, sx + r.left, sy + r.top, label);
+  if (!text) return;
+  try {
+    const id = await postNote(text, nodeId ?? null, world);
+    const at = nodeId ? scene.pos.get(nodeId) : undefined;
+    state.notes = [...(state.notes ?? []), { id, text, nodeId: nodeId ?? null, x: world.x, y: world.y, ...(at ? { dx: world.x - at.x, dy: world.y - at.y } : {}) }];
+    invalidate();
+  } catch (e) {
+    showError(e instanceof Error ? e.message : String(e));
+  }
+}
+
+/** Pins ride along with their node: the offset from where the node is now, taken once. */
+function anchorNotes(notes: Note[]): Note[] {
+  return notes.map((n) => {
+    const at = n.nodeId && scene.model?.nodes.has(n.nodeId) ? scene.target(n.nodeId) : undefined;
+    return at ? { ...n, dx: n.x - at.x, dy: n.y - at.y } : n;
+  });
+}
+
+async function loadDev(): Promise<void> {
+  const notes = await fetchNotes();
+  devMode = notes !== undefined;
+  markerButton.hidden = !devMode;
+  if (!devMode) setMarker(false);
+  state.notes = anchorNotes(notes ?? []);
+  invalidate();
+}
+
 document.getElementById("legend-toggle")!.addEventListener("click", () => {
   const l = document.getElementById("legend")!;
   l.hidden = !l.hidden;
@@ -491,6 +546,7 @@ function takeResume(): Resume | undefined {
 
 status();
 void load(true).finally(() => {
+  void loadDev();
   watchEvents(() => void load(false), () => void reloadView());
   host.ready();
 });

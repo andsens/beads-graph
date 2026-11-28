@@ -125,3 +125,14 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
 #toolbar button[hidden] { display: none; }
 .sw.act-running { border: 2px solid var(--s-running); border-left-color: transparent; border-right-color: transparent; }
 .sw.act-waiting { border: 2px solid var(--s-waiting); box-shadow: 0 0 0 2px color-mix(in srgb, var(--s-waiting) 35%, transparent); }
+#toolbar button.on { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+#graph.marking { cursor: crosshair !important; }
+.note-box {
+  position: fixed; width: 300px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px; box-shadow: var(--shadow); display: grid; gap: 6px; z-index: 10;
+}
+.note-box textarea {
+  font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+  padding: 4px 6px; resize: vertical;
+}
+.note-actions { display: flex; justify-content: flex-end; gap: 6px; }
