@@ -6,6 +6,7 @@ import {
 } from "@getpaseo/plugin/server";
 import { hostname } from "node:os";
 import { followSessions, sendMessage, startSession, watchAgents } from "./server/bridge";
+import { DEFAULT_BINARY } from "./server/default-binary";
 import { repoFromRemote } from "./server/repo";
 import { ViewServer } from "./server/view-server";
 import {
@@ -45,6 +46,8 @@ export default function contribute(server: PluginServerContext) {
     (command, args) => spawnProcess(command, args, { stdio: "pipe", env: process.env }),
     (child) => terminateProcess(child, "SIGTERM"),
     (message) => console.error(`[beads-graph] ${message}`),
+    undefined,
+    DEFAULT_BINARY,
   );
 
   server.handle(viewUrlRpc, async () => {

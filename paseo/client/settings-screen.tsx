@@ -44,7 +44,7 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
       </SettingsSection>
       <SettingsSection title="View">
         <SettingsCard>
-          {input("binary", "Binary", "The beads-graph binary the daemon starts: a path, or a name on its PATH.")}
+          {input("binary", "Binary", "The beads-graph binary the daemon starts: a path, or a name on its PATH. Empty: the one that came with the plugin, else beads-graph on the PATH.")}
           {input(
             "db",
             "Database",

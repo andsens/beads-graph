@@ -71,6 +71,11 @@
               ];
             }
           } $out
+          chmod -R u+w $out
+          # The packaged plugin starts its own binary unless the Binary setting names another
+          echo 'export const DEFAULT_BINARY = "${
+            self.packages.${pkgs.stdenv.hostPlatform.system}.beads-graph
+          }/bin/beads-graph";' > $out/server/default-binary.ts
         '';
         beads-graph = pkgs.rustPlatform.buildRustPackage {
           pname = "beads-graph";

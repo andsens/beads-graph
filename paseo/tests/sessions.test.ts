@@ -196,7 +196,7 @@ describe("watchAgents", () => {
 });
 
 describe("startSession", () => {
-  const settings = { provider: "claude/opus", modeId: "", viewUrl: "", binary: "beads-graph", db: "" };
+  const settings = { provider: "claude/opus", modeId: "", viewUrl: "", binary: "", db: "" };
 
   it("starts in a workspace with the node in its label and a first prompt", async () => {
     const fake = fakePaseo([[]]);

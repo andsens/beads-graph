@@ -7,7 +7,7 @@ const START_TIMEOUT_MS = 20_000;
 const STDERR_TAIL = 2_000;
 
 export interface ServeConfig {
-  /** The beads-graph binary: a path, or a name on PATH. */
+  /** The beads-graph binary: a path, or a name on PATH; empty for the default. */
   binary: string;
   /** `--db`; empty lets the core find the workspace the way br does. */
   db: string;
@@ -50,10 +50,11 @@ export class ViewServer {
     private readonly terminate: Terminate,
     private readonly log: (message: string) => void = () => {},
     private readonly timeoutMs = START_TIMEOUT_MS,
+    private readonly defaultBinary = "beads-graph",
   ) {}
 
   async url(config: ServeConfig): Promise<string> {
-    const key = JSON.stringify([config.binary.trim(), config.db.trim()]);
+    const key = JSON.stringify([config.binary.trim() || this.defaultBinary, config.db.trim()]);
     if (this.running && this.running.key !== key) await this.stop();
     if (!this.running) this.running = this.start(key, config);
     return this.running.url;
@@ -68,7 +69,7 @@ export class ViewServer {
   }
 
   private start(key: string, config: ServeConfig): Running {
-    const binary = config.binary.trim() || "beads-graph";
+    const binary = config.binary.trim() || this.defaultBinary;
     const args = serveArgs(config);
     const child = this.spawn(binary, args);
     let stderr = "";

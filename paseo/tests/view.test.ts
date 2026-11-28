@@ -149,3 +149,27 @@ describe("PerWorkspace", () => {
     expect(live.size).toBe(0);
   });
 });
+
+describe("ViewServer default binary", () => {
+  it("starts the default binary when the setting is empty", async () => {
+    const binary = fakeBinary('echo "listening http://127.0.0.1:5556/"; exec sleep 30');
+    const spawned: string[] = [];
+    const view = new ViewServer(
+      (command, args) => {
+        spawned.push(command);
+        return spawn(command, args, { stdio: "pipe" });
+      },
+      async (child) => {
+        const closed = new Promise((resolve) => child.once("close", resolve));
+        child.kill("SIGTERM");
+        await closed;
+      },
+      () => {},
+      5_000,
+      binary,
+    );
+    expect(await view.url({ binary: " ", db: "" })).toBe("http://127.0.0.1:5556/");
+    expect(spawned).toEqual([binary]);
+    await view.stop();
+  });
+});
