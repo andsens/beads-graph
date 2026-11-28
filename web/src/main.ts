@@ -398,15 +398,17 @@ const endPointer = (e: PointerEvent) => {
 };
 canvas.addEventListener("pointerup", endPointer);
 
-// A double click on a node opens its session in the host (contract section 4). The single clicks before it only
-// select the node, once.
+// A double click on a node opens its session in the host, or starts one when it has none (contract section 4).
+// The single clicks before it only select the node, once.
 let lastGestureMoved = false;
 canvas.addEventListener("dblclick", (e) => {
-  if (markerOn || lastGestureMoved || !host.can("open-session")) return;
+  if (markerOn || lastGestureMoved) return;
   const p = local(e);
   const id = hitTest(scene, cam, p.x, p.y);
-  const s = id ? sessionToOpen(id) : undefined;
-  if (s) host.openSession(s.id);
+  if (!id) return;
+  const s = sessionToOpen(id);
+  if (s) host.openSession(s.id); // sends only with open-session
+  else host.startSession(id); // sends only with start-session
 });
 
 /** Of the sessions on a node, the one that most needs a look: waiting, running, idle, then the rest; within a

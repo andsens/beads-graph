@@ -169,8 +169,9 @@ place (a machine name); the view only displays it. `updatedAt` is the session's 
 The view sends only types the host listed in `capabilities`.
 
 A double click on a node sends `open-session` for its session; of several, the one that most needs a look: `waiting`,
-then `running`, then `idle`, before `done` and `failed`, and within a state the last in the host's `sessions` list. A
-node without a session, or a host without `open-session`, gets nothing beyond what the single click does.
+then `running`, then `idle`, before `done` and `failed`, and within a state the latest `updatedAt` (where that's
+missing, the later in the host's `sessions` list). A double click on a node without a session sends `start-session`
+for it. Without the capability the type needs, a double click does nothing beyond what the single click does.
 
 ## 5. Sessions and nodes
 
