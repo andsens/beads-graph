@@ -52,8 +52,9 @@ export const sendMessageRpc = defineRpc({
 
 /**
  * Host settings. `provider` (`provider/model`) and `modeId` say which agent a start launches;
- * starting is offered only once `provider` is set. `viewUrl` is the view the test frame in the
- * settings tab embeds, until the plugin starts the core itself.
+ * starting is offered only once `provider` is set. `binary` and `db` say how the plugin server
+ * starts `beads-graph serve`; `viewUrl`, when set, is a view served elsewhere (`serve --dev`, say)
+ * that the plugin embeds instead of starting its own.
  */
 export const bridgeSettings = defineSettings({
   id: "bridge",
@@ -63,6 +64,8 @@ export const bridgeSettings = defineSettings({
     provider: z.string().default(""),
     modeId: z.string().default(""),
     viewUrl: z.string().default(""),
+    binary: z.string().default("beads-graph"),
+    db: z.string().default(""),
   }),
 });
 export type BridgeSettings = z.infer<typeof bridgeSettings.schema>;

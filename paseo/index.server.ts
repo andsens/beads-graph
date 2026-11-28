@@ -1,12 +1,20 @@
-import type { PluginServerContext } from "@getpaseo/plugin/server";
+import {
+  type PluginServerContext,
+  execCommand,
+  spawnProcess,
+  terminateProcess,
+} from "@getpaseo/plugin/server";
 import { hostname } from "node:os";
 import { followSessions, sendMessage, startSession, watchAgents } from "./server/bridge";
+import { repoFromRemote } from "./server/repo";
+import { ViewServer } from "./server/view-server";
 import {
   bridgeSettings,
   sendMessageRpc,
   sessionsSubscription,
   startSessionRpc,
 } from "./shared/contracts";
+import { repoOfRpc, viewUrlRpc } from "./shared/view";
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(bridgeSettings);
@@ -33,5 +41,29 @@ export default function contribute(server: PluginServerContext) {
     return {};
   });
 
-  return () => {};
+  const view = new ViewServer(
+    (command, args) => spawnProcess(command, args, { stdio: "pipe", env: process.env }),
+    (child) => terminateProcess(child, "SIGTERM"),
+    (message) => console.error(`[beads-graph] ${message}`),
+  );
+
+  server.handle(viewUrlRpc, async () => {
+    const state = await settings.read();
+    if (state.status !== "ready") throw new Error(`beads-graph settings: ${state.error}`);
+    const override = state.values.viewUrl.trim();
+    return { url: override || (await view.url(state.values)) };
+  });
+
+  server.handle(repoOfRpc, async ({ directory }) => {
+    try {
+      const { stdout } = await execCommand("git", ["-C", directory, "remote", "get-url", "origin"], {
+        timeout: 5_000,
+      });
+      return { repo: repoFromRemote(stdout) };
+    } catch {
+      return { repo: null };
+    }
+  });
+
+  return () => view.stop();
 }

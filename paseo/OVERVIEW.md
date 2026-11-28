@@ -2,6 +2,8 @@ Shows which Paseo agents work on which issue of a beads graph, and lets the grap
 
 The bridge records the issue ID on each agent it starts, as the agent label `beads-graph.nodeId`, and reports every agent with that label to an embedded graph view: its title, its state (running, waiting, idle, failed or done) and the machine it runs on. From the view you can open such an agent, send it a message, or start a new agent on an issue. A new agent gets the issue ID in that label and a first prompt that points it at `br show <id>`.
 
-Setup: in this plugin's settings, set the provider and model for new agents (`provider/model`) and, optionally, a session mode. Starting is offered only once a provider is set. The settings tab also has a test frame that embeds a view URL you enter.
+The graph itself comes from the beads-graph binary, which the plugin starts on the daemon machine on first use and stops with the plugin. It shows as a screen from a sidebar row (the whole graph), as a workspace tab (the graph of the repository of the workspace, from its git remote), and through the Command Center and a workspace header button. Workspace rows show the issue IDs their agents work on.
+
+Setup: the beads-graph binary on the PATH of the daemon, or its path in this plugin's settings, and a br workspace it finds the way br does (BEADS_DIR, BEADS_DB, .beads), or a database path in the settings. For starting agents, set the provider and model for new agents (`provider/model`) and, optionally, a session mode. Starting is offered only once a provider is set. A view URL in the settings embeds a view served elsewhere instead.
 
 The embedded view runs in Paseo on desktop and in the browser, not in the phone apps. Agents started another way show too once they carry the label, set with `paseo agent run` or `paseo agent update --label`. Requires Paseo 0.18.0 or later.

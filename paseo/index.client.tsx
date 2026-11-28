@@ -1,7 +1,76 @@
-import type { PluginClientContext } from "@getpaseo/plugin/client";
+import type { PluginClientContext, PluginSidebarItemProps } from "@getpaseo/plugin/client";
+import { SidebarRow } from "@getpaseo/plugin/client/ui";
+import { GraphPanel } from "./client/graph-panel";
+import { GraphScreen } from "./client/graph-screen";
+import { PerWorkspace, followWorkspaces } from "./client/header-buttons";
+import { NodeBadges, nodeOfLabels } from "./client/node-badge";
 import { SettingsScreen } from "./client/settings-screen";
+import { viewTitle } from "./client/view-url";
+import { GRAPH_PANEL, GRAPH_SCREEN } from "./shared/view";
+
+const ICON = "Waypoints";
+
+function GraphItem({ currentScreen, openScreen }: PluginSidebarItemProps) {
+  return (
+    <SidebarRow
+      icon={ICON}
+      active={currentScreen?.screenId === GRAPH_SCREEN && Object.keys(currentScreen.params).length === 0}
+      onPress={() => openScreen({ screenId: GRAPH_SCREEN })}
+    />
+  );
+}
 
 export default function contribute(client: PluginClientContext) {
-  client.addSettingsScreen({ id: "bridge", title: "Bridge", icon: "Waypoints", Component: SettingsScreen });
-  return () => {};
+  client.addSettingsScreen({ id: "bridge", title: "Bridge", icon: ICON, Component: SettingsScreen });
+  client.addScreen({ id: GRAPH_SCREEN, title: viewTitle, Component: GraphScreen });
+  client.addSidebarHeaderItem({ id: GRAPH_SCREEN, title: "Beads graph", Component: GraphItem });
+  client.addWorkspacePanel({ id: GRAPH_PANEL, title: "Graph", icon: ICON, Component: GraphPanel });
+  client.addWorkspaceRowBadgeItem?.({ id: "node", title: "Beads node", icon: ICON, Component: NodeBadges });
+
+  client.addCommandCenterItem({
+    id: "open-graph",
+    title: "Beads graph: everything",
+    icon: ICON,
+    keywords: ["beads", "br", "issues"],
+    context: "global",
+    onSelect: ({ openScreen }) => openScreen({ screenId: GRAPH_SCREEN }),
+  });
+  client.addCommandCenterItem({
+    id: "open-project-graph",
+    title: "Beads graph: this project",
+    icon: ICON,
+    keywords: ["beads", "br", "issues"],
+    context: "workspace",
+    onSelect: ({ openPanel }) => openPanel(GRAPH_PANEL),
+  });
+  client.addCommandCenterItem({
+    id: "open-agent-node",
+    title: "Beads graph: this agent's node",
+    icon: ICON,
+    keywords: ["beads", "br", "issue", "node"],
+    context: "agent",
+    onSelect: ({ agent, openScreen, openPanel }) => {
+      const nodeId = nodeOfLabels(agent.labels);
+      if (nodeId) openScreen({ screenId: GRAPH_SCREEN, params: { focus: nodeId } });
+      else openPanel(GRAPH_PANEL);
+    },
+  });
+
+  const buttons = new PerWorkspace((workspaceId) => {
+    const registration = client.addHeaderButton({
+      id: "graph",
+      workspaceId,
+      button: {
+        title: "Beads graph",
+        icon: ICON,
+        behavior: { kind: "action", onPress: () => client.openPanel(GRAPH_PANEL, { workspaceId }) },
+      },
+    });
+    return () => registration.remove();
+  });
+  const stopButtons = followWorkspaces(client.paseo, buttons, (error) =>
+    console.error("[beads-graph] watching workspaces failed:", error),
+  );
+
+  return () => stopButtons();
 }

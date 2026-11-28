@@ -13,7 +13,25 @@ exists.
 | `client/bridge.ts` | The host side of the protocol, without the DOM |
 | `client/web.ts` | The iframe and `window` messaging (web only) |
 | `client/use-host-bridge.ts` | The bridge wired to the plugin's RPCs, for any surface that embeds the view |
-| `client/settings-screen.tsx` | Settings, and a test frame that embeds a configured view URL |
+| `client/settings-screen.tsx` | Settings: new sessions, and how the view is served |
+| `shared/view.ts` | The view RPCs (base URL, repository of a directory), screen and panel IDs |
+| `server/view-server.ts` | Starting `beads-graph serve` once, reading its `listening` line, stopping it with the plugin |
+| `server/repo.ts` | `owner/name` from a git remote |
+| `client/view-url.ts` | The iframe URL from the base URL, the view parameters and the theme; screen titles |
+| `client/graph-view.tsx` | The view in a frame with the host bridge, for the screen and the panel |
+| `client/graph-screen.tsx` | The screen `graph`: its params are the view's URL parameters (the deep link) |
+| `client/graph-panel.tsx` | The workspace panel `graph`: scope=repo from the workspace's git remote |
+| `client/node-badge.tsx` | Workspace row badges: the nodes the workspace's open agents work on |
+| `client/header-buttons.ts` | One header button per workspace, following the workspace list |
+
+Surfaces (`index.client.tsx`): a sidebar header row opens the screen with no params (everything);
+Command Center items open the screen, the workspace panel, and, for an agent with a node label,
+the screen with `focus=<node>`; a header button on every workspace opens its panel.
+
+Deep link: `openScreen({ screenId: "graph", params: { scope, repo, id, focus } })`, which Paseo keeps
+in its route (`/h/<server>/plugin/<plugin id>/surface/graph?param.scope=…`). Paseo 0.18.0 routes
+only agent links from outside (`paseo://h/<server>/agent/<id>`), so the screen link works inside the
+app and in Paseo on the web, not from a `paseo://` URL.
 
 State mapping, in Paseo's own precedence: archived or closed → `done`; a pending permission →
 `waiting`; an error (lifecycle or unread) → `failed`; running, initializing or background work →
