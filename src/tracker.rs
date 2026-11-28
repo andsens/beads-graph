@@ -38,27 +38,11 @@ pub struct Edge {
     pub kind: String,
 }
 
-/// Every node and edge at one point in time. An empty list serializes as `null`, as the Go adapter's did.
+/// Every node and edge at one point in time.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Graph {
-    #[serde(serialize_with = "empty_as_null", deserialize_with = "null_as_empty")]
     pub nodes: Vec<Node>,
-    #[serde(serialize_with = "empty_as_null", deserialize_with = "null_as_empty")]
     pub edges: Vec<Edge>,
-}
-
-fn empty_as_null<S: serde::Serializer, T: Serialize>(v: &[T], s: S) -> Result<S::Ok, S::Error> {
-    if v.is_empty() {
-        s.serialize_none()
-    } else {
-        s.collect_seq(v)
-    }
-}
-
-fn null_as_empty<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
-    d: D,
-) -> Result<Vec<T>, D::Error> {
-    Ok(Option::<Vec<T>>::deserialize(d)?.unwrap_or_default())
 }
 
 /// What [`Tracker::create`] needs. Empty fields take the tracker's defaults.

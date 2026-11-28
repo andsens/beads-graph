@@ -168,14 +168,14 @@ fn changes() {
 fn json_shape() {
     let ws = workspace();
     let empty = serde_json::to_value(ws.tracker.graph().unwrap()).unwrap();
-    assert_eq!(empty, serde_json::json!({"nodes": null, "edges": null}));
+    assert_eq!(empty, serde_json::json!({"nodes": [], "edges": []}));
     let a = create(&ws.tracker, "a", |_| {});
     let v = serde_json::to_value(ws.tracker.graph().unwrap()).unwrap();
     assert_eq!(
         v,
         serde_json::json!({
             "nodes": [{"id": a, "title": "a", "type": "task", "status": "open", "priority": 2, "ready": true}],
-            "edges": null,
+            "edges": [],
         })
     );
 }
