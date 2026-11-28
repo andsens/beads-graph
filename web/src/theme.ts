@@ -1,0 +1,59 @@
+import type { ThemeMode } from "./types";
+
+export interface Palette {
+  bg: string;
+  ringGuide: string;
+  text: string;
+  textMuted: string;
+  edgeTree: string;
+  edgeBlocks: string;
+  edgeRelated: string;
+  done: string;
+  active: string;
+  ready: string;
+  waiting: string;
+  deferred: string;
+  me: string;
+  selection: string;
+  session: Record<string, string>;
+  minimapView: string;
+}
+
+export const palettes: Record<ThemeMode, Palette> = {
+  light: {
+    bg: "#f6f5f1",
+    ringGuide: "rgba(30,35,45,0.06)",
+    text: "#22252b",
+    textMuted: "#6b7280",
+    edgeTree: "rgba(60,64,72,0.20)",
+    edgeBlocks: "#4b5563",
+    edgeRelated: "#9ca3af",
+    done: "#a3a9b3",
+    active: "#7c3aed",
+    ready: "#2563eb",
+    waiting: "#6b7280",
+    deferred: "#a8adb6",
+    me: "#ea580c",
+    selection: "#111827",
+    session: { running: "#16a34a", waiting: "#ea580c", idle: "#9ca3af", failed: "#dc2626", done: "#64748b" },
+    minimapView: "rgba(37,99,235,0.18)",
+  },
+  dark: {
+    bg: "#14161b",
+    ringGuide: "rgba(230,235,245,0.06)",
+    text: "#e5e7eb",
+    textMuted: "#9ca3af",
+    edgeTree: "rgba(220,225,235,0.16)",
+    edgeBlocks: "#cbd5e1",
+    edgeRelated: "#6b7280",
+    done: "#4b5563",
+    active: "#a78bfa",
+    ready: "#60a5fa",
+    waiting: "#9ca3af",
+    deferred: "#5b616c",
+    me: "#fb923c",
+    selection: "#f9fafb",
+    session: { running: "#4ade80", waiting: "#fb923c", idle: "#6b7280", failed: "#f87171", done: "#94a3b8" },
+    minimapView: "rgba(96,165,250,0.20)",
+  },
+};

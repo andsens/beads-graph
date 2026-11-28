@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>beads-graph</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="graph" aria-label="Issue graph"></canvas>
+<div id="toolbar">
+  <span id="status"></span>
+  <button id="zoom-out" title="Zoom out (−)" aria-label="Zoom out">−</button>
+  <button id="zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button>
+  <button id="fit" title="Fit everything (0)">Fit</button>
+  <button id="legend-toggle" title="Legend">?</button>
+</div>
+<div id="legend" hidden>
+  <div><span class="sw v-ready"></span>ready</div>
+  <div><span class="sw v-active"></span>in progress</div>
+  <div><span class="sw v-waiting"></span>blocked</div>
+  <div><span class="sw v-deferred"></span>deferred</div>
+  <div><span class="sw v-done"></span>done</div>
+  <div><span class="sw decision"></span>decision (orange: open)</div>
+  <div><span class="sw me"></span>waits on you</div>
+  <div><span class="sw session"></span>a session works on it</div>
+  <div><span class="ln solid"></span>blocks (arrow: unblocks)</div>
+  <div><span class="ln dashed"></span>related</div>
+  <div class="muted">Rings: dependency depth from the centre. Drag a node to pin it.</div>
+</div>
+<div id="error" role="alert" hidden></div>
+<aside id="panel" hidden></aside>
+<canvas id="minimap" aria-label="Minimap"></canvas>
+<script type="module" src="app.js"></script>
+</body>
+</html>

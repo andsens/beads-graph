@@ -1,0 +1,360 @@
+import { fetchGraph, fetchLayout, putLayout, watchGraph } from "./api";
+import { Camera } from "./camera";
+import { Host } from "./host";
+import { Minimap } from "./minimap";
+import { buildModel } from "./model";
+import { Panel } from "./panel";
+import { readParams } from "./params";
+import { hitTest, render, type RenderState } from "./render";
+import { Scene } from "./scene";
+import { palettes } from "./theme";
+import type { Session, ThemeMode } from "./types";
+
+const params = readParams(location.search);
+const canvas = document.getElementById("graph") as HTMLCanvasElement;
+const ctx = canvas.getContext("2d")!;
+const cam = new Camera();
+const scene = new Scene();
+const state: RenderState = { sessions: new Map() };
+let sessions: Session[] = [];
+let dirty = true;
+
+// Theme: the host's message wins, then the URL, then the browser.
+const media = window.matchMedia("(prefers-color-scheme: dark)");
+let hostTheme: ThemeMode | undefined;
+const theme = (): ThemeMode => hostTheme ?? params.theme ?? (media.matches ? "dark" : "light");
+const applyTheme = () => {
+  document.documentElement.dataset.theme = theme();
+  dirty = true;
+};
+media.addEventListener("change", applyTheme);
+applyTheme();
+
+const host = new Host({
+  hello() {
+    status();
+    refreshPanel();
+  },
+  sessions(list) {
+    sessions = list;
+    state.sessions = new Map();
+    for (const s of list) {
+      const l = state.sessions.get(s.nodeId) ?? [];
+      l.push(s);
+      state.sessions.set(s.nodeId, l);
+    }
+    refreshPanel();
+    dirty = true;
+  },
+  focus(nodeId) {
+    focusOn(nodeId);
+  },
+  theme(mode) {
+    hostTheme = mode;
+    applyTheme();
+  },
+});
+
+const panel = new Panel(document.getElementById("panel")!, host, {
+  select(id) {
+    select(id);
+    centreOn(id);
+  },
+  tidy(id) {
+    scene.tidy(id);
+  },
+  close() {
+    select(undefined);
+  },
+});
+
+const minimap = new Minimap(document.getElementById("minimap") as HTMLCanvasElement, cam, () => (dirty = true));
+
+function select(id: string | undefined): void {
+  state.selected = id;
+  refreshPanel();
+  dirty = true;
+}
+
+function refreshPanel(): void {
+  if (!state.selected || !scene.model) return panel.hide();
+  panel.show(scene.model, state.selected, sessions.filter((s) => s.nodeId === state.selected), params.me);
+}
+
+function centreOn(id: string): void {
+  const p = scene.target(id);
+  cam.moveTo(p.x, p.y, Math.max(cam.k, 0.8));
+}
+
+/** Centre on a node and frame it with its subtree and decisions. */
+function focusOn(id: string, instant = false): void {
+  const m = scene.model?.nodes.get(id);
+  if (!m) return;
+  const ids: string[] = [];
+  const visit = (n: string) => {
+    ids.push(n);
+    const mn = scene.model!.nodes.get(n)!;
+    mn.children.forEach(visit);
+    mn.satellites.forEach(visit);
+  };
+  visit(id);
+  const b = scene.targetBounds(ids)!;
+  const p = scene.target(id);
+  // Centre on the node itself, wide enough to take in its subtree.
+  const hw = Math.max(p.x - b[0], b[2] - p.x, 120);
+  const hh = Math.max(p.y - b[1], b[3] - p.y, 120);
+  cam.frame(p.x - hw, p.y - hh, p.x + hw, p.y + hh, instant, 1.5);
+  state.pulse = { id, start: performance.now() + (instant ? 0 : 400) };
+  dirty = true;
+}
+
+function fitAll(instant = false): void {
+  const b = scene.targetBounds();
+  if (b) cam.frame(b[0], b[1], b[2], b[3], instant);
+  dirty = true;
+}
+
+// --- Loading ---------------------------------------------------------------------------------------------
+
+let lastPut = "";
+let putTimer: number | undefined;
+scene.onSettled = () => {
+  window.clearTimeout(putTimer);
+  putTimer = window.setTimeout(() => {
+    const snap = scene.snapshot();
+    const body = JSON.stringify(snap);
+    if (body === lastPut) return;
+    lastPut = body;
+    void putLayout(snap);
+  }, 400);
+};
+
+async function load(first: boolean): Promise<void> {
+  try {
+    if (params.scope === "repo" && !params.repo) throw new Error("scope=repo needs a repo parameter (owner/name).");
+    const [graph, layout] = await Promise.all([fetchGraph(params), first ? fetchLayout() : Promise.resolve(undefined)]);
+    if (layout) {
+      scene.loadStored(layout);
+      lastPut = JSON.stringify(layout);
+    }
+    scene.setModel(buildModel(graph, params.me), false);
+    if (first) {
+      if (params.focus && scene.model!.nodes.has(params.focus)) focusOn(params.focus, true);
+      else fitAll(true);
+    }
+    if (state.selected && !scene.model!.nodes.has(state.selected)) state.selected = undefined;
+    refreshPanel();
+    status();
+    showError(undefined);
+  } catch (e) {
+    showError(e instanceof Error ? e.message : String(e));
+  }
+  dirty = true;
+}
+
+function showError(msg: string | undefined): void {
+  const box = document.getElementById("error")!;
+  box.hidden = !msg;
+  box.textContent = msg ?? "";
+}
+
+function status(): void {
+  const m = scene.model;
+  const parts: string[] = [];
+  parts.push(params.scope === "repo" ? `repo ${params.repo ?? "?"}` : "everything");
+  if (m) parts.push(`${m.nodes.size} issues`);
+  parts.push(host.embedded ? (host.name ? `host: ${host.name}` : "host: waiting…") : "read-only");
+  document.getElementById("status")!.textContent = parts.join(" · ");
+}
+
+// --- Canvas size and input -------------------------------------------------------------------------------
+
+function resize(): void {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  cam.width = w;
+  cam.height = h;
+  dirty = true;
+}
+new ResizeObserver(resize).observe(canvas);
+// A move to a screen with another pixel ratio changes devicePixelRatio without a resize.
+const watchDpr = () => {
+  const q = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+  q.addEventListener("change", () => {
+    resize();
+    watchDpr();
+  }, { once: true });
+};
+watchDpr();
+resize();
+
+const pointers = new Map<number, { x: number; y: number }>();
+let gesture: { kind: "pan" | "drag" | "pinch"; id?: string; moved: boolean; startX: number; startY: number; dist?: number } | undefined;
+
+function local(e: PointerEvent | WheelEvent | MouseEvent) {
+  const r = canvas.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+
+canvas.addEventListener("pointerdown", (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  const p = local(e);
+  pointers.set(e.pointerId, p);
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()] as [{ x: number; y: number }, { x: number; y: number }];
+    gesture = { kind: "pinch", moved: true, startX: 0, startY: 0, dist: Math.hypot(a.x - b.x, a.y - b.y) };
+    return;
+  }
+  const id = hitTest(scene, cam, p.x, p.y);
+  gesture = { kind: id ? "drag" : "pan", id, moved: false, startX: p.x, startY: p.y };
+});
+
+canvas.addEventListener("pointermove", (e) => {
+  const p = local(e);
+  const prev = pointers.get(e.pointerId);
+  if (!gesture || !prev) {
+    const h = hitTest(scene, cam, p.x, p.y);
+    if (h !== state.hovered) {
+      state.hovered = h;
+      canvas.style.cursor = h ? "pointer" : "grab";
+      dirty = true;
+    }
+    return;
+  }
+  pointers.set(e.pointerId, p);
+  if (gesture.kind === "pinch" && pointers.size === 2) {
+    const [a, b] = [...pointers.values()] as [{ x: number; y: number }, { x: number; y: number }];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    cam.zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d / (gesture.dist || d));
+    cam.panBy((p.x - prev.x) / 2, (p.y - prev.y) / 2);
+    gesture.dist = d;
+    dirty = true;
+    return;
+  }
+  if (!gesture.moved && Math.hypot(p.x - gesture.startX, p.y - gesture.startY) < 4) return;
+  gesture.moved = true;
+  if (gesture.kind === "pan") {
+    canvas.style.cursor = "grabbing";
+    cam.panBy(p.x - prev.x, p.y - prev.y);
+  } else if (gesture.kind === "drag" && gesture.id) {
+    scene.dragTo(gesture.id, cam.toWorld(p.x, p.y));
+  }
+  dirty = true;
+});
+
+const endPointer = (e: PointerEvent) => {
+  pointers.delete(e.pointerId);
+  if (!gesture) return;
+  if (gesture.kind === "pinch") {
+    if (pointers.size === 0) gesture = undefined;
+    return;
+  }
+  if (!gesture.moved) select(gesture.id);
+  else if (gesture.kind === "drag") scene.endDrag();
+  canvas.style.cursor = state.hovered ? "pointer" : "grab";
+  gesture = undefined;
+  dirty = true;
+};
+canvas.addEventListener("pointerup", endPointer);
+canvas.addEventListener("pointercancel", endPointer);
+canvas.addEventListener("pointerleave", () => {
+  if (state.hovered && !gesture) {
+    state.hovered = undefined;
+    dirty = true;
+  }
+});
+
+canvas.addEventListener(
+  "wheel",
+  (e) => {
+    e.preventDefault();
+    const p = local(e);
+    // Trackpad pinch arrives as ctrl+wheel with small deltas; a mouse wheel as larger steps.
+    const unitScale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+    const dy = e.deltaY * unitScale;
+    if (e.ctrlKey || e.metaKey || Math.abs(e.deltaX) < 1) cam.zoomAt(p.x, p.y, Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.0015)));
+    else cam.panBy(-e.deltaX * unitScale, -dy);
+    dirty = true;
+  },
+  { passive: false },
+);
+
+window.addEventListener("keydown", (e) => {
+  if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
+  const c = { x: cam.width / 2, y: cam.height / 2 };
+  switch (e.key) {
+    case "+":
+    case "=":
+      cam.zoomAt(c.x, c.y, 1.25);
+      break;
+    case "-":
+      cam.zoomAt(c.x, c.y, 0.8);
+      break;
+    case "0":
+      fitAll();
+      break;
+    case "Escape":
+      select(undefined);
+      break;
+    case "ArrowLeft":
+      cam.panBy(80, 0);
+      break;
+    case "ArrowRight":
+      cam.panBy(-80, 0);
+      break;
+    case "ArrowUp":
+      cam.panBy(0, 80);
+      break;
+    case "ArrowDown":
+      cam.panBy(0, -80);
+      break;
+    default:
+      return;
+  }
+  dirty = true;
+});
+
+document.getElementById("zoom-in")!.addEventListener("click", () => {
+  cam.zoomAt(cam.width / 2, cam.height / 2, 1.25);
+  dirty = true;
+});
+document.getElementById("zoom-out")!.addEventListener("click", () => {
+  cam.zoomAt(cam.width / 2, cam.height / 2, 0.8);
+  dirty = true;
+});
+document.getElementById("fit")!.addEventListener("click", () => fitAll());
+document.getElementById("legend-toggle")!.addEventListener("click", () => {
+  const l = document.getElementById("legend")!;
+  l.hidden = !l.hidden;
+});
+
+// --- Frame loop ------------------------------------------------------------------------------------------
+
+function frame(now: number): void {
+  // Ask for the next frame first, so one bad frame can't stop the loop.
+  requestAnimationFrame(frame);
+  const moving = cam.step(now) || scene.step(now);
+  const m = scene.model;
+  // Breathing in-progress nodes, pulsing waiting sessions and the focus pulse keep the loop drawing.
+  const live =
+    (m && [...m.nodes.values()].some((n) => n.visual === "active")) ||
+    sessions.some((s) => s.state === "waiting") ||
+    (state.pulse && now - state.pulse.start < 1300);
+  if (dirty || moving || live || scene.busy) {
+    const dpr = window.devicePixelRatio || 1;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const pal = palettes[theme()];
+    render(ctx, scene, cam, pal, state, now);
+    minimap.draw(scene, pal);
+    dirty = false;
+  }
+}
+
+status();
+void load(true).finally(() => {
+  watchGraph(() => void load(false));
+  host.ready();
+});
+requestAnimationFrame(frame);

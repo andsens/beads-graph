@@ -1,0 +1,82 @@
+// The view side of docs/contracts.md, section 4. Without a parent window there is no host: read-only.
+import type { Capability, Session, ThemeMode } from "./types";
+
+const SOURCE = "beads-graph";
+const VERSION = 1;
+const KNOWN_CAPS: Capability[] = ["open-session", "start-session", "send-message", "sessions"];
+
+export interface HostEvents {
+  hello(host: string, caps: Set<Capability>): void;
+  sessions(list: Session[]): void;
+  focus(nodeId: string): void;
+  theme(mode: ThemeMode): void;
+}
+
+export class Host {
+  readonly embedded = window.parent !== window;
+  name?: string;
+  caps = new Set<Capability>();
+
+  constructor(private on: HostEvents) {
+    if (!this.embedded) return;
+    window.addEventListener("message", (e) => this.receive(e));
+  }
+
+  /** Announce the view; the host answers with hello and sessions. */
+  ready(): void {
+    this.post("ready", {});
+  }
+
+  can(c: Capability): boolean {
+    return this.caps.has(c);
+  }
+
+  openSession(sessionId: string): void {
+    if (this.can("open-session")) this.post("open-session", { sessionId });
+  }
+
+  startSession(nodeId: string): void {
+    if (this.can("start-session")) this.post("start-session", { nodeId });
+  }
+
+  sendMessage(sessionId: string, text: string): void {
+    if (this.can("send-message")) this.post("send-message", { sessionId, text });
+  }
+
+  private post(type: string, fields: Record<string, unknown>): void {
+    if (!this.embedded) return;
+    // The contract fixes no host origin; the payloads carry node and session IDs and steering text only.
+    window.parent.postMessage({ source: SOURCE, version: VERSION, type, ...fields }, "*");
+  }
+
+  private receive(e: MessageEvent): void {
+    // Only the window that embeds us is the host.
+    if (e.source !== window.parent) return;
+    const m = e.data as Record<string, unknown> | null;
+    if (!m || typeof m !== "object" || m.source !== SOURCE || m.version !== VERSION) return;
+    switch (m.type) {
+      case "hello": {
+        this.name = typeof m.host === "string" ? m.host : "host";
+        const caps = Array.isArray(m.capabilities) ? m.capabilities : [];
+        this.caps = new Set(KNOWN_CAPS.filter((c) => caps.includes(c)));
+        this.on.hello(this.name, this.caps);
+        break;
+      }
+      case "sessions":
+        if (Array.isArray(m.sessions)) this.on.sessions(m.sessions.filter(isSession));
+        break;
+      case "focus":
+        if (typeof m.nodeId === "string") this.on.focus(m.nodeId);
+        break;
+      case "theme":
+        if (m.mode === "light" || m.mode === "dark") this.on.theme(m.mode);
+        break;
+    }
+  }
+}
+
+function isSession(s: unknown): s is Session {
+  if (!s || typeof s !== "object") return false;
+  const o = s as Record<string, unknown>;
+  return typeof o.id === "string" && typeof o.nodeId === "string";
+}

@@ -1,0 +1,34 @@
+# web/: the view
+
+The graph in the browser, on canvas, built against `docs/contracts.md` sections 1 to 4. TypeScript bundled by
+esbuild, no framework, no runtime dependencies.
+
+```sh
+nix shell nixpkgs#nodejs
+npm ci
+npm run build      # static files in dist/ for the core to embed (index.html, style.css, app.js)
+npm run typecheck
+npm run dev        # http://127.0.0.1:8000/ and the stub host at /dev/host.html
+```
+
+`npm run dev` serves the view behind a stub of the core API (section 2): `docs/fixtures/graph.json` as the graph,
+the layout in memory, `event: graph` on changes. `/dev/host.html` embeds the view in an iframe and plays the host
+side of section 4 with fake sessions: capabilities, theme, focus, session states, and buttons that change the
+in-memory graph (`POST /dev/mutate`, dev only) to watch reflows. `PORT` and `HOST` change the listen address.
+
+## Layout (aim-rw0)
+
+- One sun per root (an issue without a parent in the graph); suns are packed along a spiral in graph order.
+- Ring = dependency depth: at least one past the parent, one past every `blocks` dependency in the same system.
+  Done subtrees sit closer to the core.
+- Each subtree owns an angular sector sized by its capacity (subtree size plus 30 % slack, rounded up to a step).
+  New children land in the slack; a sector and its later siblings move only when a capacity crosses a step.
+  The root sector is the whole circle, so slack running out there rebalances the whole sun.
+- Siblings in graph JSON order (the contract has no creation time). A hash of the issue ID offsets every node.
+- Decisions orbit the node they govern: their parent, else the node they are `related` to, else the node they
+  block.
+- Every change animates from where nodes were. Positions go to `PUT /api/layout`; a node is pinned only when
+  dragged (a dragged sun takes its system along). "Tidy subtree" in the details panel drops the pins below a node.
+
+Controls: drag the background to pan, wheel or pinch to zoom, `+` `-` `0` (fit), arrows, `Esc`; click a node for
+details, drag it to pin it; the minimap pans.

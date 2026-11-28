@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>beads-graph · stub host</title>
+<!-- Plays the host side of docs/contracts.md, section 4, with fake sessions. Dev only. -->
+<style>
+  body { margin: 0; display: grid; grid-template-columns: 330px 1fr; height: 100vh; font: 13px/1.4 system-ui, sans-serif; }
+  body.dark { background: #0f1115; color: #e5e7eb; }
+  aside { overflow: auto; padding: 10px 12px; border-right: 1px solid #8884; }
+  h1 { font-size: 14px; margin: 0 0 8px; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #888; margin: 14px 0 4px; }
+  iframe { border: 0; width: 100%; height: 100%; }
+  label { display: block; }
+  input[type=text], select { font: inherit; width: 100%; box-sizing: border-box; margin: 2px 0; }
+  button { font: inherit; margin: 2px 2px 2px 0; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 2px 3px; vertical-align: middle; }
+  td select { width: auto; }
+  #log { font: 11px ui-monospace, monospace; white-space: pre-wrap; max-height: 260px; overflow: auto; background: #8881; padding: 4px; }
+  .row { display: flex; gap: 4px; }
+  .row > * { flex: 1; }
+</style>
+</head>
+<body>
+<aside>
+  <h1>Stub host</h1>
+  <h2>View URL</h2>
+  <label>scope <select id="scope"><option>everything</option><option>repo</option></select></label>
+  <input id="repo" type="text" placeholder="repo (owner/name)" value="orbit-online/agent-sandbox">
+  <input id="focusParam" type="text" placeholder="focus (issue ID)">
+  <input id="me" type="text" placeholder="me" value="anders">
+  <button id="reload">Reload view</button>
+
+  <h2>Capabilities (sent in hello)</h2>
+  <label><input type="checkbox" class="cap" value="sessions" checked> sessions</label>
+  <label><input type="checkbox" class="cap" value="open-session" checked> open-session</label>
+  <label><input type="checkbox" class="cap" value="start-session" checked> start-session</label>
+  <label><input type="checkbox" class="cap" value="send-message" checked> send-message</label>
+  <button id="hello">Send hello</button>
+
+  <h2>Theme</h2>
+  <button data-theme="light">light</button><button data-theme="dark">dark</button>
+
+  <h2>Focus</h2>
+  <div class="row"><input id="focus" type="text" value="aim-fal.3"><button id="sendFocus" style="flex:0">focus</button></div>
+
+  <h2>Sessions</h2>
+  <table id="sessions"></table>
+  <div class="row"><input id="newNode" type="text" placeholder="node ID"><button id="addSession" style="flex:0">add</button></div>
+
+  <h2>Graph (dev server only)</h2>
+  <div class="row"><input id="mutNode" type="text" value="aim-fal"></div>
+  <button id="addChild">add child</button><button id="close">close</button><button id="reopen">reopen</button><button id="reset">reset</button>
+
+  <h2>Messages from the view</h2>
+  <div id="log"></div>
+</aside>
+<iframe id="view" title="beads-graph"></iframe>
+<script>
+const $ = (s) => document.querySelector(s);
+const frame = $("#view");
+const SRC = "beads-graph";
+let sessions = [
+  { id: "7e197f63-af6c-4db7-ac9a-c484cfa600f4", nodeId: "aim-fal.7", title: "aim-fal.7: Rust port of the tracker adapter", state: "running", harness: "paseo", where: "desktop" },
+  { id: "b877ed30-3114-4404-9a46-c9886dceeab4", nodeId: "aim-fal.3", title: "aim-fal.3: Graph UI", state: "running", harness: "paseo", where: "desktop" },
+  { id: "c0ffee00-0000-4000-8000-000000000001", nodeId: "aim-fal.3", title: "aim-fal.3: review", state: "waiting", harness: "paseo", where: "laptop" },
+  { id: "c0ffee00-0000-4000-8000-000000000002", nodeId: "aim-oqx", title: "Self-diagnostic", state: "idle", harness: "paseo", where: "desktop" },
+];
+let n = 3;
+
+function log(dir, m) {
+  const l = $("#log");
+  l.textContent = `${dir} ${JSON.stringify(m)}\n` + l.textContent;
+}
+function send(type, fields = {}) {
+  const m = { source: SRC, version: 1, type, ...fields };
+  frame.contentWindow.postMessage(m, "*");
+  log("→", m);
+}
+const caps = () => [...document.querySelectorAll(".cap:checked")].map((c) => c.value);
+const sendSessions = () => send("sessions", { sessions });
+
+function renderSessions() {
+  const t = $("#sessions");
+  t.replaceChildren();
+  sessions.forEach((s, i) => {
+    const tr = document.createElement("tr");
+    const node = document.createElement("td");
+    node.textContent = s.nodeId;
+    const st = document.createElement("td");
+    const sel = document.createElement("select");
+    for (const v of ["running", "waiting", "idle", "failed", "done"]) sel.add(new Option(v, v, false, v === s.state));
+    sel.onchange = () => { s.state = sel.value; sendSessions(); };
+    st.append(sel);
+    const rm = document.createElement("td");
+    const b = document.createElement("button");
+    b.textContent = "×";
+    b.onclick = () => { sessions.splice(i, 1); renderSessions(); sendSessions(); };
+    rm.append(b);
+    tr.append(node, st, rm);
+    t.append(tr);
+  });
+}
+
+function addSession(nodeId, state = "running") {
+  sessions.push({ id: `c0ffee00-0000-4000-8000-${String(++n).padStart(12, "0")}`, nodeId, title: `${nodeId}: new session`, state, harness: "paseo", where: "desktop" });
+  renderSessions();
+  sendSessions();
+}
+
+window.addEventListener("message", (e) => {
+  if (e.source !== frame.contentWindow) return;
+  const m = e.data;
+  if (!m || m.source !== SRC || m.version !== 1) return;
+  log("←", m);
+  switch (m.type) {
+    case "ready":
+      send("hello", { host: "stub", capabilities: caps() });
+      if (caps().includes("sessions")) sendSessions();
+      break;
+    case "start-session":
+      addSession(m.nodeId);
+      break;
+    case "open-session":
+      alert(`The host would show session ${m.sessionId} now.`);
+      break;
+    case "send-message":
+      break;
+  }
+});
+
+function viewUrl() {
+  const q = new URLSearchParams();
+  q.set("scope", $("#scope").value);
+  if ($("#scope").value === "repo") q.set("repo", $("#repo").value);
+  if ($("#focusParam").value) q.set("focus", $("#focusParam").value);
+  if ($("#me").value) q.set("me", $("#me").value);
+  if (document.body.classList.contains("dark")) q.set("theme", "dark");
+  return `/?${q}`;
+}
+$("#reload").onclick = () => (frame.src = viewUrl());
+$("#hello").onclick = () => { send("hello", { host: "stub", capabilities: caps() }); if (caps().includes("sessions")) sendSessions(); };
+document.querySelectorAll("[data-theme]").forEach((b) => (b.onclick = () => {
+  document.body.classList.toggle("dark", b.dataset.theme === "dark");
+  send("theme", { mode: b.dataset.theme });
+}));
+$("#sendFocus").onclick = () => send("focus", { nodeId: $("#focus").value });
+$("#addSession").onclick = () => $("#newNode").value && addSession($("#newNode").value);
+const mutate = (op) => fetch("/dev/mutate", { method: "POST", body: JSON.stringify(op) });
+$("#addChild").onclick = () => mutate({ op: "add", parent: $("#mutNode").value });
+$("#close").onclick = () => mutate({ op: "status", id: $("#mutNode").value, status: "closed" });
+$("#reopen").onclick = () => mutate({ op: "status", id: $("#mutNode").value, status: "open" });
+$("#reset").onclick = () => mutate({ op: "reset" });
+
+if (matchMedia("(prefers-color-scheme: dark)").matches) document.body.classList.add("dark");
+renderSessions();
+frame.src = viewUrl();
+</script>
+</body>
+</html>
