@@ -68,10 +68,18 @@ bridge that starts it can read the URL.
 | `GET /api/events` | server-sent events; `event: graph` with an empty data line after every change to the graph, and in dev mode `event: reload` after every rebuild of the view |
 | `GET /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": false}}}` |
 | `PUT /api/layout` | the same shape; replaces the stored positions |
+| `GET /api/camera?view=<view>` | `{"x": 0.0, "y": 0.0, "zoom": 1.0}`, where that view was left; 404 when none is stored |
+| `PUT /api/camera?view=<view>` | the same shape; stores it for that view, leaving the other views' cameras as they are |
 
 Positions are the view's state, not the tracker's: the core keeps them in its own file under
 `$XDG_STATE_HOME/beads-graph/` (default `~/.local/state/beads-graph/`), one file per graph, keyed by issue ID.
 Coordinates are in layout units, the idea at the origin.
+
+The camera is the view's state too, one per view and graph, beside the layout: `x` and `y` are the layout point at the
+centre of the canvas, `zoom` is CSS pixels per layout unit. `<view>` names the view by its scope: `everything`,
+`repo:<owner>/<name>` or `idea:<id>`. The view reads its camera on load (a view never opened starts zoomed to fit;
+`focus` in the URL wins over the stored camera) and writes it after the camera comes to rest, so a view reopens where it
+was left across restarts of the core and of the host.
 
 Writes to the graph (create, status, close, edges) are not part of the first version of the API.
 
