@@ -1,7 +1,7 @@
 // Drawing the scene on canvas, and hit-testing against the same geometry.
 import type { Camera } from "./camera";
 import type { Point } from "./layout";
-import { baseLayer } from "./parallax";
+import { baseLayer, iconLayer } from "./parallax";
 import { attach, polyline, routeKey, trace, trim, visible as routeVisible } from "./route";
 import type { ModelNode } from "./model";
 import type { Scene } from "./scene";
@@ -487,13 +487,26 @@ function drawBases(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal
     ctx.stroke();
     const icon = scene.icons.get(b.id);
     if (icon && x1 - x0 > 24) {
-      // As large as fits the base's bounds, centred, clipped to the base.
-      const s = Math.min(x1 - x0, y1 - y0) * 0.78;
+      // As large as fits the base's bounds, clipped to the base, on a layer deeper than the base (aim-e2ux): it drifts
+      // within its base as you pan, at most a quarter of the base's size off its middle, so it never wanders off.
+      let wx0 = Infinity, wy0 = Infinity, wx1 = -Infinity, wy1 = -Infinity;
+      for (const [x, y] of b.outline) {
+        wx0 = Math.min(wx0, x);
+        wy0 = Math.min(wy0, y);
+        wx1 = Math.max(wx1, x);
+        wy1 = Math.max(wy1, y);
+      }
+      const deep = iconLayer(cam);
+      const at = deep.map(cam.toScreen({ x: (wx0 + wx1) / 2, y: (wy0 + wy1) / 2 }));
+      const mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
+      const ix = Math.min(Math.max(at.x, mx - (x1 - x0) / 4), mx + (x1 - x0) / 4);
+      const iy = Math.min(Math.max(at.y, my - (y1 - y0) / 4), my + (y1 - y0) / 4);
+      const s = Math.min(x1 - x0, y1 - y0) * 0.78 * deep.scale;
       ctx.save();
       basePath(ctx, pts);
       ctx.clip();
       ctx.globalAlpha = strength * ICON_ALPHA;
-      ctx.drawImage(icon, (x0 + x1) / 2 - s / 2, (y0 + y1) / 2 - s / 2, s, s);
+      ctx.drawImage(icon, ix - s / 2, iy - s / 2, s, s);
       ctx.restore();
     }
     // The selected root outlines its base; hovering shows nothing (Anders, 2026-11-29).
