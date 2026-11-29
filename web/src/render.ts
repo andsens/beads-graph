@@ -76,6 +76,9 @@ const TINY = 2.6;
 const FADED = 0.3;
 /** Outside the scope (aim-fal.28): there for orientation, out of the way. */
 const DIM = 0.12;
+/** Edges at the hovered or selected node (aim-fal.37): line width, and the opacity of emphasised tree spokes. */
+const HOT_WIDTH = 2.2;
+const HOT_SPOKE_ALPHA = 0.75;
 
 /** The scene: everything that stands still. Drawn only when something changed (camera, graph, positions,
  *  selection, sessions, theme); breathing and activity go on the overlay (renderOverlay). */
@@ -103,30 +106,37 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
 
   ctx.lineWidth = 1;
 
-  // Tree spokes: parent to child, faint, one path; those with an end outside the scope dim, in a second one.
-  ctx.strokeStyle = pal.edgeTree;
+  // Tree spokes: parent to child, faint, one path; those with an end outside the scope dim, in a second one. Spokes
+  // at the hovered or selected node are emphasised (aim-fal.37): the solid edge colour, thicker, in passes of their own.
   ctx.setLineDash([]);
-  for (const dimPass of [false, true]) {
-    ctx.globalAlpha = dimPass ? DIM : 1;
-    ctx.beginPath();
-    for (const id of order) {
-      const m = model.nodes.get(id)!;
-      if (!m.parent || m.satelliteOf || m.faded) continue;
-      if ((m.dim || model.nodes.get(m.parent)!.dim) !== dimPass) continue;
-      const a = S(m.parent);
-      const b = S(id);
-      if (!segVisible(a, b)) continue;
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
+  for (const hot of [false, true]) {
+    ctx.strokeStyle = hot ? pal.edgeBlocks : pal.edgeTree;
+    ctx.lineWidth = hot ? HOT_WIDTH : 1;
+    for (const dimPass of [false, true]) {
+      ctx.globalAlpha = (dimPass ? DIM : 1) * (hot ? HOT_SPOKE_ALPHA : 1);
+      ctx.beginPath();
+      for (const id of order) {
+        const m = model.nodes.get(id)!;
+        if (!m.parent || m.satelliteOf || m.faded) continue;
+        if ((isFocused(st, id) || isFocused(st, m.parent)) !== hot) continue;
+        if ((m.dim || model.nodes.get(m.parent)!.dim) !== dimPass) continue;
+        const a = S(m.parent);
+        const b = S(id);
+        if (!segVisible(a, b)) continue;
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
   }
   ctx.globalAlpha = 1;
+  ctx.lineWidth = 1;
 
   // Graph edges: blocks solid with an arrow towards the dependent (work flows outwards), the rest dashed and only at
   // the selected or hovered node (aim-fal.22: they carry the least structure and made most of the clutter).
-  // Batched into one path per style and opacity.
-  const groups = new Map<string, { blocks: boolean; alpha: number; lines: number[]; arrows: number[] }>();
+  // Those at the hovered or selected node are emphasised (aim-fal.37): fully opaque (within their fade or dimming)
+  // and thicker. Batched into one path per style and opacity.
+  const groups = new Map<string, { blocks: boolean; hot: boolean; alpha: number; lines: number[]; arrows: number[] }>();
   for (const e of model.edges) {
     if (e.type === "parent-child") continue;
     if (e.type !== "blocks" && !isFocused(st, e.from) && !isFocused(st, e.to)) continue;
@@ -137,7 +147,8 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     if (!segVisible(a, b)) continue;
     const quiet = from.visual === "done" && to.visual === "done";
     const blocks = e.type === "blocks";
-    const al = Math.round(Math.min(alpha(e.from), alpha(e.to)) * (quiet ? 0.35 : blocks ? 0.9 : 0.6) * 20) / 20;
+    const hot = isFocused(st, e.from) || isFocused(st, e.to);
+    const al = Math.round(Math.min(alpha(e.from), alpha(e.to)) * (hot ? 1 : quiet ? 0.35 : blocks ? 0.9 : 0.6) * 20) / 20;
     if (al <= 0) continue;
     const rb = screenRadius(from, cam);
     const ra = screenRadius(to, cam);
@@ -147,16 +158,16 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const ux = dx / len, uy = dy / len;
     const sx = a.x + ux * ra, sy = a.y + uy * ra;
     const ex = b.x - ux * (rb + 2), ey = b.y - uy * (rb + 2);
-    const key = `${blocks ? 1 : 0}|${al}`;
+    const key = `${blocks ? 1 : 0}|${hot ? 1 : 0}|${al}`;
     let g = groups.get(key);
-    if (!g) groups.set(key, (g = { blocks, alpha: al, lines: [], arrows: [] }));
+    if (!g) groups.set(key, (g = { blocks, hot, alpha: al, lines: [], arrows: [] }));
     g.lines.push(sx, sy, ex, ey);
     if (blocks && len > 14) g.arrows.push(ex, ey, ex - ux * 8 - uy * 4, ey - uy * 8 + ux * 4, ex - ux * 8 + uy * 4, ey - uy * 8 - ux * 4);
   }
   for (const g of groups.values()) {
     ctx.globalAlpha = g.alpha;
     ctx.strokeStyle = g.blocks ? pal.edgeBlocks : pal.edgeRelated;
-    ctx.lineWidth = g.blocks ? 1.4 : 1;
+    ctx.lineWidth = g.hot ? (g.blocks ? HOT_WIDTH + 0.4 : HOT_WIDTH) : g.blocks ? 1.4 : 1;
     ctx.setLineDash(g.blocks || st.moving ? [] : [4, 4]);
     ctx.beginPath();
     for (let k = 0; k < g.lines.length; k += 4) {
