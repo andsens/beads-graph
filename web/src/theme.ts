@@ -16,8 +16,8 @@ export interface Palette {
   deferred: string;
   /** Full-size nodes in the grey states (aim-fal.19): done filled with a border, blocked and open decisions
    *  hollow with a solid border, deferred hollow with a dashed one; each border stands out from the background. */
-  /** Opacity of the breathing halo of in-progress nodes (aim-fal.12): at rest, and added at the peak. */
-  breathe: [number, number];
+  /** The ring of a finished node (aim-fal.36): a closed issue, or a node whose session is done. */
+  finished: string;
   doneFill: string;
   doneStroke: string;
   waitingStroke: string;
@@ -47,7 +47,7 @@ export const palettes: Record<ThemeMode, Palette> = {
     ready: "#2563eb",
     waiting: "#6b7280",
     deferred: "#a8adb6",
-    breathe: [0.3, 0.4],
+    finished: "#8250df",
     doneFill: "#c3c8cf",
     doneStroke: "#6f7682",
     waitingStroke: "#4b5260",
@@ -73,7 +73,7 @@ export const palettes: Record<ThemeMode, Palette> = {
     ready: "#60a5fa",
     waiting: "#9ca3af",
     deferred: "#5b616c",
-    breathe: [0.14, 0.2],
+    finished: "#a371f7",
     doneFill: "#4a5261",
     doneStroke: "#a7afbc",
     waitingStroke: "#c3c9d2",

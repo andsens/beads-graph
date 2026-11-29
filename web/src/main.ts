@@ -7,7 +7,7 @@ import { Minimap } from "./minimap";
 import { buildModel } from "./model";
 import { Panel } from "./panel";
 import { readParams, writeParams, type ViewParams } from "./params";
-import { hitTest, render, renderOverlay, type RenderState } from "./render";
+import { decisionKey, hitTest, quietKey, render, renderOverlay, type RenderState } from "./render";
 import { Scene } from "./scene";
 import { SessionControls } from "./session-controls";
 import { BackgroundGrid } from "./background";
@@ -24,7 +24,7 @@ const overlay = document.getElementById("overlay") as HTMLCanvasElement;
 const octx = overlay.getContext("2d")!;
 const cam = new Camera();
 const scene = new Scene();
-const state: RenderState = { sessions: new Map(), attention: new Attention(), quiet: (s) => quietFailures.has(failureKey(s)) };
+const state: RenderState = { sessions: new Map(), attention: new Attention(), quiet: (key) => quietRings.has(key) };
 let sessions: Session[] = [];
 let dirty = true;
 let frameRequested = false;
@@ -79,7 +79,6 @@ const host = new Host({
     // A placer that finished: its frame fades out, so the overlay animates again.
     if (state.attention!.setRunning(ids, performance.now())) {
       overlayLive = true;
-      overlaySlow = false;
       schedule();
     }
   },
@@ -148,8 +147,8 @@ function refreshPanel(): void {
     return;
   }
   const list = sessions.filter((s) => s.nodeId === state.selected);
-  // The card (or the panel) is open on the node: its failed rings stop pulsing (aim-fal.36).
-  quieten(list);
+  // The card (or the panel) is open on the node: its orange and red rings stop pulsing (aim-fal.36).
+  quieten(state.selected, list);
   if (panelOpen) {
     card.hide();
     panel.show(scene.model, state.selected, list, params.me);
@@ -520,14 +519,12 @@ function visibleSessions(list: Session[]): string {
   return JSON.stringify(list.map((s) => [s.id, s.nodeId, s.title, s.state, s.harness, s.where, s.questions, s.error]));
 }
 
-// Failed sessions whose ring stopped pulsing because their node's card or panel was opened (aim-fal.36): per session
-// and failure (its error text), kept in localStorage so a reload doesn't start them again. A session that leaves the
-// failed state is forgotten, so failing again pulses again.
-const QUIET_KEY = "beads-graph:quiet-failures";
-const quietFailures = new Set<string>(readQuiet());
-function failureKey(s: Session): string {
-  return `${s.id}\n${s.error ?? ""}`;
-}
+// Rings that stopped pulsing because their node's card or panel was opened (Anders, on aim-fal.36): waiting and
+// failed sessions per session and what it asks or reports (quietKey), open decisions per node. Kept in localStorage
+// so a reload doesn't start them again. A session that leaves the state, or asks or reports something new, pulses
+// again; a decision that was settled and reopened stays quiet.
+const QUIET_KEY = "beads-graph:quiet-rings";
+const quietRings = new Set<string>(readQuiet());
 function readQuiet(): string[] {
   try {
     const v: unknown = JSON.parse(localStorage.getItem(QUIET_KEY) ?? "[]");
@@ -538,28 +535,27 @@ function readQuiet(): string[] {
 }
 function saveQuiet(): void {
   try {
-    localStorage.setItem(QUIET_KEY, JSON.stringify([...quietFailures]));
+    localStorage.setItem(QUIET_KEY, JSON.stringify([...quietRings]));
   } catch {
     // Storage full or blocked: the rings pulse again after a reload, nothing worse.
   }
 }
-function quieten(list: Session[]): void {
-  let changed = false;
-  for (const s of list) {
-    if (s.state !== "failed" || quietFailures.has(failureKey(s))) continue;
-    quietFailures.add(failureKey(s));
-    changed = true;
-  }
-  if (!changed) return;
+function quieten(nodeId: string, list: Session[]): void {
+  const keys = list.filter((s) => s.state === "waiting" || s.state === "failed").map(quietKey);
+  if (scene.model?.nodes.get(nodeId)?.openDecision) keys.push(decisionKey(nodeId));
+  const fresh = keys.filter((k) => !quietRings.has(k));
+  if (!fresh.length) return;
+  for (const k of fresh) quietRings.add(k);
   saveQuiet();
   invalidate();
 }
+/** Forgets the quiet sessions that no longer ask or report what they did when their card was opened. */
 function forgetRecovered(list: Session[]): void {
-  const failing = new Set(list.filter((s) => s.state === "failed").map(failureKey));
+  const current = new Set(list.filter((s) => s.state === "waiting" || s.state === "failed").map(quietKey));
   let changed = false;
-  for (const k of quietFailures) {
-    if (failing.has(k)) continue;
-    quietFailures.delete(k);
+  for (const k of quietRings) {
+    if (k.startsWith("decision\n") || current.has(k)) continue;
+    quietRings.delete(k);
     changed = true;
   }
   if (changed) saveQuiet();
@@ -837,9 +833,6 @@ let lastCam = { x: NaN, y: NaN, k: NaN };
 let lastCamMove = -Infinity;
 let settleTimer: number | undefined;
 let overlayLive = true;
-let overlaySlow = false;
-let lastOverlay = 0;
-let slowTimer: number | undefined;
 
 function frame(now: number): void {
   frameRequested = false;
@@ -872,23 +865,13 @@ function frame(now: number): void {
     grid.update(cam, pal);
     minimap.draw(scene, pal);
   }
-  // The overlay after the scene moved, or while something on it animates: activity every frame, breathing
-  // alone at about 20 frames a second.
-  if (sceneDirty || (overlayLive && (!overlaySlow || now - lastOverlay >= 48))) {
-    lastOverlay = now;
+  // The overlay after the scene moved, or every frame while something on it animates.
+  if (sceneDirty || overlayLive) {
     octx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const r = renderOverlay(octx, scene, cam, pal, state, now);
-    overlayLive = r.live;
-    overlaySlow = r.slow;
+    overlayLive = renderOverlay(octx, scene, cam, pal, state, now).live;
   }
   // Without movement or animation on screen the loop stops; invalidate() starts it again.
-  if (camMoving || sceneMoving || scene.busy || (overlayLive && !overlaySlow)) schedule();
-  else if (overlayLive && slowTimer === undefined) {
-    slowTimer = window.setTimeout(() => {
-      slowTimer = undefined;
-      schedule();
-    }, 50);
-  }
+  if (camMoving || sceneMoving || scene.busy || overlayLive) schedule();
 }
 
 // --- Dev mode: reload on rebuild and come back to the same place ----------------------------------------
@@ -940,7 +923,6 @@ void load(true).finally(() => {
       state.attention!.add(e, performance.now());
       // Start the overlay animating; it stops again once the frame has faded (no cost at rest).
       overlayLive = true;
-      overlaySlow = false;
       schedule();
     },
     (list) => void applySections(list),

@@ -25,8 +25,8 @@ export interface RenderState {
   moving?: boolean;
   /** Where placers look (aim-fal.34). */
   attention?: Attention;
-  /** Failed sessions whose ring no longer pulses: their node's card or panel was opened (aim-fal.36). */
-  quiet?: (s: Session) => boolean;
+  /** Rings that no longer pulse, by quietKey or decisionKey: their node's card or panel was opened (aim-fal.36). */
+  quiet?: (key: string) => boolean;
 }
 
 /** Radius in layout units. */
@@ -234,6 +234,8 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
 
   // Nodes. Tiny ones (zoomed out) as squares batched by colour; the rest drawn in full.
   const tiny = new Map<string, number[]>();
+  const staticRings = new Map<string, number[]>();
+  const boxRings: { c: Point; r: number; box: Box; color: string; a: number }[] = [];
   for (const id of order) {
     const m = model.nodes.get(id)!;
     const c = S(id);
@@ -241,7 +243,19 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const r = screenRadius(m, cam);
     const box = screenBox(m, cam);
     const sess = st.sessions.get(id);
-    const plain = (box ? box.hh < TINY : r < TINY) && !sess?.length && !m.waitsOnMe && st.selected !== id && st.hovered !== id;
+    const plain = (box ? box.hh < TINY : r < TINY) && !sess?.length && !m.openDecision && st.selected !== id && st.hovered !== id;
+    // A ring that stands still goes with the scene, batched by colour; the moving ones are on the overlay.
+    const ring = nodeRing(m, sess, st.quiet);
+    if (ring && !ring.moving) {
+      const color = pal.session[ring.state] ?? pal.finished;
+      if (box) boxRings.push({ c, r, box, color, a: alpha(id) });
+      else {
+        const k = `${color}|${r < 4 ? 1 : 2}|${Math.round(alpha(id) * 20) / 20}`;
+        let l = staticRings.get(k);
+        if (!l) staticRings.set(k, (l = []));
+        l.push(c.x, c.y, r + ringGrow(r));
+      }
+    }
     if (plain) {
       // Tiny nodes keep their kind's shape (dots, diamonds for decisions), batched by shape and colour.
       const [color, a] = tinyStyle(m, pal);
@@ -255,9 +269,6 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     drawNode(ctx, m, c, r, pal, box);
     // The title inside the box, drawn with it so a box on top covers the text below; none out of the scope.
     if (box?.lines && (!m.dim || st.selected === id)) drawBoxTitle(ctx, m, c, box, pal, st);
-    // Markers at the upper corners: of the box, or on the circle.
-    const [ox, oy] = box ? [box.hw - 3, box.hh - 3] : [r * 0.75, r * 0.75];
-    if (m.waitsOnMe) drawMeMarker(ctx, c, ox, oy, pal);
     if (st.selected === id || st.hovered === id) {
       ctx.strokeStyle = pal.selection;
       ctx.lineWidth = st.selected === id ? 2 : 1;
@@ -287,6 +298,27 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
       }
     }
     ctx.fill();
+  }
+  // The rings that stand still (aim-fal.36): finished, and waiting or failed ones whose card was opened. Each a copy
+  // of a cached sprite: in headless Chromium 1200 rings cost about 6 ms that way, against 11 ms stroked one by one and
+  // 35 ms as one path.
+  const dpr = ctx.getTransform().a || 1;
+  for (const [key, l] of staticRings) {
+    const [color, w, a] = key.split("|") as [string, string, string];
+    ctx.globalAlpha = Number(a);
+    for (let k = 0; k < l.length; k += 3) {
+      const R = Math.round(l[k + 2]! * 2) / 2;
+      const sp = ringSprite(color, R, Number(w), dpr);
+      const half = R + Number(w);
+      ctx.drawImage(sp, l[k]! - half, l[k + 1]! - half, 2 * half, 2 * half);
+    }
+  }
+  for (const b of boxRings) {
+    ctx.globalAlpha = b.a;
+    ctx.strokeStyle = b.color;
+    ctx.lineWidth = 2;
+    outlinePath(ctx, b.c, b.r, b.box, 6);
+    ctx.stroke();
   }
   ctx.globalAlpha = 1;
 
@@ -384,50 +416,25 @@ function tinyStyle(m: ModelNode, pal: Palette): [string, number] {
 export interface OverlayResult {
   /** Something animates on screen: draw the overlay again. */
   live: boolean;
-  /** Only breathing animates: a slow frame rate is enough. */
-  slow: boolean;
 }
 
-/** What moves: breathing of in-progress nodes, session activity, the focus pulse, and the glow at the canvas
+/** What moves: the moving status rings, the focus pulse, and the glow at the canvas
  *  edge towards activity out of view. Drawn on its own canvas above the scene, and only for the nodes it
  *  touches, so a frame of it costs a handful of strokes. */
 export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState, now: number): OverlayResult {
   ctx.clearRect(0, 0, cam.width, cam.height);
   const model = scene.model;
-  if (!model) return { live: false, slow: false };
-  let breathing = false, fast = false;
+  if (!model) return { live: false };
+  let fast = false;
   const inView = (p: Point, pad: number) => p.x >= -pad && p.y >= -pad && p.x <= cam.width + pad && p.y <= cam.height + pad;
 
-  for (const id of scene.activeIds()) {
-    const m = model.nodes.get(id)!;
-    if (m.dim) continue;
-    const p = scene.pos.get(id);
-    if (!p) continue;
-    const c = cam.toScreen(p);
-    const r = screenRadius(m, cam);
-    const box = screenBox(m, cam);
-    if (!inView(c, (box ? box.hw : r) + 12)) continue;
-    breathing = true;
-    // A ring around the node, the breathing halo of aim-fal.12 (the node itself is on the scene).
-    const b = 0.5 + 0.5 * Math.sin((now / 4000) * Math.PI * 2);
-    const w = 4 + 3 * b;
-    // How strong per theme: purple on the light background needs about twice what it needs on the dark one.
-    const [lo, amp] = pal.breathe;
-    ctx.globalAlpha = (scene.alpha.get(id) ?? 1) * (m.faded ? FADED : 1) * (lo + amp * b);
-    ctx.strokeStyle = pal.active;
-    ctx.lineWidth = w;
-    outlinePath(ctx, c, r, box, w / 2);
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
-
-  for (const [id, list] of st.sessions) {
-    const ring = statusRing(list, st.quiet);
+  for (const id of ringCandidates(model, st)) {
     const m = model.nodes.get(id);
+    const ring = m && nodeRing(m, st.sessions.get(id), st.quiet);
     const p = scene.pos.get(id);
-    if (!ring || !m || m.dim || !p) continue;
-    // A quiet failed ring stands still: it is drawn with every overlay frame but keeps none going.
-    if (ring.moving) fast = true;
+    // Rings that stand still are on the scene.
+    if (!ring?.moving || !m || m.dim || !p) continue;
+    fast = true;
     const c = cam.toScreen(p);
     const r = screenRadius(m, cam);
     const box = screenBox(m, cam);
@@ -465,7 +472,7 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
       ctx.globalAlpha = 1;
     }
   }
-  return { live: breathing || fast, slow: !fast };
+  return { live: fast };
 }
 
 /** Marker-tool notes: a small pin where each was made, riding along with its node. */
@@ -502,16 +509,67 @@ function drawNotes(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal
   ctx.restore();
 }
 
-/** The status ring of a node (aim-fal.36), from its sessions: waiting if any session waits for you, else failed if
- *  any failed, else running if any runs; idle and done: none. `moving`: it animates (running turns; waiting pulses
- *  slightly; failed pulses until its card has been opened, `quiet`). */
-export type Ring = { state: "running" | "waiting" | "failed"; moving: boolean };
-export function statusRing(list: Session[] | undefined, quiet?: (s: Session) => boolean): Ring | undefined {
-  if (list?.some((s) => s.state === "waiting")) return { state: "waiting", moving: true };
+/** The status ring of a node (Anders, on aim-fal.36). Waiting (orange): a session waits for you, or the node is an
+ *  open decision. Failed (red): a session failed. Running: a session runs. Finished (purple): the issue is closed, or
+ *  a session on it finished (done). Idle sessions and in-progress nodes without a session: none. In that order of
+ *  precedence. `moving`: running always turns; waiting and failed pulse until the node's card has been opened
+ *  (`quiet`, per session and what it asks or reports, and per decision); finished never moves. */
+export type Ring = { state: "running" | "waiting" | "failed" | "finished"; moving: boolean };
+export function nodeRing(m: ModelNode, list: Session[] | undefined, quiet?: (key: string) => boolean): Ring | undefined {
+  const loud = (s: Session) => !quiet?.(quietKey(s));
+  const waiting = list?.filter((s) => s.state === "waiting") ?? [];
+  const decision = m.openDecision && m.node.status !== "closed";
+  if (waiting.length || decision) {
+    return { state: "waiting", moving: waiting.some(loud) || (decision && !quiet?.(decisionKey(m.node.id))) };
+  }
   const failed = list?.filter((s) => s.state === "failed") ?? [];
-  if (failed.length) return { state: "failed", moving: failed.some((s) => !quiet?.(s)) };
+  if (failed.length) return { state: "failed", moving: failed.some(loud) };
   if (list?.some((s) => s.state === "running")) return { state: "running", moving: true };
+  if (m.node.status === "closed" || list?.some((s) => s.state === "done")) return { state: "finished", moving: false };
   return undefined;
+}
+
+/** What makes a waiting or failed session's ring quiet once seen: the session and what it asks or reports, so a new
+ *  question or a new failure pulses again. */
+export function quietKey(s: Session): string {
+  return `${s.state}\n${s.id}\n${s.state === "waiting" ? JSON.stringify(s.questions ?? []) : s.error ?? ""}`;
+}
+export function decisionKey(id: string): string {
+  return `decision\n${id}`;
+}
+
+/** The nodes that may have a moving ring: those with sessions, and open decisions. */
+const decisionIds = new WeakMap<object, string[]>();
+function ringCandidates(model: { nodes: Map<string, ModelNode> }, st: RenderState): Iterable<string> {
+  let d = decisionIds.get(model);
+  if (!d) decisionIds.set(model, (d = [...model.nodes.values()].filter((m) => m.openDecision).map((m) => m.node.id)));
+  return new Set([...st.sessions.keys(), ...d]);
+}
+
+/** A ring of radius `R` and width `w` in `color`, drawn once at the device pixel ratio and reused. */
+const sprites = new Map<string, HTMLCanvasElement>();
+function ringSprite(color: string, R: number, w: number, dpr: number): HTMLCanvasElement {
+  const key = `${color}|${R}|${w}|${dpr}`;
+  let c = sprites.get(key);
+  if (c) return c;
+  if (sprites.size > 400) sprites.clear();
+  const half = R + w;
+  c = document.createElement("canvas");
+  c.width = c.height = Math.ceil(2 * half * dpr);
+  const g = c.getContext("2d")!;
+  g.scale(c.width / (2 * half), c.height / (2 * half));
+  g.strokeStyle = color;
+  g.lineWidth = w;
+  g.beginPath();
+  g.arc(half, half, R, 0, Math.PI * 2);
+  g.stroke();
+  sprites.set(key, c);
+  return c;
+}
+
+/** How far a still or pulsing ring sits outside the node: 5 px on a full-size node, closer on small ones. */
+function ringGrow(r: number): number {
+  return r >= 6 ? 5 : Math.max(1.5, Math.min(5, r * 0.6 + 1));
 }
 
 /** The status ring (aim-fal.36). Running: two arcs turning round the node (dashes along a box border). Waiting: a
@@ -519,7 +577,7 @@ export function statusRing(list: Session[] | undefined, quiet?: (s: Session) => 
 function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, box: Box | undefined, ring: Ring, pal: Palette, now: number): void {
   const { state } = ring;
   ctx.save();
-  ctx.strokeStyle = pal.session[state]!;
+  ctx.strokeStyle = pal.session[state] ?? pal.finished;
   if (state === "running") {
     ctx.lineWidth = 2;
     ctx.globalAlpha *= 0.85;
@@ -542,12 +600,11 @@ function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, box: B
   }
   // 0 to 1 and back: waiting slowly and a little, failed faster and more.
   const waiting = state === "waiting";
-  const b = ring.moving ? 0.5 - 0.5 * Math.cos((now / (waiting ? 1800 : 1100)) * Math.PI * 2) : 1;
+  const b = 0.5 - 0.5 * Math.cos((now / (waiting ? 1800 : 1100)) * Math.PI * 2);
   const [w0, w1, a0] = waiting ? [2, 3, 0.75] : [2, 3.6, 0.55];
-  // A quiet failed ring stands still, a little thinner than the peak of its pulse.
-  ctx.lineWidth = ring.moving ? w0 + (w1 - w0) * b : 2.6;
+  ctx.lineWidth = w0 + (w1 - w0) * b;
   ctx.globalAlpha *= a0 + (1 - a0) * b;
-  outlinePath(ctx, c, r, box, box ? 6 : 5);
+  outlinePath(ctx, c, r, box, box ? 6 : ringGrow(r));
   ctx.stroke();
   ctx.restore();
 }
@@ -556,11 +613,11 @@ function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, box: B
 function drawEdgePulses(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState, now: number): void {
   const model = scene.model!;
   const { width: w, height: h } = cam;
-  for (const [id, list] of st.sessions) {
+  for (const id of ringCandidates(model, st)) {
     const m = model.nodes.get(id);
-    const ring = statusRing(list, st.quiet);
+    const ring = m && nodeRing(m, st.sessions.get(id), st.quiet);
     const p = scene.pos.get(id);
-    // A quiet failed ring is no news: no band for it.
+    // Every moving ring out of view pulses in the band, in its colour (Anders, on aim-fal.36); a still one is no news.
     if (!m || m.dim || !ring?.moving || !p) continue;
     const act = ring.state;
     const s = cam.toScreen(p);
@@ -570,7 +627,7 @@ function drawEdgePulses(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera
     // Waiting and failed need you: a stronger band than running.
     const waiting = act !== "running";
     const phase = (Math.sin((now / (waiting ? 520 : 900)) * Math.PI) + 1) / 2;
-    drawEdgeBand(ctx, w, h, u, pal.session[act]!, {
+    drawEdgeBand(ctx, w, h, u, pal.session[act] ?? pal.finished, {
       alpha: (waiting ? 0.5 : 0.28) + (waiting ? 0.35 : 0.2) * phase,
       half: waiting ? 120 : 90,
       across: (waiting ? 12 : 9) * (0.85 + 0.3 * phase),
@@ -747,18 +804,6 @@ function tint(hex: string, bg: string, a: number): string {
   return `rgb(${c.map((v, i) => Math.round(v * a + b[i]! * (1 - a))).join(",")})`;
 }
 
-function drawMeMarker(ctx: CanvasRenderingContext2D, c: Point, ox: number, oy: number, pal: Palette): void {
-  // A small flag at the upper left: this waits on you.
-  const x = c.x - ox - 3, y = c.y - oy - 3;
-  ctx.fillStyle = pal.me;
-  ctx.strokeStyle = pal.bg;
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(x, y, 4.5, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-}
-
 /** The wrapped title inside a box (aim-fal.25), in the colours of a label: muted for done and deferred unless
  *  hovered; faded nodes fainter. */
 function drawBoxTitle(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, box: Box, pal: Palette, st: RenderState): void {
@@ -786,7 +831,7 @@ export function hasBigLabel(m: ModelNode): boolean {
 function labelPriority(m: ModelNode, st: RenderState): number {
   if (m.faded) return 9;
   if (hasBigLabel(m)) return 1;
-  if (st.sessions.has(m.node.id) || m.waitsOnMe) return 2;
+  if (st.sessions.has(m.node.id) || m.openDecision) return 2;
   switch (m.visual) {
     case "active": return 3;
     case "ready": return 4;

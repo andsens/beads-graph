@@ -145,19 +145,11 @@ export class Scene {
     for (const r of m.roots) visit(r);
     this.orderOf = m;
     this.order = out;
-    this.active = out.filter((id) => m.nodes.get(id)!.visual === "active");
     return out;
   }
 
   private orderOf?: Model;
   private order: string[] = [];
-  private active: string[] = [];
-
-  /** In-progress nodes: the ones that breathe. */
-  activeIds(): string[] {
-    this.drawOrder();
-    return this.active;
-  }
 
   private storedPoint(id: string): Point | undefined {
     const s = this.stored.get(id);

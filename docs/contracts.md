@@ -239,11 +239,14 @@ place (a machine name); the view only displays it. `updatedAt` is the session's 
 `waiting`): what the session asks, one plain-text entry per pending question or permission. `error` (optional, with
 `failed`): the error the harness reports. The view shows both short on the node card and in full in the side panel.
 
-Status rings (Anders, on aim-fal.36, 2026-11-29): the ring round a node says what its sessions do, and no badge
-does. Running: two arcs turning round it. Waiting (any session): a solid orange ring all round that pulses
-slightly. Failed (any, none waiting): a solid red ring that pulses until the node's card or panel has been opened,
-then stands still; the view remembers that per session and error, and forgets it when the session leaves `failed`.
-Idle and done: no ring.
+Status rings (Anders, on aim-fal.36, 2026-11-29): the ring round a node says its status, and no badge or corner
+marker does; the inside of the node is left for other things. In order of precedence: waiting (orange), a session
+waits for you or the node is an open decision; failed (red), a session failed; running, two arcs turning round the
+node; finished (purple), the issue is closed or a session on it is `done`. Idle sessions and in-progress nodes
+without a session have no ring. Orange and red rings pulse until the node's card or panel has been opened, then stand
+still; the view remembers that per session and what it asks or reports (a new question or error pulses again), and
+per open decision. Finished never moves. A moving ring out of view pulses in the canvas edge band, in its colour,
+and stops with it.
 
 ### View → host
 
