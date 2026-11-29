@@ -26,6 +26,8 @@ export interface HostBridge {
   receive(data: unknown): void;
   /** The current sessions; sent now if the view is ready, and on its next `ready`. */
   setSessions(sessions: Session[]): void;
+  /** The IDs of the placers that still work; sent when they change, and on `ready` when there are any. */
+  setPlacers(placers: string[]): void;
   focus(nodeId: string): void;
   theme(mode: ThemeMode): void;
   /** Changes what the host offers; a ready view gets a new `hello`. */
@@ -40,12 +42,16 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
   let capabilities = [...options.capabilities];
   const offers = (capability: Capability) => capabilities.includes(capability);
   let sessions: Session[] = [];
+  let placers: string[] = [];
   let ready = false;
 
   const post = (message: HostMessage) => options.post(envelope(message));
   const fail = (error: unknown) => options.onError?.(error);
   const postSessions = () => {
     if (ready && offers("sessions")) post({ type: "sessions", sessions });
+  };
+  const postPlacers = () => {
+    if (ready && offers("sessions")) post({ type: "placers", placers });
   };
 
   return {
@@ -57,6 +63,7 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
           ready = true;
           post({ type: "hello", host: "paseo", capabilities });
           postSessions();
+          if (placers.length) postPlacers();
           return;
         case "open-session":
           if (offers("open-session")) options.openSession(message.sessionId);
@@ -77,6 +84,11 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
     setSessions(next) {
       sessions = next;
       postSessions();
+    },
+    setPlacers(next) {
+      if (next.length === placers.length && next.every((id, i) => id === placers[i])) return;
+      placers = [...next];
+      postPlacers();
     },
     focus(nodeId) {
       if (ready) post({ type: "focus", nodeId });

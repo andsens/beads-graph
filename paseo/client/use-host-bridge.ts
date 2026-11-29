@@ -59,9 +59,10 @@ export function useHostBridge(config: HostBridgeConfig) {
   useEffect(() => current.setCapabilities(capabilities), [current, capabilities]);
   useEffect(() => current.theme(config.theme), [current, config.theme]);
 
-  const subscription = useSubscription(sessionsSubscription, {}, ({ sessions }) =>
-    current.setSessions(sessions),
-  );
+  const subscription = useSubscription(sessionsSubscription, {}, ({ sessions, placers }) => {
+    current.setSessions(sessions);
+    current.setPlacers(placers ?? []);
+  });
 
   return {
     bridge: current,

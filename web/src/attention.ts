@@ -1,6 +1,8 @@
 // Where placers look (aim-fal.34): the core sends `event: attention` for every layout MCP call that names a region
-// or nodes; the overlay draws a viewfinder frame there for a few seconds, one per agent, rings the nodes a call
-// placed or moved, and the edge band points at a frame out of view.
+// or nodes; the overlay draws a viewfinder frame there, one per agent, rings the nodes a call placed or moved, and
+// the edge band points at a frame out of view. A frame of a placer the host reports running (`placers`, contract
+// section 4) stays, dimmer between calls, until the placer finishes (aim-fal.41); any other frame fades a few
+// seconds after its last call.
 import type { Camera } from "./camera";
 import type { Point } from "./layout";
 import type { Scene } from "./scene";
@@ -31,11 +33,17 @@ interface Frame {
   moved: number;
   /** The agent's last call. */
   last: number;
+  /** Its placer finished: the frame fades from `endFrom` strength, starting then. */
+  ended?: number;
+  endFrom?: number;
 }
 
 /** Full strength this long after the agent's last call, then gone over FADE. */
 const HOLD = 3000;
 const FADE = 2000;
+/** A running placer's frame between calls: this strength, reached over DIM_IN after HOLD. */
+const DIM = 0.45;
+const DIM_IN = 600;
 const GLIDE = 350;
 /** The ring on a node a call placed or moved. */
 const RING = 1400;
@@ -56,14 +64,53 @@ export function parseAttention(data: string): AttentionEvent | undefined {
 export class Attention {
   private frames = new Map<string, Frame>();
   private rings = new Map<string, number>();
+  /** The placers the host reports running. */
+  private running = new Set<string>();
 
   add(e: AttentionEvent, now: number): void {
     const to = { x0: e.box.x0 - PAD, y0: e.box.y0 - PAD, x1: e.box.x1 + PAD, y1: e.box.y1 + PAD };
     const f = this.frames.get(e.agent);
     // A frame still showing glides to the new box; a new one (or one that had faded) appears there.
-    const from = f && now - f.last < HOLD + FADE ? current(f, now) : to;
+    const from = f && this.strength(e.agent, f, now) > 0 ? current(f, now) : to;
     this.frames.set(e.agent, { from, to, moved: now, last: now });
     if (e.moving) for (const id of e.ids) this.rings.set(id, now);
+  }
+
+  /** The placers running now (the host's `placers`). The frame of one that left the list fades out from where it
+   *  is. Answers whether a frame started fading, so the overlay animates again. */
+  setRunning(ids: Iterable<string>, now: number): boolean {
+    const next = new Set(ids);
+    let fading = false;
+    for (const [agent, f] of this.frames) {
+      if (!this.running.has(agent) || next.has(agent) || f.ended !== undefined) continue;
+      f.endFrom = this.strength(agent, f, now);
+      f.ended = now;
+      fading = true;
+    }
+    for (const agent of next) {
+      const f = this.frames.get(agent);
+      // Running again (a new turn): the frame holds again.
+      if (f) f.ended = f.endFrom = undefined;
+    }
+    this.running = next;
+    return fading;
+  }
+
+  /** How strongly a frame shows, 0 once gone: full after a call; then, for a running placer, DIM until it finishes
+   *  and a fade from there; for any other agent a fade after HOLD. */
+  private strength(agent: string, f: Frame, now: number): number {
+    if (f.ended !== undefined) return Math.max(0, (f.endFrom ?? 1) * (1 - (now - f.ended) / FADE));
+    const age = now - f.last;
+    if (age < HOLD) return 1;
+    if (this.running.has(agent)) return age < HOLD + DIM_IN ? 1 - (1 - DIM) * ((age - HOLD) / DIM_IN) : DIM;
+    return Math.max(0, 1 - (age - HOLD) / FADE);
+  }
+
+  /** Whether a frame still changes by itself: gliding, dimming or fading. A held, dim frame doesn't. */
+  private changing(agent: string, f: Frame, now: number): boolean {
+    if (now - f.moved < GLIDE) return true;
+    if (f.ended !== undefined || !this.running.has(agent)) return true;
+    return now - f.last < HOLD + DIM_IN;
   }
 
   /** Nothing to draw: the overlay needs no frames for this. */
@@ -72,7 +119,7 @@ export class Attention {
   }
 
   /** Draws the frames and rings, and hands each frame out of view to `offscreen` (screen point, strength).
-   *  Answers whether anything is still showing. */
+   *  Answers whether anything still animates; a held frame of a running placer is drawn again only with the scene. */
   draw(
     ctx: CanvasRenderingContext2D,
     scene: Scene,
@@ -83,13 +130,14 @@ export class Attention {
     radius: (id: string) => number | undefined,
     offscreen: (at: Point, strength: number) => void,
   ): boolean {
+    let animating = false;
     for (const [agent, f] of this.frames) {
-      const age = now - f.last;
-      if (age >= HOLD + FADE) {
+      const strength = this.strength(agent, f, now);
+      if (strength <= 0) {
         this.frames.delete(agent);
         continue;
       }
-      const strength = age < HOLD ? 1 : 1 - (age - HOLD) / FADE;
+      if (this.changing(agent, f, now)) animating = true;
       const b = current(f, now);
       const a = cam.toScreen({ x: b.x0, y: b.y0 });
       const z = cam.toScreen({ x: b.x1, y: b.y1 });
@@ -110,6 +158,7 @@ export class Attention {
         if (age >= 1) this.rings.delete(id);
         continue;
       }
+      animating = true;
       const c = cam.toScreen(p);
       if (c.x < -40 || c.y < -40 || c.x > cam.width + 40 || c.y > cam.height + 40) continue;
       ctx.save();
@@ -121,7 +170,7 @@ export class Attention {
       ctx.stroke();
       ctx.restore();
     }
-    return !this.idle;
+    return animating;
   }
 }
 

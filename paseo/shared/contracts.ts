@@ -34,11 +34,14 @@ export const SessionSchema = z.object({
 });
 export type Session = z.infer<typeof SessionSchema>;
 
-/** The current sessions on nodes: one event right away, then one on every change. */
+/**
+ * The current sessions on nodes and the IDs of the placers that still work (contract section 4):
+ * one event right away, then one on every change.
+ */
 export const sessionsSubscription = defineSubscription({
   name: "sessions.watch",
   input: z.object({}),
-  event: z.object({ sessions: z.array(SessionSchema) }),
+  event: z.object({ sessions: z.array(SessionSchema), placers: z.array(z.string()).default([]) }),
 });
 
 /**

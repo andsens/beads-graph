@@ -14,6 +14,7 @@ export type ThemeMode = "light" | "dark";
 export type HostMessage =
   | { type: "hello"; host: string; capabilities: Capability[] }
   | { type: "sessions"; sessions: Session[] }
+  | { type: "placers"; placers: string[] }
   | { type: "focus"; nodeId: string }
   | { type: "theme"; mode: ThemeMode };
 

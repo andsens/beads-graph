@@ -118,6 +118,23 @@ describe("createHostBridge", () => {
     ]);
   });
 
+  it("sends the running placers when they change, and on ready when there are any", () => {
+    const { posted, bridge } = setup();
+    bridge.receive(wrap({ type: "ready" }));
+    posted.length = 0;
+    bridge.setPlacers([]);
+    expect(posted).toEqual([]);
+    bridge.setPlacers(["p1"]);
+    bridge.setPlacers(["p1"]);
+    expect(posted).toEqual([wrap({ type: "placers", placers: ["p1"] })]);
+    posted.length = 0;
+    bridge.receive(wrap({ type: "ready" }));
+    expect(posted.at(-1)).toEqual(wrap({ type: "placers", placers: ["p1"] }));
+    posted.length = 0;
+    bridge.setPlacers([]);
+    expect(posted).toEqual([wrap({ type: "placers", placers: [] })]);
+  });
+
   it("carries the view's requests to the host", async () => {
     const { options, bridge } = setup();
     bridge.receive(wrap({ type: "open-session", sessionId: "a1" }));

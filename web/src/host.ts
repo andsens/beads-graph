@@ -8,6 +8,8 @@ const KNOWN_CAPS: Capability[] = ["open-session", "start-session", "send-message
 export interface HostEvents {
   hello(host: string, caps: Set<Capability>): void;
   sessions(list: Session[]): void;
+  /** The IDs of the placer agents running now (aim-fal.41). */
+  placers(ids: string[]): void;
   focus(nodeId: string): void;
   theme(mode: ThemeMode): void;
 }
@@ -69,6 +71,9 @@ export class Host {
       }
       case "sessions":
         if (Array.isArray(m.sessions)) this.on.sessions(m.sessions.filter(isSession));
+        break;
+      case "placers":
+        if (Array.isArray(m.placers)) this.on.placers(m.placers.filter((x): x is string => typeof x === "string"));
         break;
       case "focus":
         if (typeof m.nodeId === "string") this.on.focus(m.nodeId);

@@ -9,7 +9,7 @@ import {
   watchAgents,
 } from "../server/bridge";
 import { type AgentLike, SessionIndex, nodeIdOf, sessionState, toSession } from "../server/sessions";
-import { NODE_LABEL } from "../shared/contracts";
+import { NODE_LABEL, PLACER_LABEL } from "../shared/contracts";
 
 function agent(overrides: Partial<AgentLike> = {}): AgentLike {
   return {
@@ -105,14 +105,31 @@ describe("followSessions", () => {
     events.upsert(agent()); // before the first list: dropped
     expect(push).not.toHaveBeenCalled();
     events.replace([]);
-    expect(push).toHaveBeenLastCalledWith([]);
+    expect(push).toHaveBeenLastCalledWith([], []);
     events.upsert(agent({ id: "z", labels: {} }));
     expect(push).toHaveBeenCalledTimes(1);
     events.upsert(agent({ status: "running" }));
     expect(push).toHaveBeenCalledTimes(2);
     expect(push.mock.lastCall![0][0]).toMatchObject({ id: "a1", state: "running" });
     events.remove("a1");
-    expect(push).toHaveBeenLastCalledWith([]);
+    expect(push).toHaveBeenLastCalledWith([], []);
+  });
+
+  it("pushes the running placers, and again when one finishes", () => {
+    let events!: AgentEvents;
+    const push = vi.fn();
+    followSessions((e) => ((events = e), async () => {}), "d", push);
+    const placer = (over: Partial<AgentLike>) => agent({ id: "p1", labels: { [PLACER_LABEL]: "reorder:everything" }, ...over });
+    events.replace([placer({ status: "running" })]);
+    expect(push).toHaveBeenLastCalledWith([], ["p1"]);
+    events.upsert(placer({ status: "running", updatedAt: "later" }));
+    expect(push).toHaveBeenCalledTimes(1);
+    events.upsert(placer({ status: "idle" }));
+    expect(push).toHaveBeenLastCalledWith([], []);
+    events.upsert(placer({ status: "running" }));
+    events.upsert(placer({ status: "running", archivedAt: "2026-11-29T12:00:00Z" }));
+    expect(push).toHaveBeenLastCalledWith([], []);
+    expect(push).toHaveBeenCalledTimes(4);
   });
 });
 

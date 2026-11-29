@@ -43,7 +43,7 @@ export default function contribute(server: PluginServerContext) {
     const stop = followSessions(
       (events) => watchAgents(paseo, events),
       where,
-      (sessions) => void push({ sessions }),
+      (sessions, placers) => void push({ sessions, placers }),
       (message, error) => console.error(`[beads-graph] ${message}:`, error),
     );
     signal.addEventListener("abort", () => void stop(), { once: true });

@@ -94,14 +94,15 @@ export function watchAgents(paseo: PaseoApi, events: AgentEvents): () => Promise
 }
 
 /**
- * Follows the sessions on nodes and pushes the whole list on load and on every change. Updates
+ * Follows the sessions on nodes and the running placers, and pushes both whole on load and on
+ * every change of either. Updates
  * that arrive before the first full list are dropped: the list includes them. Returns the stop
  * function.
  */
 export function followSessions(
   watch: (events: AgentEvents) => () => Promise<void>,
   where: string,
-  push: (sessions: Session[]) => void,
+  push: (sessions: Session[], placers: string[]) => void,
   log: (message: string, error: unknown) => void = () => {},
 ): () => Promise<void> {
   const index = new SessionIndex(where);
@@ -109,7 +110,7 @@ export function followSessions(
   const changed = (didChange: boolean) => {
     const first = !loaded;
     loaded = true;
-    if (didChange || first) push(index.sessions());
+    if (didChange || first) push(index.sessions(), index.placers());
   };
   return watch({
     replace: (agents) => changed(index.replace(agents)),

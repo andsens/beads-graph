@@ -188,6 +188,7 @@ Receivers ignore messages with another `source` or a `version` they don't know, 
 |---|---|---|
 | `hello` | `host` (e.g. `"paseo"`), `capabilities`: subset of `open-session`, `start-session`, `send-message`, `sessions`, `reorder` | The host is there and what it can do. The view shows only the controls the host supports. |
 | `sessions` | `sessions`: list of session objects (below) | The full current list; replaces the previous one. Sent after `hello` and on every change. |
+| `placers` | `placers`: list of agent IDs | The placers that still work (running, or waiting for a permission); replaces the previous list. Sent with the `sessions` capability, on every change, and after `sessions` when the list isn't empty. A placer that finished its turn, failed or was archived has left it. The view holds the attention frame of a listed agent (section 6) until it leaves. |
 | `focus` | `nodeId` | Centre on this node (e.g. from the workspace badge). |
 | `theme` | `mode`: `light` or `dark` | The host's theme changed. |
 
@@ -299,9 +300,11 @@ where a placer is looking. Its data line, on one line:
   when there are none. `moving`: the call placed or moved them; left out otherwise.
 
 Nothing is stored and nothing is sent at rest. The view draws a viewfinder frame over the box, one per `agent`, with a
-small tag (`placer`, or `agent on <node>` for a session on a node), gliding to the next box of the same agent and
-fading out a few seconds after its last call; it rings the `ids` of a `moving` call briefly, and the edge band points
-at a frame out of view. Missed attention events (a client that fell behind) are not made up for.
+small tag (`placer`, or `agent on <node>` for a session on a node), gliding to the next box of the same agent; it
+rings the `ids` of a `moving` call briefly, and the edge band points at a frame out of view. The frame of an agent the
+host lists in `placers` (section 4) stays for as long as it is listed: at full strength for a few seconds after each
+call, dimmer at its last box between calls, fading out once the agent leaves the list (aim-fal.41). Any other frame
+fades out a few seconds after its last call. A held frame redraws only with the scene, so it costs nothing per frame. Missed attention events (a client that fell behind) are not made up for.
 
 An image costs the agent about one token per 28 × 28 pixels (Anders, D, 2026-11-29), so `layout_metrics` is the first
 check and the render the second.

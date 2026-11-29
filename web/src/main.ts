@@ -74,6 +74,14 @@ const host = new Host({
     refreshPanel();
     invalidate();
   },
+  placers(ids) {
+    // A placer that finished: its frame fades out, so the overlay animates again.
+    if (state.attention!.setRunning(ids, performance.now())) {
+      overlayLive = true;
+      overlaySlow = false;
+      schedule();
+    }
+  },
   focus(nodeId) {
     focusOn(nodeId);
     params.focus = nodeId;

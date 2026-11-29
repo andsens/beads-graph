@@ -1,4 +1,4 @@
-import { NODE_LABEL, type Session, type SessionState } from "../shared/contracts";
+import { NODE_LABEL, PLACER_LABEL, type Session, type SessionState } from "../shared/contracts";
 
 /**
  * The fields of a Paseo agent snapshot (AgentSnapshotPayload in @getpaseo/protocol 0.18.0) that
@@ -61,9 +61,21 @@ export function toSession(agent: AgentLike, where: string): Session | null {
   };
 }
 
-/** The sessions on nodes, kept from agent snapshots and removals. */
+/**
+ * Whether an agent is a placer that still works (contract section 4, `placers`): it carries the
+ * placer label and runs or waits for a permission. One that finished its turn, failed, or was
+ * archived has finished.
+ */
+export function isRunningPlacer(agent: AgentLike): boolean {
+  if (typeof agent.labels?.[PLACER_LABEL] !== "string") return false;
+  const state = sessionState(agent);
+  return state === "running" || state === "waiting";
+}
+
+/** The sessions on nodes and the running placers, kept from agent snapshots and removals. */
 export class SessionIndex {
   private readonly byAgent = new Map<string, Session>();
+  private readonly placerIds = new Set<string>();
   private last = "[]";
 
   constructor(private readonly where: string) {}
@@ -71,6 +83,7 @@ export class SessionIndex {
   /** Replaces everything with these agents. True when the session list changed. */
   replace(agents: Iterable<AgentLike>): boolean {
     this.byAgent.clear();
+    this.placerIds.clear();
     for (const agent of agents) this.put(agent);
     return this.settle();
   }
@@ -84,7 +97,13 @@ export class SessionIndex {
   /** True when the session list changed. */
   remove(agentId: string): boolean {
     this.byAgent.delete(agentId);
+    this.placerIds.delete(agentId);
     return this.settle();
+  }
+
+  /** The IDs of the placers that still work, sorted. */
+  placers(): string[] {
+    return [...this.placerIds].sort(compare);
   }
 
   /** Ordered by node, then agent ID, so equal sets compare equal. */
@@ -98,10 +117,12 @@ export class SessionIndex {
     const session = toSession(agent, this.where);
     if (session) this.byAgent.set(agent.id, session);
     else this.byAgent.delete(agent.id);
+    if (isRunningPlacer(agent)) this.placerIds.add(agent.id);
+    else this.placerIds.delete(agent.id);
   }
 
   private settle(): boolean {
-    const next = JSON.stringify(this.sessions());
+    const next = JSON.stringify([this.sessions(), this.placers()]);
     if (next === this.last) return false;
     this.last = next;
     return true;
