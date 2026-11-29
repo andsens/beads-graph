@@ -1,7 +1,7 @@
 // Zoomed out, the status rings give way to colour blobs (aim-fal.36, variant A of Anders' choice): every node with a
 // status colour spreads a soft spot in that colour, the spots add up and fade out softly into the background, and the
-// result lies under the nodes as a translucent glow. Where colours meet they blend by density, except near a node of
-// their own, where the stronger state wins; every node keeps a small core of its own colour (the minimum
+// result lies under the nodes as a translucent glow. Where colours meet they blend by density, the stronger states
+// weighted more near a node of their own; every node keeps a small core of its own colour (the minimum
 // representation), so a lone orange or red node in a purple cluster still shows at full zoom-out. Nodes out of the
 // scope get faint blobs under the others; a moving ring becomes a pulse of the blob round its node.
 //
@@ -19,7 +19,7 @@ import type { Palette } from "./theme";
 const STATES = ["finished", "grey", "idle", "running", "waiting", "failed"] as const;
 export type BlobState = (typeof STATES)[number];
 const GREY = 1;
-/** Dominance: near its own node a pixel takes the colour with the largest density times this weight. */
+/** Weights in the mix of colours: near its own nodes a colour counts its density this many times (see CLAIM). */
 const WEIGHT = [1, 2, 3, 4, 6, 8];
 /** The fill opacity, and how much stronger the states that need you (or work) are drawn. */
 const OPACITY = { light: 0.3, dark: 0.34 };
@@ -34,14 +34,14 @@ const SIGMA_MIN_PX = 7;
 const FADE_LO = 0.06;
 const FADE_HI = 1.6;
 const LOG_LO = Math.log(FADE_LO), LOG_SPAN = Math.log(FADE_HI) - LOG_LO;
-/** The weights count only where a colour's own density reaches CLAIM, that is within about 0.75 sigma of its nodes
- *  (20 layout units, 5 px at fit), easing in from CLAIM_FROM; further out the colours share the area by density alone.
- *  So one orange node in a purple cluster takes about one node's worth of area (Anders, on aim-fal.36: 8b1c6a0 let it
- *  take far more). */
-const CLAIM_FROM = 0.5;
+/** The weights count only near a colour's own nodes: they ease in from where its density is CLAIM_FROM (about 2.1
+ *  sigma out) to CLAIM (0.75 sigma, 20 layout units, 5 px at fit); further out the colours share the area by density
+ *  alone. Where colours meet, each cell mixes them in proportion to their weighted density (in field), so one colour
+ *  passes into the next over one to two sigma (Anders, on aim-fal.36: 31e4fcd mixed by the fourth power, and green
+ *  met purple at a visible seam). One orange node in a purple cluster still takes about one node of area: half its
+ *  colour 24 to 39 layout units from its centre, by how dense the purple round it is (8b1c6a0 let it take far more). */
+const CLAIM_FROM = 0.1;
 const CLAIM = 0.75;
-/** Where colours meet, each cell mixes them by their weighted density to the fourth power (in field): high enough
- *  that one colour holds its area, low enough that the border between two is a soft blend. */
 /** Minimum representation: a disk of the node colour around every node, of radius 14 layout units and never under
  *  4 CSS px, so a lone node still shows at fit; it fades out to 1.8 times that radius. */
 const CORE_WORLD = 14;
@@ -348,13 +348,12 @@ function field(g: Grid, spots: Spot[], colors: [number, number, number][], alpha
     for (const s of present) {
       const v = dens[s]![i]!;
       if (v <= 0) continue;
-      const v2 = v * v, p = v2 * v2;
       const c = colors[s]!;
-      sum += p;
-      r0 += p * c[0];
-      g0 += p * c[1];
-      b0 += p * c[2];
-      a0 += p * alphaOf[s]!;
+      sum += v;
+      r0 += v * c[0];
+      g0 += v * c[1];
+      b0 += v * c[2];
+      a0 += v * alphaOf[s]!;
     }
     if (sum <= 0) continue;
     // Source over what is there (the dim blobs under the ones in scope).
