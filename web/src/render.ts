@@ -581,7 +581,7 @@ function drawSessionBadge(ctx: CanvasRenderingContext2D, c: Point, r: number, se
     ctx.textBaseline = "middle";
     ctx.fillText(label, x, y + 0.5);
   } else if (top.state === "done") {
-    // A check mark: the session finished (blue, apart from idle grey).
+    // A check mark: the session finished (teal, apart from idle grey, ready blue and the cyan of attention).
     ctx.strokeStyle = pal.bg;
     ctx.lineWidth = 1.6;
     ctx.lineCap = "round";

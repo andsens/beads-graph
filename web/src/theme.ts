@@ -52,7 +52,7 @@ export const palettes: Record<ThemeMode, Palette> = {
     me: "#ea580c",
     selection: "#111827",
     attention: "#0891b2",
-    session: { running: "#16a34a", waiting: "#ea580c", idle: "#9ca3af", failed: "#dc2626", done: "#2563eb" },
+    session: { running: "#16a34a", waiting: "#ea580c", idle: "#9ca3af", failed: "#dc2626", done: "#0d9488" },
     minimapView: "rgba(37,99,235,0.18)",
   },
   dark: {
@@ -76,7 +76,7 @@ export const palettes: Record<ThemeMode, Palette> = {
     me: "#fb923c",
     selection: "#f9fafb",
     attention: "#22d3ee",
-    session: { running: "#4ade80", waiting: "#fb923c", idle: "#6b7280", failed: "#f87171", done: "#60a5fa" },
+    session: { running: "#4ade80", waiting: "#fb923c", idle: "#6b7280", failed: "#f87171", done: "#2dd4bf" },
     minimapView: "rgba(96,165,250,0.20)",
   },
 };
