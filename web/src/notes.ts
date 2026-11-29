@@ -1,89 +1,206 @@
-// Notes at the top (aim-fal.45): one per highlight out of view and per running placer whose frame is out of view.
-// A click on a note pans and zooms there; the note then fades, as it does when its target comes into view, runs out,
-// or is closed with its "x". A highlight closed or visited stays without a note; a placer gets one again once its
-// frame leaves the view again, and after an "x" only once it runs again.
+// Notes at the top: a log of highlights (aim-fal.47) and a note per running placer whose frame is out of view
+// (aim-fal.45).
+//
+// The log: a highlight out of view gets an entry, the newest last, and keeps it after it ran out, then marked ended.
+// The ended entries clear 10 s after the next interaction with the graph (a press or a wheel on it). A click on an
+// entry pans and zooms to its box and puts the log back to waiting: the ended entries then clear 10 s after the
+// interaction that follows. An entry's "x" drops the entry and its highlight; "Clear all" does that for every entry.
+//
+// A placer note: a click pans and zooms to the frame, then the note fades, as it does when the frame comes into view or
+// the placer finishes. After its "x" a placer gets a note again only once it runs again.
 import type { Target } from "./attention";
 
-/** At most this many notes at once, the newest last. */
-const MAX = 3;
+/** At most this many placer notes at once, the newest last. */
+const MAX_PLACERS = 3;
 /** How long a note takes to fade out (style.css, #notes .note.gone). */
 const FADE_MS = 400;
-/** A clicked note fades once the camera got there (Camera.moveTo takes 550 ms). */
+/** A clicked placer note fades once the camera got there (Camera.moveTo takes 550 ms). */
 const AFTER_MOVE = 600;
+/** Ended entries clear this long after an interaction with the graph (Anders, aim-fal.47). */
+const CLEAR_AFTER = 10_000;
 
 interface Shown {
   el: HTMLElement;
   text: HTMLElement;
   target: Target;
-  /** Clicked: it stays until the move is done, then fades. */
+  /** A log entry whose highlight ran out or was replaced. */
+  ended?: boolean;
+  /** A clicked placer note: it stays until the move is done, then fades. */
   going?: boolean;
 }
 
+export interface NotesHost {
+  /** Pans and zooms to a target. */
+  go(t: Target): void;
+  /** Ends the highlight `key` (an "x" or "Clear all" in the log). */
+  end(key: string): void;
+}
+
 export class Notes {
-  private shown = new Map<string, Shown>();
-  /** Keys closed with "x" or visited: no note for them. */
+  private log: HTMLElement;
+  private entries: HTMLElement;
+  private clearAll: HTMLButtonElement;
+  private placerRoot: HTMLElement;
+  /** The log, by highlight key, oldest first. */
+  private logged = new Map<string, Shown>();
+  private placers = new Map<string, Shown>();
+  /** Highlights dropped from the log, and placers closed with "x": no note for them. */
   private dismissed = new Set<string>();
+  /** Ended entries due to clear, and the timer that clears them. */
+  private due = new Set<string>();
+  private timer: number | undefined;
 
   constructor(
-    private root: HTMLElement,
-    private go: (t: Target) => void,
-  ) {}
+    root: HTMLElement,
+    private host: NotesHost,
+  ) {
+    this.log = document.createElement("div");
+    this.log.className = "log";
+    this.log.hidden = true;
+    this.entries = document.createElement("div");
+    this.entries.className = "entries";
+    this.clearAll = document.createElement("button");
+    this.clearAll.className = "clear-all";
+    this.clearAll.textContent = "Clear all";
+    this.clearAll.title = "Drop every highlight and its entry";
+    this.clearAll.addEventListener("click", () => {
+      for (const key of [...this.logged.keys()]) this.drop(key);
+    });
+    this.log.append(this.entries, this.clearAll);
+    this.placerRoot = document.createElement("div");
+    this.placerRoot.className = "placers";
+    root.append(this.log, this.placerRoot);
+  }
 
-  /** Shows a note for each target not dismissed, and fades out the notes whose target left the list. */
+  /** Logs each highlight out of view that has no entry yet, marks the entries whose highlight is gone as ended, and
+   *  shows a note for each placer target not dismissed. */
   update(targets: Target[]): void {
-    const want = targets.filter((t) => !this.dismissed.has(t.key)).slice(-MAX);
-    const keys = new Set(want.map((t) => t.key));
-    for (const [key, s] of this.shown) if (!keys.has(key) && !s.going) this.fade(key, s);
-    for (const t of want) {
-      const s = this.shown.get(t.key);
+    const live = new Set<string>();
+    for (const t of targets) {
+      if (t.kind !== "highlight") continue;
+      live.add(t.key);
+      const s = this.logged.get(t.key);
       if (s) {
         s.target = t;
         if (s.text.textContent !== t.text) s.text.textContent = t.text;
-      } else this.show(t);
+      } else if (t.out && !this.dismissed.has(t.key)) this.logEntry(t);
     }
+    for (const s of this.logged.values()) if (!s.ended && !live.has(s.target.key)) this.markEnded(s);
+
+    const want = targets.filter((t) => t.kind === "placer" && !this.dismissed.has(t.key)).slice(-MAX_PLACERS);
+    const keys = new Set(want.map((t) => t.key));
+    for (const [key, s] of this.placers) if (!keys.has(key) && !s.going) this.fade(this.placers, key, s);
+    for (const t of want) {
+      const s = this.placers.get(t.key);
+      if (s) {
+        s.target = t;
+        if (s.text.textContent !== t.text) s.text.textContent = t.text;
+      } else this.placerNote(t);
+    }
+  }
+
+  /** The user pressed on the graph or turned the wheel over it: the entries ended by now clear CLEAR_AFTER later.
+   *  While that is pending, further interactions change nothing. */
+  interacted(): void {
+    if (this.timer !== undefined) return;
+    for (const [key, s] of this.logged) if (s.ended) this.due.add(key);
+    if (!this.due.size) return;
+    this.timer = window.setTimeout(() => {
+      this.timer = undefined;
+      for (const key of this.due) {
+        const s = this.logged.get(key);
+        if (s) this.fade(this.logged, key, s);
+      }
+      this.due.clear();
+      this.sync();
+    }, CLEAR_AFTER);
   }
 
   /** A placer that stopped: an "x" on its note no longer holds. */
   forget(keep: (key: string) => boolean): void {
-    for (const key of this.dismissed) if (!keep(key)) this.dismissed.delete(key);
+    for (const key of this.dismissed) if (key.startsWith("p:") && !keep(key)) this.dismissed.delete(key);
   }
 
-  private show(t: Target): void {
+  private logEntry(t: Target): void {
+    const s = this.note(t, "Show the highlight", "Drop the highlight");
+    s.text.addEventListener("click", () => {
+      this.host.go(s.target);
+      // Back to waiting: nothing clears until the next interaction with the graph.
+      window.clearTimeout(this.timer);
+      this.timer = undefined;
+      this.due.clear();
+    });
+    s.el.querySelector(".close")!.addEventListener("click", () => this.drop(s.target.key));
+    this.entries.append(s.el);
+    this.logged.set(t.key, s);
+    this.sync();
+    this.entries.scrollTop = this.entries.scrollHeight;
+  }
+
+  private markEnded(s: Shown): void {
+    s.ended = true;
+    s.el.classList.add("ended");
+    s.text.title = "Show where the highlight was";
+  }
+
+  /** Drops an entry, and its highlight if it still shows. */
+  private drop(key: string): void {
+    const s = this.logged.get(key);
+    if (!s) return;
+    this.dismissed.add(key);
+    this.due.delete(key);
+    if (!s.ended) this.host.end(key);
+    this.fade(this.logged, key, s);
+    this.sync();
+  }
+
+  private placerNote(t: Target): void {
+    const s = this.note(t, "Show where the placer works", "Dismiss");
+    s.text.addEventListener("click", () => {
+      s.going = true;
+      this.host.go(s.target);
+      window.setTimeout(() => {
+        if (this.placers.get(s.target.key) === s) this.fade(this.placers, s.target.key, s);
+      }, AFTER_MOVE);
+    });
+    s.el.querySelector(".close")!.addEventListener("click", () => {
+      this.dismissed.add(s.target.key);
+      this.fade(this.placers, s.target.key, s);
+    });
+    this.placerRoot.append(s.el);
+    this.placers.set(t.key, s);
+  }
+
+  private note(t: Target, goTitle: string, closeTitle: string): Shown {
     const el = document.createElement("div");
     el.className = `note ${t.kind}`;
     el.setAttribute("role", "status");
     const text = document.createElement("button");
     text.className = "go";
     text.textContent = t.text;
-    text.title = t.kind === "placer" ? "Show where the placer works" : "Show the highlight";
+    text.title = goTitle;
     const close = document.createElement("button");
     close.className = "icon close";
     close.textContent = "×";
-    close.title = "Dismiss";
-    close.setAttribute("aria-label", "Dismiss");
-    const s: Shown = { el, text, target: t };
-    text.addEventListener("click", () => {
-      s.going = true;
-      this.go(s.target);
-      window.setTimeout(() => {
-        // A highlight once seen needs no note again; a placer moves on, so its note may come back.
-        if (s.target.kind === "highlight") this.dismissed.add(s.target.key);
-        if (this.shown.get(s.target.key) === s) this.fade(s.target.key, s);
-      }, AFTER_MOVE);
-    });
-    close.addEventListener("click", () => {
-      this.dismissed.add(s.target.key);
-      this.fade(s.target.key, s);
-    });
+    close.title = closeTitle;
+    close.setAttribute("aria-label", closeTitle);
     el.append(text, close);
-    this.root.append(el);
-    this.shown.set(t.key, s);
+    return { el, text, target: t };
   }
 
-  private fade(key: string, s: Shown): void {
-    this.shown.delete(key);
+  /** The log shows while it has entries, fading ones too; "Clear all" once it has two. */
+  private sync(): void {
+    this.log.hidden = this.entries.childElementCount === 0;
+    this.clearAll.hidden = this.logged.size < 2;
+  }
+
+  private fade(from: Map<string, Shown>, key: string, s: Shown): void {
+    from.delete(key);
     s.el.classList.add("gone");
     s.el.querySelectorAll("button").forEach((b) => (b.disabled = true));
-    window.setTimeout(() => s.el.remove(), FADE_MS);
+    window.setTimeout(() => {
+      s.el.remove();
+      this.sync();
+    }, FADE_MS);
   }
 }

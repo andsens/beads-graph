@@ -1286,7 +1286,7 @@ async fn mcp_highlight_sends_and_keeps_it() {
     assert_eq!(
         next_event(&mut ev, "highlight").await,
         serde_json::json!({"agent": "orch", "box": want_box, "ids": [a.clone(), b.clone()],
-            "label": "these three", "from": "Orchestrator", "seconds": 120})
+            "label": "these three", "from": "Orchestrator", "seconds": 30})
     );
 
     // a view that opens later gets it from /api/highlights
@@ -1296,7 +1296,7 @@ async fn mcp_highlight_sends_and_keeps_it() {
     assert_eq!(v["highlights"].as_array().unwrap().len(), 1, "{v}");
     assert_eq!(v["highlights"][0]["agent"], "orch");
     assert_eq!(v["highlights"][0]["box"], want_box);
-    assert!(v["highlights"][0]["seconds"].as_u64().unwrap() <= 120);
+    assert!(v["highlights"][0]["seconds"].as_u64().unwrap() <= 30);
 
     // mistakes: nothing named, an unknown ID
     for args in [

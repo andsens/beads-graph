@@ -377,9 +377,9 @@ fn tools() -> Value {
             "description": "\
     Points Anders to part of the graph: the view draws a frame round the nodes `ids` and the rectangle `region` \
     (either or both), with `label` on it, e.g. the nodes you are asking about or a plan you just filed. When the \
-    frame is out of his view, a note at the top says who highlights what; a click on it takes him there. `from` \
-    names you in the note (a few words, e.g. `Orchestrator (aim-fal)`). The highlight stays for `seconds` (default \
-    120), and a new one of yours replaces it; `clear: true` drops it. Changes nothing in the graph or the layout.",
+    frame is out of his view, an entry in the log at the upper right says who highlights what; a click on it takes him \
+    there. `from` names you in the log (a few words, e.g. `Orchestrator (aim-fal)`). The highlight stays for `seconds` (default \
+    30), and a new one of yours replaces it; `clear: true` drops it. Changes nothing in the graph or the layout.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -395,7 +395,7 @@ fn tools() -> Value {
                     },
                     "label": {"type": "string", "description": "What to look at, a few words (at most 80 characters)"},
                     "from": {"type": "string", "description": "Who highlights, a few words (at most 40 characters)"},
-                    "seconds": {"type": "integer", "minimum": 5, "maximum": 3600, "description": "How long it stays (default 120)"},
+                    "seconds": {"type": "integer", "minimum": 5, "maximum": 3600, "description": "How long it stays (default 30)"},
                     "clear": {"type": "boolean", "description": "Drop your highlight instead"}
                 }
             },
@@ -920,7 +920,7 @@ where
             if let Some(f) = a.from.map(|f| short(&f, 40)).filter(|f| !f.is_empty()) {
                 v["from"] = json!(f);
             }
-            let seconds = a.seconds.unwrap_or(120).clamp(5, 3600);
+            let seconds = a.seconds.unwrap_or(30).clamp(5, 3600);
             s.highlight(agent, Some(v), seconds);
             let mut answer = json!({"highlighted": ids.len(), "box": b, "seconds": seconds});
             if !unplaced.is_empty() {

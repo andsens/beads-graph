@@ -124,10 +124,16 @@ const panel = new Panel(document.getElementById("panel")!, host, controls, {
   },
 });
 
-// Notes at the top for highlights and working placers out of view (aim-fal.45): a click frames the target.
-const notes = new Notes(document.getElementById("notes")!, (t) => {
-  cam.frame(t.box.x0, t.box.y0, t.box.x1, t.box.y1, false, 1.5);
-  invalidate();
+// Notes at the top: the log of highlights (aim-fal.47) and notes for working placers out of view (aim-fal.45); a click
+// frames the target.
+const notes = new Notes(document.getElementById("notes")!, {
+  go(t) {
+    cam.frame(t.box.x0, t.box.y0, t.box.x1, t.box.y1, false, 1.5);
+    invalidate();
+  },
+  end(key) {
+    if (state.attention!.end(key, performance.now())) wakeOverlay();
+  },
 });
 
 // The search box (aim-fal.48): an exact ID opens the side panel on its node, as if More was pressed on its card; a
@@ -466,6 +472,7 @@ function local(e: PointerEvent | WheelEvent | MouseEvent) {
 }
 
 canvas.addEventListener("pointerdown", (e) => {
+  notes.interacted();
   canvas.setPointerCapture(e.pointerId);
   const p = local(e);
   pointers.set(e.pointerId, p);
@@ -623,6 +630,7 @@ canvas.addEventListener(
   "wheel",
   (e) => {
     e.preventDefault();
+    notes.interacted();
     const p = local(e);
     // Trackpad pinch arrives as ctrl+wheel with small deltas; a mouse wheel as larger steps.
     const unitScale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
@@ -663,6 +671,7 @@ window.addEventListener("blur", () => {
 
 window.addEventListener("keydown", (e) => {
   if (typing(e.target)) return;
+  if (["+", "=", "-", "0"].includes(e.key)) notes.interacted();
   const c = { x: cam.width / 2, y: cam.height / 2 };
   switch (e.key) {
     case "+":

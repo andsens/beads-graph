@@ -133,10 +133,13 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
 }
 #error[hidden] { display: none; }
 /* Notes at the top (aim-fal.45): highlights and working placers out of view. */
+/* Upper right (Anders, aim-fal.47), everything aligned to the right edge so the log could later collapse that way;
+   left of the side panel while it is open. */
 #notes {
-  position: fixed; top: 10px; left: 50%; transform: translateX(-50%); display: grid; gap: 6px; justify-items: center;
-  z-index: 4; pointer-events: none; max-width: min(520px, calc(100vw - 40px));
+  position: fixed; top: 10px; right: 10px; display: grid; gap: 6px; justify-items: end;
+  z-index: 4; pointer-events: none; max-width: min(420px, calc(100vw - 20px));
 }
+body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 20px); max-width: min(420px, calc(100vw - 420px)); }
 #notes .note {
   display: flex; align-items: center; gap: 2px; pointer-events: auto; max-width: 100%;
   background: var(--surface); border: 1px solid var(--attention); border-radius: 8px; box-shadow: var(--shadow);
@@ -148,6 +151,17 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
 }
 #notes .note .go::before { content: "\2197\FE0E"; color: var(--attention); margin-right: 6px; }
 #notes .note .close { font-size: 16px; }
+#notes .log, #notes .placers { display: grid; gap: 6px; justify-items: end; max-width: 100%; }
+#notes .log[hidden] { display: none; }
+#notes .log .entries {
+  display: grid; gap: 6px; justify-items: end; max-width: 100%; max-height: 40vh; overflow-y: auto; padding: 0 0 6px 6px;
+}
+#notes .note.ended { border-color: var(--border); }
+#notes .note.ended .go { color: var(--muted); }
+#notes .note.ended .go::before { color: var(--muted); }
+#notes .note.ended .go::after { content: " \00B7  ended"; font-size: 11px; }
+#notes .clear-all { pointer-events: auto; font-size: 12px; padding: 1px 10px; }
+#notes .clear-all[hidden] { display: none; }
 @keyframes note-in { from { opacity: 0; transform: translateY(-6px); } }
 #panel {
   position: fixed; top: 10px; right: 10px; bottom: 160px; width: min(380px, calc(100vw - 20px)); overflow: auto;

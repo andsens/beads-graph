@@ -6,7 +6,8 @@
 //
 // Highlights (aim-fal.45): an agent points the user to part of the graph with `graph_highlight`; the core sends
 // `event: highlight`, the overlay draws it as a viewfinder frame with the agent's label, until it runs out. A
-// highlight out of view, and the frame of a running placer out of view, also get a note at the top (notes.ts).
+// highlight out of view gets an entry in the log at the top (aim-fal.47), and the frame of a running placer out of view
+// a note there (notes.ts).
 import type { Camera } from "./camera";
 import type { Point } from "./layout";
 import type { Scene } from "./scene";
@@ -34,13 +35,15 @@ export interface HighlightEvent {
   clear?: boolean;
 }
 
-/** Something out of view that a note at the top points to. `key` stays the same for as long as it means the same
- *  thing: one highlight, or one placer at work. */
+/** Something a note at the top points to: a highlight still showing, or the frame of a placer at work that is out of
+ *  view. `key` stays the same for as long as it means the same thing: one highlight, or one placer at work. */
 export interface Target {
   key: string;
   kind: "highlight" | "placer";
   text: string;
   box: Box;
+  /** Its box lies wholly out of view. */
+  out: boolean;
 }
 
 interface Highlight {
@@ -109,7 +112,7 @@ export function parseHighlight(v: unknown): HighlightEvent | undefined {
     ids: Array.isArray(e.ids) ? e.ids.filter((x): x is string => typeof x === "string") : [],
     label: text(e.label),
     from: text(e.from),
-    seconds: Number.isFinite(e.seconds) && e.seconds > 0 ? e.seconds : 120,
+    seconds: Number.isFinite(e.seconds) && e.seconds > 0 ? e.seconds : 30,
   };
 }
 
@@ -147,18 +150,29 @@ export class Attention {
     return until;
   }
 
-  /** What notes at the top point to: highlights, and the frames of running placers, that are out of view. */
+  /** The highlight `key` ends now (its "x" in the log): it fades from where it is. Answers whether it was showing. */
+  end(key: string, now: number): boolean {
+    for (const h of this.highlights.values()) {
+      if (h.key !== key || h.until <= now) continue;
+      h.until = now;
+      return true;
+    }
+    return false;
+  }
+
+  /** What notes at the top point to: every highlight still showing, in view or not, and the frames of running placers
+   *  that are out of view. */
   targets(cam: Camera, sessions: Session[], now: number): Target[] {
     const out: Target[] = [];
     for (const [agent, h] of this.highlights) {
-      if (now >= h.until || !offscreen(cam, h.box)) continue;
+      if (now >= h.until) continue;
       const who = h.from ?? speaker(agent, sessions);
-      out.push({ key: h.key, kind: "highlight", text: h.label ? `${who}: ${h.label}` : `${who} highlights something`, box: h.box });
+      out.push({ key: h.key, kind: "highlight", text: h.label ? `${who}: ${h.label}` : `${who} highlights something`, box: h.box, out: offscreen(cam, h.box) });
     }
     for (const [agent, f] of this.frames) {
       if (!this.running.has(agent) || f.ended !== undefined || !offscreen(cam, f.to)) continue;
       const s = sessions.find((x) => x.id === agent);
-      out.push({ key: `p:${agent}`, kind: "placer", text: s?.nodeId ? `agent on ${s.nodeId} working` : "placer working", box: f.to });
+      out.push({ key: `p:${agent}`, kind: "placer", text: s?.nodeId ? `agent on ${s.nodeId} working` : "placer working", box: f.to, out: true });
     }
     return out;
   }

@@ -354,7 +354,7 @@ Highlights (aim-fal.45): `graph_highlight` lets an agent (the orchestrator first
 The core sends `event: highlight` to every `/api/events` client, its data line on one line:
 
 ```json
-{"agent": "<agent ID>", "box": {"x0": 0.0, "y0": 0.0, "x1": 0.0, "y1": 0.0}, "ids": ["<id>", …], "label": "…", "from": "…", "seconds": 120}
+{"agent": "<agent ID>", "box": {"x0": 0.0, "y0": 0.0, "x1": 0.0, "y1": 0.0}, "ids": ["<id>", …], "label": "…", "from": "…", "seconds": 30}
 ```
 
 - `agent` as for attention (`?agent=`, else `placer`); one highlight per agent, a new one replaces the last.
@@ -367,12 +367,20 @@ The view draws a highlight as a viewfinder frame like the attention frame, openi
 briefly, holds it for `seconds` and then fades it; the edge band points at one out of view. A held highlight redraws
 only with the scene.
 
-Notes at the top: for a highlight whose box is wholly out of view, and for the frame of a placer the host lists in
-`placers` whose last box is wholly out of view (`placer working`, or `agent on <node> working`), the view shows a note
-at the top centre, at most three. A click on a note pans and zooms to the box; the note fades once the move is done.
-Its `×` dismisses it. A highlight visited or dismissed gets no note again; a placer gets one again when its frame is
-out of view again, after a `×` only once it has left `placers` and runs again. A note also fades when its box comes
-into view, its highlight runs out, or its placer finishes.
+The log in the upper right (aim-fal.47; left of the side panel while that is open), aligned to the right edge: a highlight whose box is wholly out of view while it shows gets an entry, the
+newest last, with the tag of its frame. The entry stays when the box comes into view, and when the highlight runs out
+or a new one of the same agent replaces it; it is then marked `ended`. The entries ended by the time Anders next
+presses on the graph, turns the wheel over it or zooms with `+`, `-` or `0` clear 10 s later; until then further
+interactions change nothing. A click on an entry, ended or not, pans and zooms to its box and cancels a pending clear:
+the ended entries then clear 10 s after the next interaction. An entry's `×` drops the entry and ends its highlight in
+this view (the frame fades out); `Clear all`, shown from two entries, does that for every entry. A highlight dropped
+from the log gets no entry again. The log scrolls past 40 % of the window height.
+
+Placer notes, below the log: for the frame of a placer the host lists in `placers` whose last box is wholly out of view
+(`placer working`, or `agent on <node> working`), at most three. A click pans and zooms to the box; the note fades once
+the move is done. Its `×` dismisses it; the placer gets a note again when its frame is out of view again, after a `×`
+only once it has left `placers` and runs again. A note also fades when its box comes into view or its placer
+finishes.
 
 An image costs the agent about one token per 28 × 28 pixels (Anders, D, 2026-11-29), so `layout_metrics` is the first
 check and the render the second.
@@ -380,7 +388,7 @@ check and the render the second.
 | `layout_section_set` (on hold, not offered) | `id`, `label`, `scheme` (each some text), `ids` (issue IDs, at least one) | creates the section, or replaces the one with that `id` whole; duplicate IDs count once; `set` (the `id`) and `sections`: every stored section with `id`, `label`, `scheme` and `nodes` (a count) |
 | `layout_section_clear` (on hold, not offered) | `ids` (section IDs) | drops those sections, the nodes stay where they are; `cleared`, `missing` (named but not stored) and `sections` as for a set |
 | `layout_unplaced` | — | `unplaced`: the unplaced nodes with `id`, `title`, `type`, `parent`, and `x`, `y` where the core put them |
-| `graph_highlight` | `ids` (issue IDs, at most 400) and/or `region` (`{x0, y0, x1, y1}`), `label` (at most 80 characters), `from` (who highlights, at most 40), `seconds` (5 to 3600, default 120); or `clear: true` | sends `event: highlight` (below) and keeps it for `seconds`, replacing the agent's last highlight; `highlighted` (a count), `box`, `seconds`, and `unplaced` (named nodes without a position), left out when none; `clear` answers `cleared`. Neither IDs nor a region, an ID not in the graph, or nothing placed to frame is a tool error. Changes nothing in the graph or the layout |
+| `graph_highlight` | `ids` (issue IDs, at most 400) and/or `region` (`{x0, y0, x1, y1}`), `label` (at most 80 characters), `from` (who highlights, at most 40), `seconds` (5 to 3600, default 30, Anders, aim-fal.47); or `clear: true` | sends `event: highlight` (below) and keeps it for `seconds`, replacing the agent's last highlight; `highlighted` (a count), `box`, `seconds`, and `unplaced` (named nodes without a position), left out when none; `clear` answers `cleared`. Neither IDs nor a region, an ID not in the graph, or nothing placed to frame is a tool error. Changes nothing in the graph or the layout |
 
 `checks`: `overlaps`, pairs of nodes (`a`, `b`, `distance`, `needed`) closer than their radii plus 20 units (8 between a
 decision and a node it shares an edge with); `crossings`, pairs of edges (`a`, `b`, each `[from, to]`, the pair's
