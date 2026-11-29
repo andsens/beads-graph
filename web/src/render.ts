@@ -9,6 +9,7 @@ import { BLOB_DIM, BLOB_MOVING, blobMix, blobState, Blobs } from "./blobs";
 import type { Session } from "./types";
 import type { Attention } from "./attention";
 import type { Note } from "./dev";
+import type { Motion, Rect, Sprites } from "./sprites";
 import { boxAt, boxFont, boxIsBig, boxPath, isBox, lineHeight, rimAlong, type Box } from "./boxes";
 
 export interface RenderState {
@@ -169,7 +170,8 @@ const HOT_WIDTH = 2.2;
 const HOT_SPOKE_ALPHA = 0.75;
 
 /** The scene: everything that stands still. Drawn only when something changed (camera, graph, positions,
- *  selection, sessions, theme); breathing and activity go on the overlay (renderOverlay). */
+ *  selection, sessions, theme); moving rings go on sprites (renderMoving), frames and pulses on the overlay
+ *  (renderOverlay). */
 export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState): void {
   const { width, height } = cam;
   // Transparent: the background (colour, dot grid, vignette) is CSS under the canvas, drawn by the compositor
@@ -616,14 +618,14 @@ export interface OverlayResult {
   live: boolean;
 }
 
-/** What moves: the moving status rings, the focus pulse, and the glow at the canvas
- *  edge towards activity out of view. Drawn on its own canvas above the scene, and only for the nodes it
- *  touches, so a frame of it costs a handful of strokes. */
-export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState, now: number): OverlayResult {
-  ctx.clearRect(0, 0, cam.width, cam.height);
+/** What keeps moving at rest (aim-fal.56): the moving status rings in view and the glow at the canvas edge towards
+ *  those out of view. Each on a small canvas of its own (sprites.ts). `live` (the camera or the nodes move): each
+ *  drawn as it is at `now`; otherwise as a sheet that the compositor plays. Answers whether there are any, and
+ *  whether some still wait for their sheets. */
+export function renderMoving(sprites: Sprites, scene: Scene, cam: Camera, pal: Palette, st: RenderState, now: number, dpr: number, live: boolean): { any: boolean; pending: boolean } {
+  sprites.begin();
   const model = scene.model;
-  if (!model) return { live: false };
-  let fast = false;
+  if (!model) return sprites.end();
   const inView = (p: Point, pad: number) => p.x >= -pad && p.y >= -pad && p.x <= cam.width + pad && p.y <= cam.height + pad;
   // Moving rings fade with the still ones as the blobs come in (aim-fal.36); faded out, they cost no frames.
   const ringMix = 1 - blobMix(cam.k);
@@ -638,16 +640,27 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
     const r = screenRadius(m, cam);
     const box = screenBox(m, cam);
     const seen = inView(c, (box ? box.hw : r) + 30);
-    // In view and faded out: nothing to draw. Out of view: its band on the edge pulses.
-    if (seen && ringMix <= 0.01) continue;
-    fast = true;
-    if (seen) {
+    // In view and faded out: nothing to draw. Out of view: its band on the edge pulses (below).
+    if (!seen || ringMix <= 0.01) continue;
+    const color = ringColor(pal, ring.state);
+    const motion = activityMotion(ring, box, `${ring.state} ${color} ${ringMix.toFixed(3)} ${box ? `${box.hw} ${box.hh}` : r}`);
+    sprites.draw(`ring\n${id}`, activityBounds(c, r, box), dpr, now, live, motion, (ctx, t) => {
       ctx.globalAlpha = ringMix;
-      drawActivity(ctx, c, r, box, ring, pal, now);
+      drawActivity(ctx, c, r, box, ring, pal, t);
       ctx.globalAlpha = 1;
-    }
+    });
   }
-  drawEdgePulses(ctx, scene, cam, pal, st, now);
+  drawEdgePulses(sprites, cam, pal, st, edgePulses(scene, cam, st), now, dpr, live);
+  return sprites.end();
+}
+
+/** What moves on the overlay for a while and then settles: placer frames, the focus pulse. Drawn on its own canvas
+ *  above the scene, and only for the nodes it touches. */
+export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState, now: number): OverlayResult {
+  ctx.clearRect(0, 0, cam.width, cam.height);
+  const model = scene.model;
+  if (!model) return { live: false };
+  let fast = false;
   if (st.attention && !st.attention.idle) {
     const all = [...st.sessions.values()].flat();
     const outline = (id: string, c: Point, grow: number) => {
@@ -807,6 +820,27 @@ function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, box: B
   ctx.restore();
 }
 
+/** One period of drawActivity for `ring` and how many frames it gets at rest, 25 to 40 ms each: the dashes of
+ *  a running ring move one pattern length (18 px on a box, 9 on a diamond) in 720 or 360 ms; a waiting ring pulses
+ *  in 1800 ms, a failed one in 1100. */
+function activityMotion(ring: Ring, box: Box | undefined, look: string): Motion {
+  if (ring.state === "running") return box ? { period: 720, frames: 24, look } : { period: 360, frames: 12, look };
+  return ring.state === "waiting" ? { period: 1800, frames: 45, look } : { period: 1100, frames: 44, look };
+}
+
+/** The area drawActivity paints for a ring round (c, r, box), at its widest: the outline grown as the ring is, plus
+ *  half its widest line and a pixel or two for joins and anti-aliasing. */
+function activityBounds(c: Point, r: number, box: Box | undefined): Rect {
+  let hw: number, hh: number;
+  if (box) {
+    hw = box.hw + BOX_RING;
+    hh = box.hh + BOX_RING;
+  } else hw = hh = r * 1.25 + ringGrow(r) * Math.SQRT2;
+  // Widest line 3.8; a mitred corner of a diamond reaches its half width times sqrt 2 out.
+  const pad = 3.8 * Math.SQRT2 + 2;
+  return { x0: c.x - hw - pad, y0: c.y - hh - pad, x1: c.x + hw + pad, y1: c.y + hh + pad };
+}
+
 /** A band on the canvas edge towards a node with a moving ring out of view: where on the perimeter, how far along
  *  the edge either way it reaches, and the ring state. */
 interface EdgePulse {
@@ -879,18 +913,28 @@ function bandAt(cam: Camera, sx: number, sy: number, bands: { id: string; u: num
 }
 
 /** Activity out of view: the canvas edge glows towards each active node, in its animation colour. The band under
- *  the pointer stands out: brighter and deeper, still pulsing. */
-function drawEdgePulses(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState, now: number): void {
+ *  the pointer stands out: brighter and deeper, still pulsing. Each band on a sprite of its own. */
+function drawEdgePulses(sprites: Sprites, cam: Camera, pal: Palette, st: RenderState, pulses: EdgePulse[], now: number, dpr: number, live: boolean): void {
   const { width: w, height: h } = cam;
-  for (const b of edgePulses(scene, cam, st)) {
+  for (const b of pulses) {
     // Waiting and failed need you: a stronger band than running.
     const waiting = b.state !== "running";
-    const phase = (Math.sin((now / (waiting ? 520 : 900)) * Math.PI) + 1) / 2;
     const hover = b.id === st.hoveredBand;
-    drawEdgeBand(ctx, w, h, b.u, ringColor(pal, b.state), {
-      alpha: Math.min(1, (waiting ? 0.5 : 0.28) + (waiting ? 0.35 : 0.2) * phase + (hover ? 0.4 : 0)),
-      half: b.half,
-      across: (waiting ? 12 : 9) * (0.85 + 0.3 * phase) * (hover ? 2.2 : 1),
+    const across = (waiting ? 12 : 9) * (hover ? 2.2 : 1);
+    const bounds = edgeBandBounds(w, h, b.u, b.half, across * 1.15);
+    if (!bounds) continue;
+    const color = ringColor(pal, b.state);
+    // One period of the sine: 1040 ms waiting, 1800 running, about 40 ms a frame at rest.
+    const motion = waiting
+      ? { period: 1040, frames: 26, look: `${color} w ${hover} ${b.u.toFixed(2)} ${w} ${h}` }
+      : { period: 1800, frames: 45, look: `${color} r ${hover} ${b.u.toFixed(2)} ${w} ${h}` };
+    sprites.draw(`band\n${b.id}`, bounds, dpr, now, live, motion, (ctx, t) => {
+      const phase = (Math.sin((t / (waiting ? 520 : 900)) * Math.PI) + 1) / 2;
+      drawEdgeBand(ctx, w, h, b.u, color, {
+        alpha: Math.min(1, (waiting ? 0.5 : 0.28) + (waiting ? 0.35 : 0.2) * phase + (hover ? 0.4 : 0)),
+        half: b.half,
+        across: across * (0.85 + 0.3 * phase),
+      });
     });
   }
 }
@@ -911,6 +955,44 @@ function perimeterAt(w: number, h: number, s: Point): number {
   return dy > 0 ? w + h + (w - x) : x;
 }
 
+/** The canvas sides in perimeter order, for a band `across` deep: start, length, the edge point at a distance along
+ *  the side, the inward normal, and the clip trapezoid that mitres it against its neighbours at the corners. */
+function bandSides(w: number, h: number, across: number) {
+  const D = across * 3; // depth of the clip trapezoids
+  return [
+    { start: 0, len: w, at: (t: number): [number, number] => [t, 0], n: [0, 1], clip: [[0, 0], [w, 0], [w - D, D], [D, D]] },
+    { start: w, len: h, at: (t: number): [number, number] => [w, t], n: [-1, 0], clip: [[w, 0], [w, h], [w - D, h - D], [w - D, D]] },
+    { start: w + h, len: w, at: (t: number): [number, number] => [w - t, h], n: [0, -1], clip: [[w, h], [0, h], [D, h - D], [w - D, h - D]] },
+    { start: 2 * w + h, len: h, at: (t: number): [number, number] => [0, h - t], n: [1, 0], clip: [[0, h], [0, 0], [D, D], [D, h - D]] },
+  ] as const;
+}
+
+/** The area a band drawn by drawEdgeBand around `u` covers, at most `across` deep: the stretch of each side it
+ *  reaches, from the edge inwards. Nothing when it reaches no side. */
+function edgeBandBounds(w: number, h: number, u: number, half: number, across: number): Rect | undefined {
+  const P = 2 * (w + h);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const side of bandSides(w, h, across)) {
+    for (const shift of [-P, 0, P]) {
+      const a = Math.max(side.start, u - half + shift);
+      const b = Math.min(side.start + side.len, u + half + shift);
+      if (a >= b) continue;
+      for (const t of [a, b]) {
+        const [ex, ey] = side.at(t - side.start);
+        for (const [x, y] of [[ex, ey], [ex + side.n[0] * across, ey + side.n[1] * across]] as const) {
+          x0 = Math.min(x0, x);
+          y0 = Math.min(y0, y);
+          x1 = Math.max(x1, x);
+          y1 = Math.max(y1, y);
+        }
+      }
+    }
+  }
+  if (x0 > x1) return undefined;
+  // Strips are at least half a pixel wide, and anti-aliasing reaches a pixel further.
+  return { x0: Math.max(0, x0 - 1), y0: Math.max(0, y0 - 1), x1: Math.min(w, x1 + 1), y1: Math.min(h, y1 + 1) };
+}
+
 /** A band clinging to the canvas edge around perimeter position `u`: brightest on the edge and at `u`, fading
  *  inwards over `across` and along the edge over `half` either way, bending round corners. Each side is drawn in
  *  short strips under a gradient that fades inwards, and clipped to its half of the corner diagonals, so two
@@ -924,14 +1006,7 @@ function drawEdgeBand(
   o: { alpha: number; half: number; across: number },
 ): void {
   const P = 2 * (w + h);
-  const D = o.across * 3; // depth of the clip trapezoids
-  // Sides in perimeter order: start, length, the edge point at a distance along the side, the inward normal.
-  const sides = [
-    { start: 0, len: w, at: (t: number): [number, number] => [t, 0], n: [0, 1], clip: [[0, 0], [w, 0], [w - D, D], [D, D]] },
-    { start: w, len: h, at: (t: number): [number, number] => [w, t], n: [-1, 0], clip: [[w, 0], [w, h], [w - D, h - D], [w - D, D]] },
-    { start: w + h, len: w, at: (t: number): [number, number] => [w - t, h], n: [0, -1], clip: [[w, h], [0, h], [D, h - D], [w - D, h - D]] },
-    { start: 2 * w + h, len: h, at: (t: number): [number, number] => [0, h - t], n: [1, 0], clip: [[0, h], [0, 0], [D, D], [D, h - D]] },
-  ] as const;
+  const sides = bandSides(w, h, o.across);
   const STEP = 1.5;
   for (const side of sides) {
     // The band's stretch [u - half, u + half], wrapped round the perimeter, against this side.

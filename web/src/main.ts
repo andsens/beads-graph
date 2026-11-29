@@ -8,7 +8,7 @@ import { ZOOM_STEP, ZoomBar } from "./zoombar";
 import { buildModel } from "./model";
 import { Panel } from "./panel";
 import { readParams, writeParams, type ViewParams } from "./params";
-import { decisionKey, edgeBandAt, edgeEndAt, frameBandAt, hitTest, quietKey, render, renderOverlay, worldHalfSize, type RenderState } from "./render";
+import { decisionKey, edgeBandAt, edgeEndAt, frameBandAt, hitTest, quietKey, render, renderMoving, renderOverlay, worldHalfSize, type RenderState } from "./render";
 import { Scene } from "./scene";
 import { SessionControls } from "./session-controls";
 import { BackgroundGrid } from "./background";
@@ -19,6 +19,7 @@ import { Attention, parseAttention, parseHighlight } from "./attention";
 import { Notes } from "./notes";
 import { Search } from "./search";
 import type { Section, Session, ThemeMode } from "./types";
+import { Sprites } from "./sprites";
 
 const params = readParams(location.search);
 /** The focus the page loaded with: a deep link, unless this view wrote it or already went there (viewState). */
@@ -27,6 +28,7 @@ const canvas = document.getElementById("graph") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d")!;
 const overlay = document.getElementById("overlay") as HTMLCanvasElement;
 const octx = overlay.getContext("2d")!;
+const sprites = new Sprites(document.getElementById("moving")!);
 const cam = new Camera();
 const scene = new Scene();
 const state: RenderState = { sessions: new Map(), attention: new Attention(), quiet: (key) => quietRings.has(key) };
@@ -1062,6 +1064,7 @@ let lastCam = { x: NaN, y: NaN, k: NaN };
 let lastCamMove = -Infinity;
 let settleTimer: number | undefined;
 let overlayLive = true;
+let movingLive = true;
 
 function frame(now: number): void {
   frameRequested = false;
@@ -1095,6 +1098,13 @@ function frame(now: number): void {
     grid.update(cam, pal);
     minimap.draw(scene, pal);
   }
+  // The moving rings and edge bands, each on its own small canvas (aim-fal.56).
+  // Live while the camera or the nodes move (the page draws every frame then anyway); at rest they play by themselves.
+  if (sceneDirty || movingLive) {
+    const live = camMoving || sceneMoving || !!state.moving;
+    const { any, pending } = renderMoving(sprites, scene, cam, pal, state, now, dpr, live);
+    movingLive = any && (live || pending);
+  }
   // The overlay after the scene moved, or every frame while something on it animates.
   if (sceneDirty || overlayLive) {
     octx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1102,7 +1112,7 @@ function frame(now: number): void {
     updateNotes();
   }
   // Without movement or animation on screen the loop stops; invalidate() starts it again.
-  if (camMoving || sceneMoving || scene.busy || overlayLive) schedule();
+  if (camMoving || sceneMoving || scene.busy || overlayLive || movingLive) schedule();
 }
 
 // --- Dev mode: reload on rebuild and come back to the same place (saveViewState) -------------------------

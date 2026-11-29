@@ -50,6 +50,12 @@ farther out round the node (`FLY_APPROACH`) and zooms in. The band on the canvas
 towards a node with a moving ring out of view takes clicks 22 px deep (`BAND_HIT`); under the pointer it gets
 brighter and 2.2 times as deep, and a click flies to its node.
 
+At rest the page draws nothing (aim-fal.56): every frame it draws costs a commit, and a commit costs time for each
+full-screen canvas on the page whether it changed or not. What keeps moving, the running, waiting and failed rings and
+the bands on the canvas edge towards those out of view, is on small canvases of its own (`src/sprites.ts`): at rest
+each holds one period of its animation as frames under each other, played by a stepped transform animation that the
+compositor runs, 25 to 40 ms a frame. While the camera or the nodes move they are drawn live every frame, as before.
+
 Edge ends (aim-fal.51): at the hovered or selected node, each of its edges (parent links, blocks, and the related ones
 that show there) gets a knob, a dot of radius 3.5 px in the edge colour with a rim of the background, 14 px out along
 the edge from the outline, past an arrow head. One knob per node at the other end; none on a box under 6 px half
