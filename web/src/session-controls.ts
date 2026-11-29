@@ -42,7 +42,13 @@ export class SessionControls {
    *  stay short instead of scrolling. */
   block(nodeId: string, ready: boolean, blocked: boolean, sessions: Session[], compact = false, details = false): HTMLElement | null {
     if (!this.host.embedded || !this.host.name) return null;
-    const items = sessions.map((s) => {
+    // Newest first (Anders, on aim-fal.4): latest updatedAt on top; without one, the later in the host's list.
+    const time = (s: Session) => (s.updatedAt ? Date.parse(s.updatedAt) : NaN);
+    const ordered = sessions
+      .map((s, i) => ({ s, i }))
+      .sort((a, b) => (time(b.s) || 0) - (time(a.s) || 0) || b.i - a.i)
+      .map(({ s }) => s);
+    const items = ordered.map((s) => {
       const open = this.host.can("open-session") ? el("button", { class: "secondary" }, "Open") : null;
       open?.addEventListener("click", () => this.host.openSession(s.id));
       const showForm = !compact || this.expanded.has(s.id) || !!this.drafts.get(s.id);
