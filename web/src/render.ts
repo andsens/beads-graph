@@ -148,7 +148,8 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const quiet = from.visual === "done" && to.visual === "done";
     const blocks = e.type === "blocks";
     const hot = isFocused(st, e.from) || isFocused(st, e.to);
-    const al = Math.round(Math.min(alpha(e.from), alpha(e.to)) * (hot ? 1 : quiet ? 0.35 : blocks ? 0.9 : 0.6) * 20) / 20;
+    // At rest a blocks edge weighs what a parent link does (the tree colour, 1px), told apart by its arrow (aim-fal.38).
+    const al = Math.round(Math.min(alpha(e.from), alpha(e.to)) * (hot ? 1 : quiet ? 0.5 : blocks ? 1 : 0.6) * 20) / 20;
     if (al <= 0) continue;
     const rb = screenRadius(from, cam);
     const ra = screenRadius(to, cam);
@@ -166,8 +167,9 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   }
   for (const g of groups.values()) {
     ctx.globalAlpha = g.alpha;
-    ctx.strokeStyle = g.blocks ? pal.edgeBlocks : pal.edgeRelated;
-    ctx.lineWidth = g.hot ? (g.blocks ? HOT_WIDTH + 0.4 : HOT_WIDTH) : g.blocks ? 1.4 : 1;
+    const quietBlocks = g.blocks && !g.hot;
+    ctx.strokeStyle = quietBlocks ? pal.edgeTree : g.blocks ? pal.edgeBlocks : pal.edgeRelated;
+    ctx.lineWidth = g.hot ? (g.blocks ? HOT_WIDTH + 0.4 : HOT_WIDTH) : 1;
     ctx.setLineDash(g.blocks || st.moving ? [] : [4, 4]);
     ctx.beginPath();
     for (let k = 0; k < g.lines.length; k += 4) {
@@ -177,7 +179,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     ctx.stroke();
     if (g.arrows.length) {
       ctx.setLineDash([]);
-      ctx.fillStyle = pal.edgeBlocks;
+      ctx.fillStyle = quietBlocks ? pal.edgeTree : pal.edgeBlocks;
       ctx.beginPath();
       for (let k = 0; k < g.arrows.length; k += 6) {
         ctx.moveTo(g.arrows[k]!, g.arrows[k + 1]!);
@@ -740,10 +742,13 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
       else grid.set(k, [box]);
     });
     ctx.font = font;
-    ctx.globalAlpha = (scene.alpha.get(m.node.id) ?? 1) * (m.visual === "done" || m.visual === "deferred" ? 0.7 : 1) * (m.faded && !focus ? 0.45 : 1);
+    // Done and deferred titles are muted, faded ones fainter; a hovered or selected node's title reads like an active
+    // node's (aim-fal.39).
+    const muted = !focus && (m.visual === "done" || m.visual === "deferred");
+    ctx.globalAlpha = (scene.alpha.get(m.node.id) ?? 1) * (muted ? 0.7 : 1) * (m.faded && !focus ? 0.45 : 1);
     ctx.textAlign = "center";
     ctx.strokeText(text, c.x, box[1]);
-    ctx.fillStyle = m.visual === "done" || m.visual === "deferred" ? pal.textMuted : pal.text;
+    ctx.fillStyle = muted ? pal.textMuted : pal.text;
     ctx.fillText(text, c.x, box[1]);
     if (suffix) {
       ctx.textAlign = "left";
