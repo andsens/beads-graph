@@ -90,9 +90,9 @@ function scoreToken(m: ModelNode, t: string): { score: number; field?: string; t
 }
 
 /** The nodes that match every word of the query, best first: an exact ID on top, even of a done issue (Anders: "keep
- *  it top"), then every issue that isn't done before every done one ("way lower than anything else"), then every one
- *  in the current scope before every one outside it ("Inside current project matches higher"), then by score and
- *  graph order. Without a match of all words, the IDs and titles that hold the query's characters in
+ *  it top"), then every one in the current scope before every one outside it ("Inside current project matches
+ *  higher"; a done one inside above an open one outside: "Closed wins"), then within each, every issue that isn't done
+ *  before every done one ("way lower than anything else"), then by score and graph order. Without a match of all words, the IDs and titles that hold the query's characters in
  *  order (typos of omission, "afl48" for aim-fal.48). */
 export function search(model: Model, query: string): Match[] {
   const ts = tokens(query);
@@ -121,7 +121,7 @@ export function search(model: Model, query: string): Match[] {
   }
   const exact = exactId(model, query);
   const done = (m: ModelNode) => +(m.visual === "done");
-  out.sort((a, b) => +(b.id === exact) - +(a.id === exact) || done(a.m) - done(b.m) || +a.m.dim - +b.m.dim || b.score - a.score || a.m.order - b.m.order);
+  out.sort((a, b) => +(b.id === exact) - +(a.id === exact) || +a.m.dim - +b.m.dim || done(a.m) - done(b.m) || b.score - a.score || a.m.order - b.m.order);
   return out.map(({ id, score, snippet }) => ({ id, score, snippet }));
 }
 
