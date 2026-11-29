@@ -18,6 +18,9 @@ export interface ModelNode {
   /** Drawn as the top of a tree (a wider box, bold title): no parent of its own, and some node names it as its parent.
    *  By the node's own fields, as the core decides it (src/placement.rs, Shape::size), so both see the same box. */
   sun: boolean;
+  /** Some node names this one as its parent, by the node's own fields as the core counts it. A decision without
+   *  children is a small diamond, whether or not it hangs off a node (src/placement.rs, Shape::size). */
+  named: boolean;
   visual: Visual;
   waitsOnMe: boolean;
   openDecision: boolean;
@@ -54,6 +57,7 @@ export function buildModel(g: Graph, me: string): Model {
       satellites: [],
       root: node.id,
       sun: !node.parent && named.has(node.id),
+      named: named.has(node.id),
       visual: visualOf(node),
       waitsOnMe: node.assignee === me && node.status !== "closed",
       openDecision: (node.labels ?? []).includes("open-decision"),

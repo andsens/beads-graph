@@ -33,7 +33,8 @@ export interface RenderState {
 /** Radius in layout units: of a decision, half the diagonal of its diamond over 1.25; of a box, a size for the
  *  places that only need one (the label rules, frames, the card's fallback). */
 export function nodeRadius(m: ModelNode): number {
-  if (m.satelliteOf) return 4.5;
+  if (m.satelliteOf || (m.node.type === "decision" && !m.named)) return 4.5;
+  if (m.node.type === "decision") return (m.sun ? 13 : 8) * (m.visual === "done" ? 0.75 : 1);
   let r = m.node.type === "epic" ? 15 : m.node.type === "feature" ? 11 : 8;
   if (!m.parent && m.children.length > 0) r += 5;
   if (m.visual === "done") r *= 0.75;

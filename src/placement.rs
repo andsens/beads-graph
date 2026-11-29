@@ -1233,6 +1233,7 @@ mod tests {
                 node("e", "epic", None),
                 node("t", "task", Some("e")),
                 node("d", "decision", Some("e")),
+                node("l", "decision", None),
             ],
             edges: vec![],
         };
@@ -1241,6 +1242,8 @@ mod tests {
         assert_eq!(s.size("e"), (92.0, one_line));
         assert_eq!(s.size("t"), (60.0, one_line));
         assert_eq!(s.size("d"), (11.25, 11.25));
+        // a decision with no children is as small when it governs no node (web/src/render.ts, nodeRadius)
+        assert_eq!(s.size("l"), (11.25, 11.25));
     }
 
     #[test]
