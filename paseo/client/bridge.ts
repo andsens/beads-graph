@@ -28,6 +28,7 @@ export interface HostBridge {
   setSessions(sessions: Session[]): void;
   /** The IDs of the placers that still work; sent when they change, and on `ready` when there are any. */
   setPlacers(placers: string[]): void;
+  /** Flies the view to the node; before the view is ready, on its `ready`. */
   focus(nodeId: string): void;
   theme(mode: ThemeMode): void;
   /** Changes what the host offers; a ready view gets a new `hello`. */
@@ -44,6 +45,8 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
   let sessions: Session[] = [];
   let placers: string[] = [];
   let ready = false;
+  // A focus sent before the view is ready (a chat link that revealed or remounted it) goes on `ready`.
+  let pendingFocus: string | null = null;
 
   const post = (message: HostMessage) => options.post(envelope(message));
   const fail = (error: unknown) => options.onError?.(error);
@@ -64,6 +67,8 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
           post({ type: "hello", host: "paseo", capabilities });
           postSessions();
           if (placers.length) postPlacers();
+          if (pendingFocus) post({ type: "focus", nodeId: pendingFocus });
+          pendingFocus = null;
           return;
         case "open-session":
           if (offers("open-session")) options.openSession(message.sessionId);
@@ -92,6 +97,7 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
     },
     focus(nodeId) {
       if (ready) post({ type: "focus", nodeId });
+      else pendingFocus = nodeId;
     },
     theme(mode) {
       if (ready) post({ type: "theme", mode });

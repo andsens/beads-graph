@@ -4,6 +4,7 @@ import { interceptChatLinks } from "./client/chat-links";
 import { GraphPanel } from "./client/graph-panel";
 import { GraphScreen } from "./client/graph-screen";
 import { PerWorkspace, followWorkspaces } from "./client/header-buttons";
+import { openGraphs } from "./client/open-graphs";
 import { NodeBadges, nodeOfLabels } from "./client/node-badge";
 import { SettingsScreen } from "./client/settings-screen";
 import { canEmbed } from "./client/web";
@@ -74,7 +75,7 @@ export default function contribute(client: PluginClientContext) {
     console.error("[beads-graph] watching workspaces failed:", error),
   );
 
-  // Links to the view in an agent's message open the screen (aim-fal.5).
+  // Links to the view in an agent's message fly an open graph, else open the screen (aim-fal.5).
   let base: Promise<string> | null = null;
   const stopLinks = canEmbed
     ? interceptChatLinks({
@@ -87,6 +88,16 @@ export default function contribute(client: PluginClientContext) {
         },
       );
       return base;
+    },
+    flyOpenGraph: (nodeId) => {
+      const outcome = openGraphs.fly(nodeId, (target) => {
+        if (target.workspaceId) client.openPanel(GRAPH_PANEL, { workspaceId: target.workspaceId });
+      });
+      if (outcome.kind !== "none") {
+        const where = outcome.target.kind === "panel" ? `the panel of workspace ${outcome.target.workspaceId}` : "the screen";
+        console.info(`[beads-graph] chat link: ${outcome.kind === "flew" ? "flew" : "revealed and flew"} ${where} to ${nodeId}`);
+      }
+      return outcome.kind !== "none";
     },
     openScreen: (params) => client.openScreen({ screenId: GRAPH_SCREEN, params }),
     openExternal: (href) => void openExternalUrl(href),

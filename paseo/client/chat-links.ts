@@ -62,15 +62,18 @@ function anchorOf(target: unknown): AnchorLike | null {
 export interface ChatLinkHandlers {
   /** The base URL of the view this plugin shows. */
   viewBase(): Promise<string>;
+  /** Flies a graph already open to the node; false when none is open. */
+  flyOpenGraph(nodeId: string): boolean;
   openScreen(params: PluginScreenParams): void;
   openExternal(href: string): void;
 }
 
 /**
- * Opens links to the view in the plugin's screen instead of the browser: a click on a link that
- * `graphLinkParams` accepts, anywhere in the app (an agent's message in the chat), opens the
- * screen with the link's parameters when the link points at this plugin's view, and the browser
- * otherwise. Paseo 0.18.0 has no contribution for chat links, so this listens for clicks on the
+ * Opens links to the view in the plugin instead of the browser: a click on a link that
+ * `graphLinkParams` accepts, anywhere in the app (an agent's message in the chat), that points at
+ * this plugin's view flies a graph already open to the link's `focus` (the panel beside the chat),
+ * and opens the screen with the link's parameters when no graph is open or the link has no
+ * `focus`. A link to another view goes to the browser. Paseo 0.18.0 has no contribution for chat links, so this listens for clicks on the
  * window before the app does: web and desktop only (callers check `canEmbed`). Returns the cleanup.
  */
 export function interceptChatLinks(handlers: ChatLinkHandlers): () => void {
@@ -82,7 +85,10 @@ export function interceptChatLinks(handlers: ChatLinkHandlers): () => void {
     event.preventDefault();
     event.stopImmediatePropagation();
     handlers.viewBase().then(
-      (base) => (sameView(href, base) ? handlers.openScreen(params) : handlers.openExternal(href)),
+      (base) => {
+        if (!sameView(href, base)) handlers.openExternal(href);
+        else if (!params.focus || !handlers.flyOpenGraph(params.focus)) handlers.openScreen(params);
+      },
       () => handlers.openExternal(href),
     );
   };

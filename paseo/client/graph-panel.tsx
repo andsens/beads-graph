@@ -17,6 +17,7 @@ export function GraphPanel({ theme, navigation, workspaceId }: PluginWorkspacePa
     [repo.data],
   );
   const startIn = useMemo(() => ({ workspaceId }), [workspaceId]);
+  const place = useMemo(() => ({ kind: "panel" as const, workspaceId }), [workspaceId]);
   if (directory && repo.isPending) {
     return (
       <View style={{ flex: 1, backgroundColor: theme.colors.surface0 }}>
@@ -24,5 +25,5 @@ export function GraphPanel({ theme, navigation, workspaceId }: PluginWorkspacePa
       </View>
     );
   }
-  return <GraphView theme={theme} navigation={navigation} params={params} startIn={startIn} />;
+  return <GraphView theme={theme} navigation={navigation} params={params} startIn={startIn} place={place} />;
 }

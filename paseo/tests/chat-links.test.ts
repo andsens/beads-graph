@@ -52,8 +52,13 @@ describe("interceptChatLinks", () => {
     for (const l of listeners) l(event);
     return event;
   }
-  function setup(base = "http://127.0.0.1:8730/") {
-    const handlers = { viewBase: vi.fn(async () => base), openScreen: vi.fn(), openExternal: vi.fn() };
+  function setup(base = "http://127.0.0.1:8730/", graphOpen = false) {
+    const handlers = {
+      viewBase: vi.fn(async () => base),
+      flyOpenGraph: vi.fn((_nodeId: string) => graphOpen),
+      openScreen: vi.fn(),
+      openExternal: vi.fn(),
+    };
     const stop = interceptChatLinks(handlers);
     return { handlers, stop };
   }
@@ -66,11 +71,25 @@ describe("interceptChatLinks", () => {
     await vi.waitFor(() => expect(handlers.openScreen).toHaveBeenCalledWith({ focus: "aim-fal.5" }));
     expect(handlers.openExternal).not.toHaveBeenCalled();
   });
+  it("flies a graph already open instead of opening the screen", async () => {
+    const { handlers } = setup("http://127.0.0.1:8730/", true);
+    click("http://127.0.0.1:8730/?scope=idea&id=aim-fal&focus=aim-fal.5");
+    await vi.waitFor(() => expect(handlers.flyOpenGraph).toHaveBeenCalledWith("aim-fal.5"));
+    expect(handlers.openScreen).not.toHaveBeenCalled();
+    expect(handlers.openExternal).not.toHaveBeenCalled();
+  });
+  it("opens the screen for a link without focus, even with a graph open", async () => {
+    const { handlers } = setup("http://127.0.0.1:8730/", true);
+    click("http://127.0.0.1:8730/?scope=idea&id=aim-fal");
+    await vi.waitFor(() => expect(handlers.openScreen).toHaveBeenCalledWith({ scope: "idea", id: "aim-fal" }));
+    expect(handlers.flyOpenGraph).not.toHaveBeenCalled();
+  });
   it("sends a link to another view to the browser", async () => {
     const { handlers } = setup("http://127.0.0.1:4000/");
     click("http://127.0.0.1:8730/?focus=aim-fal.5");
     await vi.waitFor(() => expect(handlers.openExternal).toHaveBeenCalledWith("http://127.0.0.1:8730/?focus=aim-fal.5"));
     expect(handlers.openScreen).not.toHaveBeenCalled();
+    expect(handlers.flyOpenGraph).not.toHaveBeenCalled();
   });
   it("sends the link to the browser when the view has no address", async () => {
     const { handlers } = setup();

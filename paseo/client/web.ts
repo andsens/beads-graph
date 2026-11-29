@@ -8,6 +8,7 @@ interface FrameWindow {
 }
 interface FrameElement {
   readonly contentWindow: FrameWindow | null;
+  getClientRects(): { readonly length: number };
 }
 interface MessageEventLike {
   readonly source: unknown;
@@ -16,8 +17,16 @@ interface MessageEventLike {
 }
 declare const window: {
   addEventListener(type: "message", listener: (event: MessageEventLike) => void): void;
+  addEventListener(type: "blur", listener: () => void): void;
   removeEventListener(type: "message", listener: (event: MessageEventLike) => void): void;
+  removeEventListener(type: "blur", listener: () => void): void;
 };
+declare const document: { readonly activeElement: unknown };
+
+/** True while the frame is laid out: a tab in the background or a workspace not shown is display: none. */
+export function frameShown(frame: Pick<FrameElement, "getClientRects"> | null): boolean {
+  return Boolean(frame && frame.getClientRects().length > 0);
+}
 
 /** True where an embedded view can run: Paseo on desktop and in the browser. */
 export const canEmbed = Platform.OS === "web";
@@ -28,16 +37,34 @@ export interface EmbeddedViewProps {
   onMessage(data: unknown): void;
   /** Receives the function that posts to the frame, and null when the frame goes. */
   onPoster(post: ((message: unknown) => void) | null): void;
+  /** Receives whether the frame is on screen, as a function, and null when the frame goes. */
+  onShown?(shown: (() => boolean) | null): void;
+  /** Called when the user clicks into the frame. */
+  onUsed?(): void;
 }
 
 /**
  * The view in an iframe, with postMessage both ways. Web only: elsewhere it renders nothing, so
  * callers check `canEmbed` and show their own fallback.
  */
-export function EmbeddedView({ url, onMessage, onPoster }: EmbeddedViewProps): ReactElement | null {
+export function EmbeddedView({ url, onMessage, onPoster, onShown, onUsed }: EmbeddedViewProps): ReactElement | null {
   const frame = useRef<FrameElement | null>(null);
-  const handlers = useRef({ onMessage, onPoster });
-  handlers.current = { onMessage, onPoster };
+  const handlers = useRef({ onMessage, onPoster, onShown, onUsed });
+  handlers.current = { onMessage, onPoster, onShown, onUsed };
+
+  useEffect(() => {
+    if (!canEmbed) return;
+    // A click into the frame moves the focus there: the app window blurs with the frame active.
+    const blur = () => {
+      if (frame.current && document.activeElement === frame.current) handlers.current.onUsed?.();
+    };
+    window.addEventListener("blur", blur);
+    handlers.current.onShown?.(() => frameShown(frame.current));
+    return () => {
+      window.removeEventListener("blur", blur);
+      handlers.current.onShown?.(null);
+    };
+  }, []);
 
   useEffect(() => {
     if (!canEmbed) return;

@@ -42,8 +42,15 @@ app and in Paseo on the web, not from a `paseo://` URL.
 Chat links (aim-fal.5): an agent links to a node with the view's own URL,
 `[aim-fal.5](http://127.0.0.1:8730/?focus=aim-fal.5)` (any of scope, repo, id, focus; the core's MCP
 server instructions give each agent the address it reached the core on). A click on such a link
-anywhere in the app opens the screen with those params when the link's origin is the view this
-plugin shows, and the browser otherwise; without the plugin, Paseo opens it in the browser. Paseo
+anywhere in the app that points at the view this plugin shows flies a graph already open in that
+window to the link's `focus` through host focus (select and side panel on arrival, as in
+aim-fal.50): of the graphs on screen the most recently used one (the panel beside the chat), else
+the most recently used workspace panel, which `openPanel` reveals first (its workspace on that tab;
+the focus waits for the view's `ready`, and goes to the panel that mounts in its place if it
+remounts). Only when no graph is open, or the link has no `focus`, does it open the screen with the
+link's params. A link to another view goes to the browser; without the plugin, Paseo opens it in
+the browser. "On screen" is the frame being laid out (`getClientRects`): a background tab or a
+workspace not shown is `display: none`. "Used" is a click into the frame, or a link flying it. Paseo
 0.18.0 has no contribution for chat links (an agent message sends every http link to
 `openExternalUrl`, `packages/app/src/assistant-file-links/use-file-link.ts`), so the plugin listens
 for clicks on the window in the capture phase, ahead of the app: desktop and web only, and tied to

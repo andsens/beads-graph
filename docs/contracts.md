@@ -225,7 +225,7 @@ Receivers ignore messages with another `source` or a `version` they don't know, 
 | `hello` | `host` (e.g. `"paseo"`), `capabilities`: subset of `open-session`, `start-session`, `send-message`, `sessions`, `reorder` | The host is there and what it can do. The view shows only the controls the host supports. |
 | `sessions` | `sessions`: list of session objects (below) | The full current list; replaces the previous one. Sent after `hello` and on every change. |
 | `placers` | `placers`: list of agent IDs | The placers that still work (running, or waiting for a permission); replaces the previous list. Sent with the `sessions` capability, on every change, and after `sessions` when the list isn't empty. A placer that finished its turn, failed or was archived has left it. The view holds the attention frame of a listed agent (section 6) until it leaves. |
-| `focus` | `nodeId` | Centre on this node (e.g. from the workspace badge). |
+| `focus` | `nodeId` | Fly to this node and open it (e.g. a chat link, aim-fal.5). Paseo holds a focus sent before `ready` and sends it after `hello`. |
 | `theme` | `mode`: `light` or `dark` | The host's theme changed. |
 
 A session object:
