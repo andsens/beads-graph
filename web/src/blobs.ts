@@ -1,6 +1,6 @@
 // Zoomed out, the status rings give way to colour blobs (aim-fal.36, variant A of Anders' choice): every node with a
-// status colour spreads a soft spot in that colour, the spots merge and are cut at a threshold, and the result lies
-// under the nodes as a translucent halo. Where colours meet they share the area by density, except near a node of
+// status colour spreads a soft spot in that colour, the spots add up and fade out softly into the background, and the
+// result lies under the nodes as a translucent glow. Where colours meet they blend by density, except near a node of
 // their own, where the stronger state wins; every node keeps a small core of its own colour (the minimum
 // representation), so a lone orange or red node in a purple cluster still shows at full zoom-out. Nodes out of the
 // scope get faint blobs under the others; a moving ring becomes a pulse of the blob round its node.
@@ -27,23 +27,29 @@ const BOOST = [1, 1, 1.6, 2.2, 2.2, 2.4];
 /** Spot width: 26 layout units, never under 7 px on screen. */
 const SIGMA_WORLD = 26;
 const SIGMA_MIN_PX = 7;
-/** Density (a lone node peaks at 1) where the blob edge lies. */
-const THRESHOLD = 0.35;
-/** The weights count only where a colour's own density reaches this, that is within about 0.75 sigma of its nodes
- *  (20 layout units, 5 px at fit); further out the colours share the area by density alone. So one orange node in a
- *  purple cluster takes about one node's worth of area (Anders, on aim-fal.36: 8b1c6a0 let it take far more). */
+/** The blob fades in over this range of density (a lone node peaks at 1): nothing below FADE_LO, the full colour from
+ *  FADE_HI up, smoothstep on the logarithm between, so the edge melts into the background over about two sigma, also
+ *  round dense clusters (Anders, on aim-fal.36: the threshold edge of b99db6b and before was hard). A lone node:
+ *  95% at its centre, half at 1.45 sigma (where the old edge was), gone at 2.4 sigma. */
+const FADE_LO = 0.06;
+const FADE_HI = 1.6;
+const LOG_LO = Math.log(FADE_LO), LOG_SPAN = Math.log(FADE_HI) - LOG_LO;
+/** The weights count only where a colour's own density reaches CLAIM, that is within about 0.75 sigma of its nodes
+ *  (20 layout units, 5 px at fit), easing in from CLAIM_FROM; further out the colours share the area by density alone.
+ *  So one orange node in a purple cluster takes about one node's worth of area (Anders, on aim-fal.36: 8b1c6a0 let it
+ *  take far more). */
+const CLAIM_FROM = 0.5;
 const CLAIM = 0.75;
-/** Width of the soft edge, in cells: the canvas is scaled up smoothly, so an edge of about a cell reads as smooth
- *  without blurring. */
-const EDGE_CELLS = 1.5;
+/** Where colours meet, each cell mixes them by their weighted density to the fourth power (in field): high enough
+ *  that one colour holds its area, low enough that the border between two is a soft blend. */
 /** Minimum representation: a disk of the node colour around every node, of radius 14 layout units and never under
- *  4 CSS px, so a lone node still shows at fit. */
+ *  4 CSS px, so a lone node still shows at fit; it fades out to 1.8 times that radius. */
 const CORE_WORLD = 14;
 const CORE_MIN_PX = 4;
 /** Out of the scope (aim-fal.28): faint blobs, this much of the in-scope opacity, under the in-scope ones. */
 const DIM_BLOB = 0.4;
-/** Zoomed out, a moving ring pulses as its blob (Anders, on aim-fal.36): the node's own spot (density above PULSE_AT)
- *  brightens and dims by up to this opacity, once per period. A CSS animation on a canvas of its own does it, so the
+/** Zoomed out, a moving ring pulses as its blob (Anders, on aim-fal.36): the node's own spot (fading in from density
+ *  PULSE_AT / 3 to full at PULSE_AT * 1.6) brightens and dims by up to this opacity, once per period. A CSS animation on a canvas of its own does it, so the
  *  compositor runs it and the main thread draws nothing. */
 const PULSE_AT = 0.5;
 const PULSE: Partial<Record<BlobState, { ms: number; a: number }>> = {
@@ -259,12 +265,25 @@ interface Grid {
 type Spot = [number, number, number];
 
 /** Sums the spots of each colour into a density field per colour (left undefined where a colour has no spot). */
-function densities(g: Grid, spots: Spot[]): (Float32Array | undefined)[] {
+/** Scratch buffers, kept between computes so a recompute allocates (and later collects) nothing: with a field of
+ *  600k cells, fresh arrays cost as much as the work. */
+const scratch: Float32Array[] = [];
+function buffer(slot: number, n: number): Float32Array {
+  let b = scratch[slot];
+  if (!b || b.length < n) scratch[slot] = b = new Float32Array(Math.ceil(n * 1.25));
+  const v = b.subarray(0, n);
+  v.fill(0);
+  return v;
+}
+/** Slots: one per colour for densities, one for the total. */
+const TOTAL_SLOT = STATES.length;
+
+function densities(g: Grid, spots: Spot[], pooled = false): (Float32Array | undefined)[] {
   const { gw, gh, N, kr, R } = g;
   const n = 2 * R + 1;
   const dens: (Float32Array | undefined)[] = STATES.map(() => undefined);
   for (const [cx, cy, s] of spots) {
-    const d = (dens[s] ??= new Float32Array(N));
+    const d = (dens[s] ??= pooled ? buffer(s, N) : new Float32Array(N));
     const ya = Math.max(-R, -cy), yb = Math.min(R, gh - 1 - cy);
     const xa = Math.max(-R, -cx), xb = Math.min(R, gw - 1 - cx);
     for (let y = ya; y <= yb; y++) {
@@ -275,56 +294,82 @@ function densities(g: Grid, spots: Spot[]): (Float32Array | undefined)[] {
   return dens;
 }
 
-/** Per cell: the total density, and the colour that takes the cell (-1: none). */
-function field(g: Grid, spots: Spot[]): { total: Float32Array; label: Int8Array } {
+const smooth = (a: number, b: number, v: number) => {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+/** Paints the blobs of `spots` over the image `px`: per cell the colours mixed by their weighted density, faded out by
+ *  the total density, with the cores of the nodes on top. */
+function field(g: Grid, spots: Spot[], colors: [number, number, number][], alphaOf: number[], px: Uint8ClampedArray): void {
   const { gw, gh, N } = g;
-  const dens = densities(g, spots);
-  const total = new Float32Array(N);
-  const label = new Int8Array(N).fill(-1);
-  const best = new Float32Array(N);
-  for (let s = 0; s < STATES.length; s++) {
-    const d = dens[s];
-    if (!d) continue;
-    const w = WEIGHT[s]!;
+  const dens = densities(g, spots, true);
+  const total = buffer(TOTAL_SLOT, N);
+  for (const d of dens) if (d) for (let i = 0; i < N; i++) total[i]! += d[i]!;
+  // Weighted density per colour, in place: the weight eases in near the colour's own nodes (CLAIM).
+  const present = STATES.map((_, s) => s).filter((s) => dens[s]);
+  for (const s of present) {
+    const d = dens[s]!;
+    const w1 = WEIGHT[s]! - 1;
+    if (!w1) continue;
     for (let i = 0; i < N; i++) {
       const v = d[i]!;
-      if (v <= 0) continue;
-      total[i]! += v;
-      // The weight counts near the colour's own nodes only (CLAIM); further out, density alone.
-      const vw = v >= CLAIM ? v * w : v;
-      if (vw > best[i]!) {
-        best[i] = vw;
-        label[i] = s;
+      if (v <= CLAIM_FROM) continue;
+      if (v >= CLAIM) d[i] = v * (w1 + 1);
+      else {
+        const t = (v - CLAIM_FROM) / (CLAIM - CLAIM_FROM);
+        d[i] = v * (1 + w1 * t * t * (3 - 2 * t));
       }
     }
   }
-  // Minimum representation: the core of each node is in the blob, and in its colour unless a stronger one is there.
-  const coreField = THRESHOLD * 1.6;
-  const r = g.core, ri = Math.ceil(r), r2 = r * r;
+  // Minimum representation: round each node, its colour takes over and the blob is there, fading out past the core.
+  const coreField = FADE_HI;
+  const r = g.core, ro = r * 1.8, ri = Math.ceil(ro), r2 = ro * ro;
   for (const [cx, cy, s] of spots) {
+    const d = dens[s]!;
     for (let y = Math.max(-ri, -cy); y <= Math.min(ri, gh - 1 - cy); y++)
       for (let x = Math.max(-ri, -cx); x <= Math.min(ri, gw - 1 - cx); x++) {
-        if (x * x + y * y > r2) continue;
+        const q = x * x + y * y;
+        if (q > r2) continue;
+        const f = 1 - smooth(r, ro, Math.sqrt(q));
+        if (f <= 0) continue;
         const i = (cy + y) * gw + cx + x;
-        if (total[i]! < coreField) total[i] = coreField;
-        if (s > label[i]!) label[i] = s;
+        if (total[i]! < coreField * f) total[i] = coreField * f;
+        d[i]! += 8 * f;
       }
   }
-  return { total, label };
-}
-
-/** How far inside the line where `f` crosses `at` cell `i` lies, as a coverage 0 to 1: the density over its slope
- *  says how many cells a cell lies inside or outside the line, which antialiases the edge. */
-function coverage(f: Float32Array, i: number, gw: number, N: number, at: number): number {
-  const v = f[i]!;
-  const x = i % gw;
-  const dx = (x + 1 < gw ? f[i + 1]! : v) - (x > 0 ? f[i - 1]! : v);
-  const dy = (i + gw < N ? f[i + gw]! : v) - (i >= gw ? f[i - gw]! : v);
-  const slope = Math.max(1e-4, Math.hypot(dx, dy) / 2);
-  let t = 0.5 + (v - at) / slope / EDGE_CELLS;
-  if (t <= 0) return 0;
-  if (t > 1) t = 1;
-  return t * t * (3 - 2 * t);
+  for (let i = 0; i < N; i++) {
+    const v = total[i]!;
+    if (v <= FADE_LO) continue;
+    let fade = 1;
+    if (v < FADE_HI) {
+      const t = (Math.log(v) - LOG_LO) / LOG_SPAN;
+      fade = t * t * (3 - 2 * t);
+    }
+    let sum = 0, r0 = 0, g0 = 0, b0 = 0, a0 = 0;
+    for (const s of present) {
+      const v = dens[s]![i]!;
+      if (v <= 0) continue;
+      const v2 = v * v, p = v2 * v2;
+      const c = colors[s]!;
+      sum += p;
+      r0 += p * c[0];
+      g0 += p * c[1];
+      b0 += p * c[2];
+      a0 += p * alphaOf[s]!;
+    }
+    if (sum <= 0) continue;
+    // Source over what is there (the dim blobs under the ones in scope).
+    const a1 = (a0 / sum) * fade;
+    const o = i * 4;
+    const a2 = px[o + 3]! / 255;
+    const a = a1 + a2 * (1 - a1);
+    const w1 = a1 / a / sum, w2 = (a2 * (1 - a1)) / a;
+    px[o] = r0 * w1 + px[o]! * w2;
+    px[o + 1] = g0 * w1 + px[o + 1]! * w2;
+    px[o + 2] = b0 * w1 + px[o + 2]! * w2;
+    px[o + 3] = a * 255;
+  }
 }
 
 function compute(
@@ -393,29 +438,14 @@ function compute(
   const g2 = canvas.getContext("2d")!;
   const img = g2.createImageData(gw, gh);
   const px = img.data;
-  const top = lit.length ? field(g, lit) : undefined;
-  const under = dim.length ? field(g, dim) : undefined;
-  for (let i = 0; i < N; i++) {
-    let a1 = 0, s1 = -1, a2 = 0, s2 = -1;
-    if (top && (s1 = top.label[i]!) >= 0) a1 = coverage(top.total, i, gw, N, THRESHOLD) * alphaOf[s1]!;
-    if (under && (s2 = under.label[i]!) >= 0) a2 = coverage(under.total, i, gw, N, THRESHOLD) * alphaOf[s2]! * DIM_BLOB;
-    if (a1 <= 0 && a2 <= 0) continue;
-    // Source over: in scope on top.
-    const a = a1 + a2 * (1 - a1);
-    const c1 = s1 >= 0 ? colors[s1]! : colors[0]!, c2 = s2 >= 0 ? colors[s2]! : colors[0]!;
-    const w1 = a1 / a, w2 = (a2 * (1 - a1)) / a;
-    const o = i * 4;
-    px[o] = c1[0] * w1 + c2[0] * w2;
-    px[o + 1] = c1[1] * w1 + c2[1] * w2;
-    px[o + 2] = c1[2] * w1 + c2[2] * w2;
-    px[o + 3] = a * 255;
-  }
+  if (dim.length) field(g, dim, colors, alphaOf.map((a) => a * DIM_BLOB), px);
+  if (lit.length) field(g, lit, colors, alphaOf, px);
   g2.putImageData(img, 0, 0);
 
   // The pulse layers: the own spot of each node whose ring moves, on small canvases, one per group of nearby nodes of
   // one colour, each cut to the box round its spots. The compositor redraws an animated layer every frame: one the
   // size of the view per colour cost headless Chromium about half its frames.
-  const reach = Math.ceil(Math.sqrt(2 * Math.log(1 / (PULSE_AT * 0.5))) * sigma) + 2;
+  const reach = Math.ceil(Math.sqrt(2 * Math.log(3 / PULSE_AT)) * sigma) + 2;
   let used = 0;
   for (const grp of groups(moving, reach)) {
     const s = grp.spots[0]![2];
@@ -435,8 +465,7 @@ function compute(
     const pp = pimg.data;
     const c = colors[s]!, amax = PULSE[STATES[s]!]!.a * 255;
     for (let i = 0; i < pg.N; i++) {
-      if (d[i]! < PULSE_AT * 0.5) continue;
-      const t = coverage(d, i, pw, pg.N, PULSE_AT);
+      const t = smooth(PULSE_AT / 3, PULSE_AT * 1.6, d[i]!);
       if (t <= 0) continue;
       const o = i * 4;
       pp[o] = c[0];
