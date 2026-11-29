@@ -70,12 +70,14 @@ export class Scene {
     this.fallback = fallback;
     for (const id of ids) {
       const m = model.nodes.get(id)!;
-      let start = prev.get(id);
+      // A node with a place of its own shows at once, on the first load too: only a newcomer fades in. A fade needs
+      // frames to finish, and a frame the host doesn't paint yet gets none, which left the whole graph invisible.
+      let start = prev.get(id) ?? this.storedPoint(id);
       if (!start) {
         const anchor = m.satelliteOf ?? m.parent;
         start = (anchor && this.from.get(anchor)) || this.target(id);
         if (!instant) this.born.set(id, now);
-      }
+      } else this.alpha.set(id, 1);
       this.from.set(id, { ...start });
       this.pos.set(id, { ...start });
     }

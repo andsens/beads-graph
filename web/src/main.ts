@@ -681,7 +681,11 @@ function saveCamera(keepalive: boolean): void {
 window.addEventListener("pagehide", () => saveCamera(true));
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") saveCamera(true);
+  else invalidate(); // back on screen: draw what changed while no frames ran
 });
+// The scene canvas is drawn only when something changes. A canvas the browser drops and restores (the GPU process
+// lost its surface) comes back blank: draw it again.
+for (const c of [canvas, overlay]) c.addEventListener("contextrestored", () => invalidate());
 
 const SELECTION_KEY = "beads-graph:selected:";
 function readSelection(): string | undefined {
