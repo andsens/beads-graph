@@ -3,7 +3,7 @@
 import type { Camera } from "./camera";
 import { el, keepFocus } from "./dom";
 import type { Model } from "./model";
-import { nodeRadius } from "./render";
+import { hasBigLabel, labelRow, nodeRadius } from "./render";
 import type { Scene } from "./scene";
 import type { SessionControls } from "./session-controls";
 import type { Session } from "./types";
@@ -13,6 +13,8 @@ const SUMMARY_MAX = 160;
 /** Gap between the node's rim and the card, and the card and the canvas edge, in CSS pixels. */
 const GAP = 12;
 const MARGIN = 8;
+/** Space between the card and the node's label row. */
+const LABEL_CLEAR = 2;
 
 /** The first paragraph of a description, whitespace folded, at most SUMMARY_MAX characters (cut at a word). A
  *  paragraph that opens with the title loses it: the node already shows the title. */
@@ -59,7 +61,8 @@ export class Card {
       more.addEventListener("click", () => this.actions.more(id));
       const parts = [
         summary ? el("p", { class: "summary" }, summary) : null,
-        this.controls.block(id, m.node.ready, !!m.node.blocked, sessions),
+        // More than two sessions: one line each, so the card stays short (it never scrolls).
+        this.controls.block(id, m.node.ready, !!m.node.blocked, sessions, sessions.length > 2),
         this.controls.notice(id),
         el("footer", {}, more),
       ].filter((c): c is HTMLElement => !!c);
@@ -68,8 +71,10 @@ export class Card {
     this.root.hidden = false;
   }
 
-  /** Beside the node, on its right unless that runs past the canvas edge, then on its left; kept inside the canvas
-   *  vertically. Hidden while the node is out of view. Called after every frame that moved the camera or the scene. */
+  /** Beside the node, on its right unless that runs past the canvas edge, then on its left, and above the row of the
+   *  node's title label (its bottom edge at the label's top), so it covers neither the node nor its label; below the
+   *  label row where there is no room above. Hidden while the node is out of view. Called after every frame that
+   *  moved the camera or the scene. */
   place(cam: Camera, scene: Scene): void {
     if (!this.id || this.root.hidden) return;
     const m = scene.model?.nodes.get(this.id);
@@ -86,9 +91,13 @@ export class Card {
     const flip = left + w > cam.width - MARGIN && p.x - r - GAP - w >= MARGIN;
     if (flip) left = p.x - r - GAP - w;
     left = Math.max(MARGIN, Math.min(left, cam.width - w - MARGIN));
-    const top = Math.max(MARGIN, Math.min(p.y - Math.min(h / 2, 28), cam.height - h - MARGIN));
+    const row = labelRow(r, hasBigLabel(m));
+    let top = p.y + row.top - LABEL_CLEAR - h;
+    if (top < MARGIN) top = p.y + row.bottom + LABEL_CLEAR;
+    top = Math.max(MARGIN, Math.min(top, cam.height - h - MARGIN));
     this.root.style.left = `${Math.round(left)}px`;
     this.root.style.top = `${Math.round(top)}px`;
     this.root.dataset.side = flip ? "left" : "right";
+    this.root.dataset.node = `${Math.round(p.x)},${Math.round(p.y)},${r.toFixed(1)}`;
   }
 }

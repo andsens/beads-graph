@@ -22,6 +22,9 @@ pub struct Node {
     pub description: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
+    /// The acceptance criteria as the tracker holds them (br: markdown, usually a `- [ ]` checklist)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acceptance: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
     /// Open, unblocked and not deferred, as the tracker itself decides it
@@ -103,6 +106,7 @@ pub struct NewIssue {
     pub description: Option<String>,
     pub parent: Option<String>,
     pub labels: Vec<String>,
+    pub acceptance: Option<String>,
 }
 
 /// Reads the graph and writes only through the tracker's own interface.
@@ -204,6 +208,7 @@ mod tests {
             labels: labels.iter().map(|l| l.to_string()).collect(),
             description: None,
             notes: None,
+            acceptance: None,
             parent: parent.map(Into::into),
             ready: true,
             blocked: false,

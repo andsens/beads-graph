@@ -126,13 +126,16 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
 .sessions ul { display: grid; gap: 8px; margin-bottom: 8px !important; }
 .session { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
 .session-head { display: flex; align-items: center; gap: 6px; }
-.session-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-head button { flex: none; }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--s-idle); flex: none; }
 .dot.s-running { background: var(--s-running); }
 .dot.s-waiting { background: var(--s-waiting); }
 .dot.s-failed { background: var(--s-failed); }
 .dot.s-done { background: var(--s-done); }
-.send { display: flex; gap: 6px; margin-top: 6px; align-items: flex-end; }
+.send { display: flex; gap: 6px; margin-top: 6px; align-items: flex-end; min-width: 0; }
+.send textarea { min-width: 0; box-sizing: border-box; resize: vertical; }
+.send button { flex: none; }
 .send textarea {
   flex: 1; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
   padding: 4px 6px; resize: vertical;
@@ -158,7 +161,7 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
 .comment.steering { border-left: 3px solid var(--s-waiting); border-top: none; padding-left: 8px; }
 .comment button { margin-top: 4px; }
 #card {
-  position: fixed; width: min(300px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; z-index: 5;
+  position: fixed; width: min(300px, calc(100vw - 16px)); box-sizing: border-box; overflow: visible; z-index: 5;
   background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; box-shadow: var(--shadow);
 }
 #card[hidden] { display: none; }
@@ -166,3 +169,20 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
 #card h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 8px 0 4px; }
 #card ul { margin: 0; padding: 0; list-style: none; }
 #card footer { margin-top: 8px; display: flex; justify-content: flex-end; }
+/* No scrollbars on the card: everything wraps to its width, the card grows in height (aim-fal.33). */
+#card * { box-sizing: border-box; max-width: 100%; }
+#card .session-title { white-space: normal; overflow-wrap: anywhere; }
+#card .session-head { align-items: flex-start; }
+#card .session-head .dot { margin-top: 5px; }
+#card .sessions ul { gap: 6px; grid-template-columns: minmax(0, 1fr); }
+#card .session { min-width: 0; }
+#card .session.compact { padding: 3px 6px; }
+#card .session.compact .session-head { align-items: center; }
+#card .session.compact .session-head .dot { margin-top: 0; }
+#card .session.compact .session-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#card .session.compact .state { color: var(--muted); font-size: 12px; flex: none; }
+#card .session-head button { padding-left: 6px; padding-right: 6px; }
+.acceptance li.item label { display: flex; gap: 6px; align-items: flex-start; }
+.acceptance li.item input { margin: 3px 0 0; flex: none; }
+.acceptance li.item.done span { color: var(--muted); }
+.acceptance li { padding: 1px 0; }

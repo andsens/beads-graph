@@ -25,6 +25,7 @@
           "notes": { "type": "string", "minLength": 1 },
           "parent": { "type": "string", "minLength": 1 },
           "ready": { "type": "boolean" },
+          "acceptance": { "type": "string" },
           "blocked": { "type": "boolean", "const": true }
         }
       }

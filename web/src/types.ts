@@ -13,6 +13,8 @@ export interface GraphNode {
   labels?: string[];
   description?: string;
   notes?: string;
+  /** The acceptance criteria as the tracker holds them, usually a `- [ ]` checklist; left out when empty. */
+  acceptance?: string;
   parent?: string;
 }
 

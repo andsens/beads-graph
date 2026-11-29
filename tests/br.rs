@@ -33,6 +33,7 @@ fn graph() {
     let b = create(t, "step b", |i| {
         i.parent = Some(epic.clone());
         i.description = Some("the second step".into());
+        i.acceptance = Some("- [ ] one\n- [x] two".into());
     });
     let other = create(t, "elsewhere", |i| i.labels = vec![repo_label("andsens/y")]);
     t.add_edge(&b, &a, None).unwrap();
@@ -43,6 +44,8 @@ fn graph() {
     let nb = node(&g, &b);
     assert_eq!(nb.parent.as_deref(), Some(epic.as_str()));
     assert_eq!(nb.description.as_deref(), Some("the second step"));
+    assert_eq!(nb.acceptance.as_deref(), Some("- [ ] one\n- [x] two"));
+    assert_eq!(node(&g, &a).acceptance, None, "acceptance is left out when empty");
     assert!(!nb.ready, "step b is blocked: {nb:?}");
     assert!(nb.blocked, "step b not in br's blocked set: {nb:?}");
     assert!(node(&g, &a).ready);

@@ -34,14 +34,29 @@ export class SessionControls {
   /** `changed` runs after a held-back message was filed (or failed): the views showing the node render again. */
   constructor(private host: Host, private changed: (nodeId: string) => void) {}
 
-  /** The sessions on a node and the start control, or null when there is nothing to show. */
-  block(nodeId: string, ready: boolean, blocked: boolean, sessions: Session[]): HTMLElement | null {
+  /** Compact rows whose steering box was opened, per session. */
+  private expanded = new Set<string>();
+
+  /** The sessions on a node and the start control, or null when there is nothing to show. `compact`: one line per
+   *  session (state, Open, Message), the steering box only for the rows whose Message was pressed, so many sessions
+   *  stay short instead of scrolling. */
+  block(nodeId: string, ready: boolean, blocked: boolean, sessions: Session[], compact = false): HTMLElement | null {
     if (!this.host.embedded || !this.host.name) return null;
     const items = sessions.map((s) => {
       const open = this.host.can("open-session") ? el("button", { class: "secondary" }, "Open") : null;
       open?.addEventListener("click", () => this.host.openSession(s.id));
+      const showForm = !compact || this.expanded.has(s.id) || !!this.drafts.get(s.id);
+      let toggle: HTMLElement | null = null;
+      if (compact && this.host.can("send-message")) {
+        toggle = el("button", { class: "secondary", title: blocked ? "File a message on the issue" : "Message this session" }, showForm ? "Hide" : "Message");
+        toggle.addEventListener("click", () => {
+          if (showForm) this.expanded.delete(s.id);
+          else this.expanded.add(s.id);
+          this.changed(nodeId);
+        });
+      }
       let form: HTMLElement | null = null;
-      if (this.host.can("send-message")) {
+      if (this.host.can("send-message") && showForm) {
         const placeholder = blocked
           ? "The node is blocked: a message goes to the issue as a comment (Ctrl+Enter)"
           : "Message to this session (Ctrl+Enter sends)";
@@ -70,17 +85,28 @@ export class SessionControls {
         });
         form = el("div", { class: "send" }, ta, send);
       }
+      const state = SESSION_TEXT[s.state] ?? s.state;
+      if (compact) {
+        return el(
+          "li",
+          { class: "session compact", title: `${s.title || s.id} · ${state} · ${s.harness} · ${s.where}` },
+          el("div", { class: "session-head" }, el("span", { class: `dot s-${s.state}` }), el("span", { class: "session-title" }, s.title || s.id), el("span", { class: "state" }, state), toggle, open),
+          form,
+        );
+      }
       return el(
         "li",
         { class: "session" },
         el("div", { class: "session-head" }, el("span", { class: `dot s-${s.state}` }), el("span", { class: "session-title" }, s.title || s.id), open),
-        el("div", { class: "muted small" }, `${SESSION_TEXT[s.state] ?? s.state} · ${s.harness} · ${s.where}`),
+        el("div", { class: "muted small" }, `${state} · ${s.harness} · ${s.where}`),
         form,
       );
     });
     let start: HTMLElement | null = null;
     if (this.host.can("start-session") && ready) {
-      start = el("button", {}, "Start a session");
+      // With a live session on the node, a start makes another one: say so (Anders, on aim-fal.33).
+      const live = sessions.some((x) => x.state !== "done");
+      start = el("button", {}, live ? "Start new session" : "Start a session");
       start.addEventListener("click", () => this.host.startSession(nodeId));
     }
     if (!items.length && !start) return null;

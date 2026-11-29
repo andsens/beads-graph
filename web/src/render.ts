@@ -36,6 +36,13 @@ export function nodeRadius(m: ModelNode): number {
   return r;
 }
 
+/** The row a node's title label takes below the node, from the node's centre, in CSS pixels: `r` is the node's
+ *  screen radius, `big` the larger label of a sun. The card keeps clear of it. */
+export function labelRow(r: number, big = false): { top: number; bottom: number } {
+  const top = r + 3;
+  return { top, bottom: top + (big ? 16 : 14) };
+}
+
 function screenRadius(m: ModelNode, cam: Camera): number {
   return Math.max(2, nodeRadius(m) * cam.k);
 }
@@ -666,9 +673,14 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
 }
 
 /** The order labels claim room in, and their style; the selected and hovered node go first whatever this says. */
+/** A sun (a root with children) gets the larger label. */
+export function hasBigLabel(m: ModelNode): boolean {
+  return !m.faded && !m.parent && !m.satelliteOf && m.children.length > 0;
+}
+
 function labelPriority(m: ModelNode, st: RenderState): number {
   if (m.faded) return 9;
-  if (!m.parent && !m.satelliteOf && m.children.length > 0) return 1;
+  if (hasBigLabel(m)) return 1;
   if (st.sessions.has(m.node.id) || m.waitsOnMe) return 2;
   switch (m.visual) {
     case "active": return 3;
@@ -732,8 +744,8 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
     // The selected or hovered node gets its ID to the right, as in the session tabs; the title stays put (aim-fal.35).
     const suffix = focus ? ` (${m.node.id})` : "";
     const sw = suffix ? textWidth(ctx, font, suffix) : 0;
-    const h = big ? 16 : 14;
-    const box: [number, number, number, number] = [c.x - w / 2 - 2, c.y + r + 3, c.x + w / 2 + sw + 2, c.y + r + 3 + h];
+    const row = labelRow(r, big);
+    const box: [number, number, number, number] = [c.x - w / 2 - 2, c.y + row.top, c.x + w / 2 + sw + 2, c.y + row.bottom];
     const hit = (k: number) => grid.get(k)?.some((q) => box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1]);
     if (!focus && cells(box, hit)) continue;
     cells(box, (k) => {

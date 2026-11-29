@@ -915,6 +915,7 @@ mod tests {
             labels: vec![],
             description: None,
             notes: None,
+            acceptance: None,
             parent: parent.map(Into::into),
             ready: false,
             blocked: false,

@@ -58,6 +58,7 @@ impl NewNote {
             description: Some(description),
             parent: Some(parent.into()),
             labels: vec![LABEL.into(), account(graph, node).to_string()],
+            acceptance: None,
         }
     }
 }

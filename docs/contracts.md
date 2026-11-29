@@ -45,7 +45,9 @@ What the core serves at `GET /api/graph` and what `beads-graph dump` prints. Sch
 ```
 
 - `id`, `title`, `type`, `status`, `priority`, `ready` are always present. `assignee`, `labels`, `description`,
-  `notes`, `parent` are left out when empty.
+  `notes`, `acceptance`, `parent` are left out when empty.
+- `acceptance`: the acceptance criteria as the tracker holds them (br: markdown, usually a `- [ ]` / `- [x]`
+  checklist). The view shows them read-only.
 - `type`: the tracker's issue type (`task`, `bug`, `feature`, `epic`, `decision`, `chore`, `docs`, `question`, …).
   Unknown values are allowed; show them like `task`.
 - `status`: `open`, `in_progress`, `blocked`, `deferred`, `closed`, or a project-defined one. `closed` is done.

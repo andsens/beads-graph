@@ -235,6 +235,7 @@ impl Tracker for BrTracker {
                     assignee: issue.assignee.filter(|s| !s.is_empty()),
                     description: issue.description.filter(|s| !s.is_empty()),
                     notes: issue.notes.filter(|s| !s.is_empty()),
+                    acceptance: issue.acceptance_criteria.filter(|s| !s.trim().is_empty()),
                     parent,
                 });
             }
@@ -289,6 +290,7 @@ impl Tracker for BrTracker {
                     description: issue.description.clone().filter(|s| !s.is_empty()),
                     parent: issue.parent.clone().filter(|s| !s.is_empty()),
                     labels: issue.labels.clone(),
+                    acceptance_criteria: issue.acceptance.clone().filter(|s| !s.is_empty()),
                     ..CreateArgs::default()
                 };
                 res.storage.set_pending_event_attribution(attribution());

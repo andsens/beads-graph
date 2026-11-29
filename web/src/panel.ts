@@ -22,6 +22,47 @@ const STATUS_TEXT: Record<string, string> = {
   deferred: "deferred",
 };
 
+/** A checklist item of the acceptance criteria, or a line of other text. */
+export type AcceptanceLine = { item: true; done: boolean; text: string } | { item: false; text: string };
+
+/** The acceptance criteria as lines: `- [ ]`, `- [x]` (also `*`, `+` and `1.` bullets) become items, an indented
+ *  line after an item continues it, anything else stays text. */
+export function acceptanceLines(text: string): AcceptanceLine[] {
+  const out: AcceptanceLine[] = [];
+  for (const raw of text.split("\n")) {
+    const m = /^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]\s?(.*)$/.exec(raw);
+    const last = out[out.length - 1];
+    if (m) out.push({ item: true, done: m[1] !== " ", text: m[2]!.trim() });
+    else if (last?.item && /^\s+\S/.test(raw)) last.text += ` ${raw.trim()}`;
+    else if (raw.trim()) out.push({ item: false, text: raw.trim() });
+  }
+  return out;
+}
+
+/** The acceptance criteria as a read-only checklist. */
+function acceptanceBlock(text: string | undefined): HTMLElement | null {
+  const lines = text ? acceptanceLines(text) : [];
+  if (!lines.length) return null;
+  const items = lines.filter((l) => l.item);
+  const done = items.filter((l) => l.item && l.done).length;
+  const title = items.length ? `Acceptance (${done} of ${items.length})` : "Acceptance";
+  return el(
+    "section",
+    { class: "acceptance" },
+    el("h3", {}, title),
+    el(
+      "ul",
+      {},
+      ...lines.map((l) => {
+        if (!l.item) return el("li", { class: "text" }, l.text);
+        const box = el("input", { type: "checkbox", disabled: "", "aria-label": l.done ? "done" : "open" });
+        box.checked = l.done;
+        return el("li", { class: l.done ? "item done" : "item" }, el("label", {}, box, el("span", {}, l.text)));
+      }),
+    ),
+  );
+}
+
 export class Panel {
   /** The comments of the shown node, fetched again for every new graph (a filed comment changes the graph). */
   private comments: { id: string; model: Model; list?: Comment[] } | undefined;
@@ -125,6 +166,7 @@ export class Panel {
       sessBlock,
       notice,
       n.description ? el("section", {}, el("h3", {}, "Description"), el("div", { class: "text" }, n.description)) : null,
+      acceptanceBlock(n.acceptance),
       n.notes ? el("section", {}, el("h3", {}, "Notes"), el("div", { class: "text" }, n.notes)) : null,
       commentBlock,
       relList("Depends on", deps.map((e) => ({ other: e.to, type: e.type }))),
