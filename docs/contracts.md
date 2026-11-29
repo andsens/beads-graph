@@ -54,7 +54,9 @@ What the core serves at `GET /api/graph` and what `beads-graph dump` prints. Sch
   lists it); left out otherwise. The view never computes it itself either.
 - An edge points from the issue that depends to the one it depends on. `type`: `blocks` (only these define
   dependency depth), `parent-child` (from child to parent; mirrors `parent`), `related`, `supersedes`,
-  `duplicates`, `waits-for`, `caused-by`, or others. Unknown types are drawn like `related`.
+  `duplicates`, `waits-for`, `caused-by`, or others. Unknown types are drawn like `related`. The view draws
+  `related` and the other types only while one of their ends is selected or hovered; `blocks` and `parent-child`
+  always (aim-fal.22).
 - Labels with meaning: `acct:<account>` (whose work), `repo:<owner>--<name>` (which repository; `/` can't be in a
   label), `idea` (an idea, not yet a plan), `open-decision` (a decision waiting on someone).
 - "Waits on Anders" in the view means `assignee == "anders"` and status not `closed`. The name comes from the view's
@@ -262,7 +264,7 @@ tool descriptions. They are the place to change how agents lay out the graph; `s
 | `layout_place` | `positions`: issue ID to `{x, y}` | stores them with `pinned: true` and no `auto`; `placed` (a count) and `checks` for those nodes |
 | `layout_move` | `ids`, `dx`, `dy`, `subtree` (default false: with it, each node's descendants through `parent` move too) | adds `dx`, `dy` to their stored positions, `pinned: true` and no `auto`; `moved` (a count), `skipped` (named nodes without a position) and `checks` for the moved nodes |
 
-| `layout_metrics` | the nodes, named as for `layout_read`, at most 5000 | text only, a few lines: how many nodes and which are unplaced, their bounds, `overlaps` and `crossings` (each listed, at most 12, then a count of the rest), the tightest rim-to-rim gaps to the nearest placed node (8, each pair once), the number and mean length of the edges at them and the 5 longest |
+| `layout_metrics` | the nodes, named as for `layout_read`, at most 5000 | text only, a few lines: how many nodes and which are unplaced, their bounds, `overlaps` and `crossings` (each listed, at most 12, then a count of the rest), the tightest rim-to-rim gaps to the nearest placed node (8, each pair once), the number and mean length of the parent and `blocks` edges at them and the 5 longest |
 | `layout_render` | the nodes, named as for `layout_read`, and `margin` (default 60) and `size` (long edge in pixels, 200 to 1200, default 560) | a PNG (image content) and a line of text with the counts and the key. Crops to `region`, else to the named nodes' bounds grown by `margin`, at least 200 units on the long edge. Schematic: white ground, node shapes by type (circle task and others, square feature, thick circle epic, diamond decision), fill by status (blue in progress, grey done, light grey deferred, white otherwise), edges as straight lines (arrow at the blocker for `blocks`, grey for parent links, dashed for the rest); the named nodes in full with their IDs (a prefix they all share left out and named in the footer), other placed nodes in the region lighter and without IDs, nodes in an overlap ringed red, the region's coordinates in the footer. No glow, no session marks. Text is DejaVu Sans, embedded (assets/) |
 
 An image costs the agent about one token per 28 × 28 pixels (Anders, D, 2026-11-29), so `layout_metrics` is the first
@@ -272,7 +274,8 @@ check and the render the second.
 
 `checks`: `overlaps`, pairs of nodes (`a`, `b`, `distance`, `needed`) closer than their radii plus 20 units (8 between a
 decision and a node it shares an edge with); `crossings`, pairs of edges (`a`, `b`, each `[from, to]`) whose straight
-lines between centres cross, edges sharing an end excepted; `unplaced`, named nodes without a position. A check covers
+lines between centres cross, edges sharing an end excepted, of the edges the view always draws: `parent-child` and
+`blocks` (aim-fal.22; `related` and every other type show only for a selected or hovered node); `unplaced`, named nodes without a position. A check covers
 the named nodes against every placed node and their edges against every edge with both ends placed.
 
 `radius` is the one the view draws (web/src/render.ts, `nodeRadius`): task 8, feature 11, epic 15, 5 more at the top

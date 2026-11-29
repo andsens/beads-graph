@@ -120,11 +120,13 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   }
   ctx.globalAlpha = 1;
 
-  // Graph edges: blocks solid with an arrow towards the dependent (work flows outwards), the rest dashed.
+  // Graph edges: blocks solid with an arrow towards the dependent (work flows outwards), the rest dashed and only at
+  // the selected or hovered node (aim-fal.22: they carry the least structure and made most of the clutter).
   // Batched into one path per style and opacity.
   const groups = new Map<string, { blocks: boolean; alpha: number; lines: number[]; arrows: number[] }>();
   for (const e of model.edges) {
     if (e.type === "parent-child") continue;
+    if (e.type !== "blocks" && !isFocused(st, e.from) && !isFocused(st, e.to)) continue;
     const from = model.nodes.get(e.from)!;
     const to = model.nodes.get(e.to)!;
     const a = S(e.to);
@@ -698,4 +700,9 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
     ctx.fillText(text, c.x, box[1]);
   }
   ctx.globalAlpha = 1;
+}
+
+/** The selected or hovered node: the one whose related edges show (aim-fal.22). */
+function isFocused(st: { selected?: string; hovered?: string }, id: string): boolean {
+  return st.selected === id || st.hovered === id;
 }

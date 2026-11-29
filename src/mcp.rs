@@ -54,7 +54,8 @@ you were asked to reorder.
 the width of a small group (about 150 units).
 
 The checks: `overlaps` lists node pairs closer than rule 4 allows, `crossings` the edge pairs whose straight lines \
-cross. Every place and move answers with the checks for the nodes it touched. Aim for no overlaps; crossings \
+cross. Only parent and `blocks` edges count: the view draws `related` and other edges only for a selected or hovered \
+node, so rule 5 is about parent and `blocks` edges. Every place and move answers with the checks for the nodes it touched. Aim for no overlaps; crossings \
 that remain should be the ones you couldn't avoid. To check a group as a whole, layout_metrics gives the numbers \
 as text; layout_render draws a small picture, for when the numbers don't tell you enough.";
 
@@ -143,7 +144,7 @@ fn tools() -> Value {
             "title": "Measure the layout",
             "description": "\
     The layout's numbers for some nodes, as a few lines of text: how many are placed, their bounds, the overlaps and \
-    edge crossings at them, the tightest gaps between rims, and the longest edges. The cheapest way to check your work: \
+    crossings of parent and blocks edges at them, the tightest gaps between rims, and the longest of those edges. The cheapest way to check your work: \
     use it after placing or moving, and render only when the numbers don't tell you enough. Name the nodes as for \
     layout_read.",
             "inputSchema": {

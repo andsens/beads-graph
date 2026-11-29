@@ -44,4 +44,5 @@ The address is the deep link (`history.replaceState`): `scope`, `repo`, `id` and
 nodes, open a system ("Its system alone" in the details) or go back to "Everything".
 
 Controls: drag the background to pan, wheel or pinch to zoom, `+` `-` `0` (fit), arrows, `Esc`; click a node for
-details, drag it to pin it; the minimap pans.
+details, drag it to pin it; the minimap pans. `related` edges (and other types but `blocks` and parent links)
+show only at the selected or hovered node (aim-fal.22).

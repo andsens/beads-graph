@@ -443,7 +443,8 @@ pub fn read(shape: &Shape, layout: &Layout, ids: &[String], margin: Option<f64>)
 
 /// The overlaps and crossings that involve `ids`: each of them against every placed node, each edge at one of them
 /// against every edge whose ends are placed. Edges are taken as straight lines between centres, which is how the view
-/// draws most of them.
+/// draws most of them. Only the edges the view always draws count: parent-child and blocks. The rest (related and
+/// the like) show only for a selected or hovered node (aim-fal.22).
 pub fn checks(shape: &Shape, layout: &Layout, ids: &[String]) -> Checks {
     let pos = |id: &str| layout.positions.get(id).filter(|p| p.is_valid()).copied();
     let focus: BTreeSet<&str> = ids.iter().map(String::as_str).collect();
@@ -499,7 +500,7 @@ pub fn checks(shape: &Shape, layout: &Layout, ids: &[String]) -> Checks {
 
     // Crossings: each placed edge once, undirected, parent links included once
     let mut segments: BTreeMap<(&str, &str), (Position, Position)> = BTreeMap::new();
-    for e in &shape.graph.edges {
+    for e in shape.graph.edges.iter().filter(|e| drawn_always(&e.kind)) {
         let (Some(a), Some(b)) = (pos(&e.from), pos(&e.to)) else {
             continue;
         };
@@ -532,6 +533,11 @@ pub fn checks(shape: &Shape, layout: &Layout, ids: &[String]) -> Checks {
         }
     }
     out
+}
+
+/// Whether the view draws edges of this kind without a selection: parent-child and blocks (aim-fal.22)
+pub fn drawn_always(kind: &str) -> bool {
+    kind == "parent-child" || kind == "blocks"
 }
 
 /// The checks and distances for `ids` as a few lines of text: cheaper for an agent to read than JSON or an image
@@ -611,11 +617,12 @@ pub fn metrics(shape: &Shape, layout: &Layout, ids: &[String]) -> String {
             let _ = write!(s, "\n  {a} {b}: {g:.0}");
         }
     }
-    // Long edges pull the eye across the graph: the longest at the asked nodes
+    // Long edges pull the eye across the graph: the longest at the asked nodes, of those drawn by default
     let asked: HashSet<&str> = ids.iter().map(String::as_str).collect();
     let mut lens: Vec<(f64, &str, &str, &str)> = shape
         .edges()
         .iter()
+        .filter(|e| drawn_always(&e.kind))
         .filter(|e| asked.contains(e.from.as_str()) || asked.contains(e.to.as_str()))
         .filter_map(|e| {
             let (a, b) = (pos(&e.from)?, pos(&e.to)?);
@@ -947,7 +954,11 @@ mod tests {
                 .iter()
                 .map(|id| node(id, "task", None))
                 .collect(),
-            edges: vec![edge("a", "b", "blocks"), edge("c", "d", "related")],
+            edges: vec![
+                edge("a", "b", "blocks"),
+                edge("c", "d", "parent-child"),
+                edge("e", "c", "related"),
+            ],
         };
         let s = Shape::new(&g);
         let l = layout(&[
@@ -958,6 +969,7 @@ mod tests {
             ("e", 10.0, 0.0),
         ]);
         let c = checks(&s, &l, &["a".into()]);
+        // e-c crosses a-b too, but related edges aren't drawn by default and don't count
         assert_eq!(c.crossings.len(), 1);
         assert_eq!(c.overlaps.len(), 1);
         assert_eq!(
