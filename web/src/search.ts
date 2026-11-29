@@ -89,8 +89,9 @@ function scoreToken(m: ModelNode, t: string): { score: number; field?: string; t
   return inside ?? { score: 0 };
 }
 
-/** The nodes that match every word of the query, best first: an exact ID on top, then every issue that isn't done
- *  before every done one (Anders: "way lower than anything else"), then by score, in scope before outside it, and
+/** The nodes that match every word of the query, best first: an exact ID on top, even of a done issue (Anders: "keep
+ *  it top"), then every issue that isn't done before every done one ("way lower than anything else"), then every one
+ *  in the current scope before every one outside it ("Inside current project matches higher"), then by score and
  *  graph order. Without a match of all words, the IDs and titles that hold the query's characters in
  *  order (typos of omission, "afl48" for aim-fal.48). */
 export function search(model: Model, query: string): Match[] {
@@ -120,7 +121,7 @@ export function search(model: Model, query: string): Match[] {
   }
   const exact = exactId(model, query);
   const done = (m: ModelNode) => +(m.visual === "done");
-  out.sort((a, b) => +(b.id === exact) - +(a.id === exact) || done(a.m) - done(b.m) || b.score - a.score || +a.m.dim - +b.m.dim || a.m.order - b.m.order);
+  out.sort((a, b) => +(b.id === exact) - +(a.id === exact) || done(a.m) - done(b.m) || +a.m.dim - +b.m.dim || b.score - a.score || a.m.order - b.m.order);
   return out.map(({ id, score, snippet }) => ({ id, score, snippet }));
 }
 
@@ -147,7 +148,7 @@ function marked(text: string, ts: string[]): (Node | string)[] {
 
 export interface SearchActions {
   model(): Model | undefined;
-  /** A match picked from the dropdown, or a pasted exact ID: select the node and open its side panel. */
+  /** A match picked from the dropdown: select the node and open its side panel. */
   go(id: string): void;
 }
 
@@ -166,14 +167,8 @@ export class Search {
         if (document.activeElement !== input) this.close();
       }, 150);
     });
-    input.addEventListener("paste", () => {
-      // A pasted ID jumps straight away; the value is there after the event.
-      window.setTimeout(() => {
-        const model = actions.model();
-        const id = model && exactId(model, input.value);
-        if (id) this.go(id);
-      });
-    });
+    // A paste fires "input" too: a pasted ID fills the box and lists matches like typing, the exact ID on top
+    // (Anders: "exact ID is just the top match now").
     input.addEventListener("keydown", (e) => this.key(e));
     list.addEventListener("mousedown", (e) => e.preventDefault());
   }
