@@ -2,9 +2,11 @@
 // (aim-fal.45).
 //
 // The log: a highlight out of view gets an entry, the newest last, and keeps it after it ran out, then marked ended.
-// The ended entries clear 10 s after the next interaction with the graph (a press or a wheel on it). A click on an
-// entry pans and zooms to its box and puts the log back to waiting: the ended entries then clear 10 s after the
-// interaction that follows. An entry's "x" drops the entry and its highlight; "Clear all" does that for every entry.
+// The ended entries clear 10 s after the next interaction with the graph (the mouse moving over it, a press, a wheel).
+// A click on an entry pans and zooms to its box and puts the log back to waiting: the ended entries then clear 10 s
+// after the interaction that follows. An entry's "x" drops the entry and ends its highlight in every view; "Clear all"
+// drops every entry and ends every highlight (Anders: "Everywhere", "All"). The collapse button folds the log to the
+// right into one button with the number of entries, which opens it again.
 //
 // A placer note: a click pans and zooms to the frame, then the note fades, as it does when the frame comes into view or
 // the placer finishes. After its "x" a placer gets a note again only once it runs again.
@@ -32,19 +34,24 @@ interface Shown {
 export interface NotesHost {
   /** Pans and zooms to a target. */
   go(t: Target): void;
-  /** Ends the highlight `key` (an "x" or "Clear all" in the log). */
+  /** Ends the highlight `key`, in every view (an "x" in the log). */
   end(key: string): void;
+  /** Ends every highlight, in every view ("Clear all"). */
+  endAll(): void;
 }
 
 export class Notes {
   private log: HTMLElement;
   private entries: HTMLElement;
   private clearAll: HTMLButtonElement;
+  private collapse: HTMLButtonElement;
+  /** The folded log: an icon with the number of entries. */
+  private expand: HTMLButtonElement;
   private placerRoot: HTMLElement;
   /** The log, by highlight key, oldest first. */
   private logged = new Map<string, Shown>();
   private placers = new Map<string, Shown>();
-  /** Highlights dropped from the log, and placers closed with "x": no note for them. */
+  /** Placers closed with "x": no note for them. */
   private dismissed = new Set<string>();
   /** Ended entries due to clear, and the timer that clears them. */
   private due = new Set<string>();
@@ -62,11 +69,25 @@ export class Notes {
     this.clearAll = document.createElement("button");
     this.clearAll.className = "clear-all";
     this.clearAll.textContent = "Clear all";
-    this.clearAll.title = "Drop every highlight and its entry";
+    this.clearAll.title = "End every highlight, in every view, and empty the log";
     this.clearAll.addEventListener("click", () => {
-      for (const key of [...this.logged.keys()]) this.drop(key);
+      for (const key of [...this.logged.keys()]) this.drop(key, false);
+      this.host.endAll();
     });
-    this.log.append(this.entries, this.clearAll);
+    this.collapse = document.createElement("button");
+    this.collapse.className = "icon collapse";
+    this.collapse.textContent = "\u203A";
+    this.collapse.title = "Fold the log to the right";
+    this.collapse.setAttribute("aria-label", this.collapse.title);
+    this.collapse.addEventListener("click", () => this.fold(true));
+    const bar = document.createElement("div");
+    bar.className = "bar";
+    bar.append(this.clearAll, this.collapse);
+    this.expand = document.createElement("button");
+    this.expand.className = "expand";
+    this.expand.title = "Open the log of highlights";
+    this.expand.addEventListener("click", () => this.fold(false));
+    this.log.append(this.entries, bar, this.expand);
     this.placerRoot = document.createElement("div");
     this.placerRoot.className = "placers";
     root.append(this.log, this.placerRoot);
@@ -83,7 +104,7 @@ export class Notes {
       if (s) {
         s.target = t;
         if (s.text.textContent !== t.text) s.text.textContent = t.text;
-      } else if (t.out && !this.dismissed.has(t.key)) this.logEntry(t);
+      } else if (t.out) this.logEntry(t);
     }
     for (const s of this.logged.values()) if (!s.ended && !live.has(s.target.key)) this.markEnded(s);
 
@@ -99,8 +120,8 @@ export class Notes {
     }
   }
 
-  /** The user pressed on the graph or turned the wheel over it: the entries ended by now clear CLEAR_AFTER later.
-   *  While that is pending, further interactions change nothing. */
+  /** The user moved the mouse over the graph, pressed on it or turned the wheel over it: the entries ended by now
+   *  clear CLEAR_AFTER later. While that is pending, further interactions change nothing. */
   interacted(): void {
     if (this.timer !== undefined) return;
     for (const [key, s] of this.logged) if (s.ended) this.due.add(key);
@@ -143,15 +164,20 @@ export class Notes {
     s.text.title = "Show where the highlight was";
   }
 
-  /** Drops an entry, and its highlight if it still shows. */
-  private drop(key: string): void {
+  /** Drops an entry, and with `end` its highlight, in every view. */
+  private drop(key: string, end = true): void {
     const s = this.logged.get(key);
     if (!s) return;
-    this.dismissed.add(key);
     this.due.delete(key);
-    if (!s.ended) this.host.end(key);
+    if (end) this.host.end(key);
     this.fade(this.logged, key, s);
     this.sync();
+  }
+
+  private fold(folded: boolean): void {
+    this.log.classList.toggle("folded", folded);
+    this.sync();
+    (folded ? this.expand : this.collapse).focus();
   }
 
   private placerNote(t: Target): void {
@@ -188,10 +214,12 @@ export class Notes {
     return { el, text, target: t };
   }
 
-  /** The log shows while it has entries, fading ones too; "Clear all" once it has two. */
+  /** The log shows while it has entries, fading ones too; folded, as the number of entries. */
   private sync(): void {
     this.log.hidden = this.entries.childElementCount === 0;
-    this.clearAll.hidden = this.logged.size < 2;
+    const n = this.logged.size;
+    this.expand.textContent = String(n);
+    this.expand.setAttribute("aria-label", `Open the log of highlights, ${n} ${n === 1 ? "entry" : "entries"}`);
   }
 
   private fade(from: Map<string, Shown>, key: string, s: Shown): void {

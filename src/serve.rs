@@ -13,7 +13,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::{Query, State};
 use axum::http::{Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{Mutex, Notify, broadcast};
 use tokio_stream::StreamExt;
@@ -436,15 +436,33 @@ pub(crate) struct AppState<T> {
     dist: Option<PathBuf>,
     /// Dev mode: where the marker tool's notes go
     feedback_parent: Option<String>,
-    /// What agents highlight for the user (`graph_highlight`), one per agent, each until it runs out: in memory only,
-    /// for views that open after the event
-    highlights: std::sync::Mutex<BTreeMap<String, Highlight>>,
+    /// What agents highlight for the user (`graph_highlight`), by number, oldest first, each until it runs out or is
+    /// dropped: in memory only, for views that open after the event. An agent may have several (Anders, aim-fal.47)
+    highlights: std::sync::Mutex<Highlights>,
 }
 
-/// One agent's highlight: the data of its `event: highlight`, without `seconds`, and when it runs out
+#[derive(Default)]
+struct Highlights {
+    /// The number of the last highlight; its ID is `h<number>`
+    last: u64,
+    all: BTreeMap<u64, Highlight>,
+}
+
+/// One highlight: who made it, the data of its `event: highlight` without `seconds`, and when it runs out
 struct Highlight {
+    agent: String,
     data: serde_json::Value,
     until: std::time::Instant,
+}
+
+/// Which highlights a clear drops
+pub(crate) enum Clear<'a> {
+    /// Every one of this agent (its `graph_highlight` with `clear`)
+    Agent(&'a str),
+    /// The one with this ID (`DELETE /api/highlights/{id}`)
+    Id(&'a str),
+    /// Every one (`DELETE /api/highlights`)
+    All,
 }
 
 /// When the core announces unplaced nodes (`event: placement`): once new ones have stopped turning up for `quiet`,
@@ -550,7 +568,11 @@ where
                 .patch(patch_layout::<T>),
         )
         .route("/api/sections", get(get_sections::<T>))
-        .route("/api/highlights", get(get_highlights::<T>))
+        .route(
+            "/api/highlights",
+            get(get_highlights::<T>).delete(delete_highlights::<T>),
+        )
+        .route("/api/highlights/{id}", delete(delete_highlight::<T>))
         .route("/api/camera", get(get_camera::<T>).put(put_camera::<T>))
         .route(
             "/api/placement",
@@ -776,42 +798,67 @@ impl<T> AppState<T> {
             .send(Bytes::from(format!("event: attention\ndata: {data}\n\n")));
     }
 
-    /// `event: highlight`: `agent` highlights `data` (its box, IDs, label) for `seconds`, replacing its last highlight;
-    /// with no data it drops that one (`"clear": true`)
-    pub(crate) fn highlight(&self, agent: &str, data: Option<serde_json::Value>, seconds: u64) {
-        let mut all = self.highlights.lock().expect("highlights lock");
+    /// `event: highlight`: `agent` highlights `data` (its box, IDs, label) for `seconds`, beside the highlights it
+    /// already has. Answers the new highlight's ID.
+    pub(crate) fn highlight(&self, agent: &str, mut data: serde_json::Value, seconds: u64) -> String {
+        let mut hs = self.highlights.lock().expect("highlights lock");
         let now = std::time::Instant::now();
-        all.retain(|_, h| h.until > now);
-        let v = match data {
-            Some(mut v) => {
-                v["agent"] = serde_json::json!(agent);
-                all.insert(
-                    agent.to_owned(),
-                    Highlight {
-                        data: v.clone(),
-                        until: now + Duration::from_secs(seconds),
-                    },
-                );
-                v["seconds"] = serde_json::json!(seconds);
-                v
-            }
-            None => {
-                all.remove(agent);
-                serde_json::json!({"agent": agent, "clear": true})
-            }
-        };
-        drop(all);
+        hs.all.retain(|_, h| h.until > now);
+        hs.last += 1;
+        let n = hs.last;
+        let id = format!("h{n}");
+        data["id"] = serde_json::json!(id);
+        data["agent"] = serde_json::json!(agent);
+        hs.all.insert(
+            n,
+            Highlight {
+                agent: agent.to_owned(),
+                data: data.clone(),
+                until: now + Duration::from_secs(seconds),
+            },
+        );
+        drop(hs);
+        data["seconds"] = serde_json::json!(seconds);
         let _ = self
             .frames
-            .send(Bytes::from(format!("event: highlight\ndata: {v}\n\n")));
+            .send(Bytes::from(format!("event: highlight\ndata: {data}\n\n")));
+        id
     }
 
-    /// The highlights still showing, each with the `seconds` it has left
-    fn highlights(&self) -> Vec<serde_json::Value> {
-        let mut all = self.highlights.lock().expect("highlights lock");
+    /// Drops the highlights `which` names that still show and sends `event: highlight` with their IDs in `clear`
+    /// (nothing when none did). Answers those IDs.
+    pub(crate) fn clear_highlights(&self, which: Clear<'_>) -> Vec<String> {
+        let mut hs = self.highlights.lock().expect("highlights lock");
         let now = std::time::Instant::now();
-        all.retain(|_, h| h.until > now);
-        all.values()
+        hs.all.retain(|_, h| h.until > now);
+        let mut gone = Vec::new();
+        hs.all.retain(|n, h| {
+            let hit = match which {
+                Clear::Agent(a) => h.agent == a,
+                Clear::Id(id) => id.strip_prefix('h').and_then(|x| x.parse::<u64>().ok()) == Some(*n),
+                Clear::All => true,
+            };
+            if hit {
+                gone.push(format!("h{n}"));
+            }
+            !hit
+        });
+        drop(hs);
+        if !gone.is_empty() {
+            let v = serde_json::json!({ "clear": gone });
+            let _ = self
+                .frames
+                .send(Bytes::from(format!("event: highlight\ndata: {v}\n\n")));
+        }
+        gone
+    }
+
+    /// The highlights still showing, oldest first, each with the `seconds` it has left
+    fn highlights(&self) -> Vec<serde_json::Value> {
+        let mut hs = self.highlights.lock().expect("highlights lock");
+        let now = std::time::Instant::now();
+        hs.all.retain(|_, h| h.until > now);
+        hs.all.values()
             .map(|h| {
                 let mut v = h.data.clone();
                 v["seconds"] = serde_json::json!((h.until - now).as_secs_f64().ceil() as u64);
@@ -937,6 +984,24 @@ async fn get_sections<T>(State(s): State<Arc<AppState<T>>>) -> Result<Json<Secti
 
 async fn get_highlights<T>(State(s): State<Arc<AppState<T>>>) -> Json<serde_json::Value> {
     Json(serde_json::json!({ "highlights": s.highlights() }))
+}
+
+/// Drops every highlight, for every view (the log's "Clear all", aim-fal.47)
+async fn delete_highlights<T>(State(s): State<Arc<AppState<T>>>) -> StatusCode {
+    s.clear_highlights(Clear::All);
+    StatusCode::NO_CONTENT
+}
+
+/// Drops one highlight, for every view (an "x" in the log, aim-fal.47); 404 when it no longer shows
+async fn delete_highlight<T>(
+    State(s): State<Arc<AppState<T>>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> StatusCode {
+    if s.clear_highlights(Clear::Id(&id)).is_empty() {
+        StatusCode::NOT_FOUND
+    } else {
+        StatusCode::NO_CONTENT
+    }
 }
 
 async fn put_layout<T>(

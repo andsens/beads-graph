@@ -1,4 +1,4 @@
-import { fetchCamera, fetchGraphText, fetchHighlights, fetchLayout, fetchSections, fetchWorkspace, type LayoutEvent, putCamera, watchEvents } from "./api";
+import { dropHighlight, dropHighlights, fetchCamera, fetchGraphText, fetchHighlights, fetchLayout, fetchSections, fetchWorkspace, type LayoutEvent, putCamera, watchEvents } from "./api";
 import type { Graph } from "./types";
 import { Camera } from "./camera";
 import { Card } from "./card";
@@ -134,6 +134,11 @@ const notes = new Notes(document.getElementById("notes")!, {
   },
   end(key) {
     if (state.attention!.end(key, performance.now())) wakeOverlay();
+    void dropHighlight(key);
+  },
+  endAll() {
+    if (state.attention!.endAll(performance.now())) wakeOverlay();
+    void dropHighlights();
   },
 });
 
@@ -180,10 +185,17 @@ function wakeOverlay(): void {
 function applyHighlight(data: unknown): void {
   const e = parseHighlight(data);
   if (!e) return;
-  const until = state.attention!.highlight(e, performance.now());
+  state.attention!.highlight(e, performance.now());
   wakeOverlay();
+}
+
+/** The user is active on the graph (the mouse moves over it, a press, the wheel, a zoom key): held highlights start
+ *  their countdown, and ended log entries their clear (aim-fal.47). */
+function activity(): void {
+  notes.interacted();
+  const now = performance.now();
   // A held highlight keeps no frames going: wake the overlay when it starts to fade.
-  if (until !== undefined) window.setTimeout(wakeOverlay, until - performance.now() + 20);
+  for (const until of state.attention!.active(now)) window.setTimeout(wakeOverlay, until - now + 20);
 }
 
 const grid = new BackgroundGrid(document.getElementById("grid")!);
@@ -483,7 +495,7 @@ function local(e: PointerEvent | WheelEvent | MouseEvent) {
 }
 
 canvas.addEventListener("pointerdown", (e) => {
-  notes.interacted();
+  activity();
   canvas.setPointerCapture(e.pointerId);
   const p = local(e);
   pointers.set(e.pointerId, p);
@@ -498,6 +510,7 @@ canvas.addEventListener("pointerdown", (e) => {
 });
 
 canvas.addEventListener("pointermove", (e) => {
+  activity();
   const p = local(e);
   const prev = pointers.get(e.pointerId);
   const last = lastMove;
@@ -660,7 +673,7 @@ canvas.addEventListener(
   "wheel",
   (e) => {
     e.preventDefault();
-    notes.interacted();
+    activity();
     const p = local(e);
     // Trackpad pinch arrives as ctrl+wheel with small deltas; a mouse wheel as larger steps.
     const unitScale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
@@ -701,7 +714,7 @@ window.addEventListener("blur", () => {
 
 window.addEventListener("keydown", (e) => {
   if (typing(e.target)) return;
-  if (["+", "=", "-", "0"].includes(e.key)) notes.interacted();
+  if (["+", "=", "-", "0"].includes(e.key)) activity();
   const c = { x: cam.width / 2, y: cam.height / 2 };
   switch (e.key) {
     case "+":

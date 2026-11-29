@@ -166,8 +166,17 @@ body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 2
 #notes .note.ended .go { color: var(--muted); }
 #notes .note.ended .go::before { color: var(--muted); }
 #notes .note.ended .go::after { content: " \00B7  ended"; font-size: 11px; }
-#notes .clear-all { pointer-events: auto; font-size: 12px; padding: 1px 10px; }
-#notes .clear-all[hidden] { display: none; }
+#notes .log .bar { display: flex; align-items: center; gap: 4px; pointer-events: auto; }
+#notes .clear-all { font-size: 12px; padding: 1px 10px; }
+#notes .log .collapse { font-size: 20px; padding: 0 6px; }
+/* Folded to the right (Anders, aim-fal.47): one button with the number of entries opens it again. */
+#notes .log .expand { display: none; }
+#notes .log.folded .entries, #notes .log.folded .bar { display: none; }
+#notes .log.folded .expand {
+  display: inline-flex; align-items: center; pointer-events: auto; font-size: 12px; font-weight: 600; padding: 3px 10px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--attention); border-radius: 999px; box-shadow: var(--shadow);
+}
+#notes .log.folded .expand::before { content: "\2197\FE0E"; color: var(--attention); margin-right: 6px; font-weight: 400; }
 @keyframes note-in { from { opacity: 0; transform: translateY(-6px); } }
 #panel {
   position: fixed; top: 10px; right: 10px; bottom: 160px; width: min(380px, calc(100vw - 20px)); overflow: auto;

@@ -5,7 +5,9 @@
 // seconds after its last call.
 //
 // Highlights (aim-fal.45): an agent points the user to part of the graph with `graph_highlight`; the core sends
-// `event: highlight`, the overlay draws it as a viewfinder frame with the agent's label, until it runs out. A
+// `event: highlight`, the overlay draws it as a viewfinder frame with the agent's label, until it runs out. Its
+// countdown starts only once the user is active on the graph (aim-fal.47, Anders: "no fade out until you move the
+// mouse"), so one that comes while they are away is still there when they are back. An agent may have several at once. A
 // highlight out of view gets an entry in the log at the top (aim-fal.47), and the frame of a running placer out of view
 // a note there (notes.ts).
 import type { Camera } from "./camera";
@@ -24,16 +26,20 @@ export interface AttentionEvent {
   moving?: boolean;
 }
 
-/** The data of `event: highlight` (contract section 6), and an entry of `GET /api/highlights`. */
-export interface HighlightEvent {
-  agent: string;
-  box: { x0: number; y0: number; x1: number; y1: number };
-  ids: string[];
-  label?: string;
-  from?: string;
-  seconds: number;
-  clear?: boolean;
-}
+/** The data of `event: highlight` (contract section 6), and an entry of `GET /api/highlights`: a new highlight, or
+ *  (`clear`) the IDs of highlights dropped. */
+export type HighlightEvent =
+  | {
+      id: string;
+      agent: string;
+      box: { x0: number; y0: number; x1: number; y1: number };
+      ids: string[];
+      label?: string;
+      from?: string;
+      seconds: number;
+      clear?: undefined;
+    }
+  | { clear: string[] };
 
 /** Something a note at the top points to: a highlight still showing, or the frame of a placer at work that is out of
  *  view. `key` stays the same for as long as it means the same thing: one highlight, or one placer at work. */
@@ -47,14 +53,16 @@ export interface Target {
 }
 
 interface Highlight {
-  key: string;
+  agent: string;
   box: Box;
   ids: string[];
   label?: string;
   from?: string;
-  /** When it came, and when it starts to fade. */
+  /** How long it holds once its countdown starts. */
+  ms: number;
+  /** When it came, and when it starts to fade: unset until the user is active. */
   start: number;
-  until: number;
+  until?: number;
 }
 
 interface Box {
@@ -100,13 +108,15 @@ export function parseAttention(data: string): AttentionEvent | undefined {
 }
 
 export function parseHighlight(v: unknown): HighlightEvent | undefined {
-  const e = v as HighlightEvent | null;
-  if (!e || typeof e.agent !== "string" || !e.agent) return undefined;
-  if (e.clear === true) return { agent: e.agent, box: { x0: 0, y0: 0, x1: 0, y1: 0 }, ids: [], seconds: 0, clear: true };
+  const c = (v as { clear?: unknown } | null)?.clear;
+  if (Array.isArray(c)) return { clear: c.filter((x): x is string => typeof x === "string") };
+  const e = v as Extract<HighlightEvent, { id: string }> | null;
+  if (!e || typeof e.id !== "string" || !e.id || typeof e.agent !== "string" || !e.agent) return undefined;
   const b = e.box;
   if (!b || ![b.x0, b.y0, b.x1, b.y1].every(Number.isFinite)) return undefined;
   const text = (t: unknown) => (typeof t === "string" && t.trim() ? t.trim() : undefined);
   return {
+    id: e.id,
     agent: e.agent,
     box: b,
     ids: Array.isArray(e.ids) ? e.ids.filter((x): x is string => typeof x === "string") : [],
@@ -118,9 +128,8 @@ export function parseHighlight(v: unknown): HighlightEvent | undefined {
 
 export class Attention {
   private frames = new Map<string, Frame>();
-  /** One highlight per agent. */
+  /** The highlights, by their ID from the core, oldest first. */
   private highlights = new Map<string, Highlight>();
-  private seq = 0;
   private rings = new Map<string, number>();
   /** The placers the host reports running. */
   private running = new Set<string>();
@@ -134,40 +143,57 @@ export class Attention {
     if (e.moving) for (const id of e.ids) this.rings.set(id, now);
   }
 
-  /** An agent highlights (or, with `clear`, stops). Answers when the highlight starts to fade, so the overlay can be
-   *  woken then; a held highlight keeps no frame loop going. */
-  highlight(e: HighlightEvent, now: number): number | undefined {
+  /** An agent highlights, or (`clear`) highlights were dropped, by their agent or in a view. A new highlight holds
+   *  until the user is active (`active`). The same ID again (the event and `GET /api/highlights` both had it) changes
+   *  nothing. */
+  highlight(e: HighlightEvent, now: number): void {
     if (e.clear) {
-      const h = this.highlights.get(e.agent);
-      // Fades from where it is.
-      if (h && h.until > now) h.until = now;
-      return undefined;
+      for (const id of e.clear) this.end(id, now);
+      return;
     }
+    if (this.highlights.has(e.id)) return;
     const box = { x0: e.box.x0 - PAD, y0: e.box.y0 - PAD, x1: e.box.x1 + PAD, y1: e.box.y1 + PAD };
-    const until = now + e.seconds * 1000;
-    this.highlights.set(e.agent, { key: `h${++this.seq}`, box, ids: e.ids, label: e.label, from: e.from, start: now, until });
+    this.highlights.set(e.id, { agent: e.agent, box, ids: e.ids, label: e.label, from: e.from, ms: e.seconds * 1000, start: now });
     for (const id of e.ids) this.rings.set(id, now);
-    return until;
   }
 
-  /** The highlight `key` ends now (its "x" in the log): it fades from where it is. Answers whether it was showing. */
-  end(key: string, now: number): boolean {
+  /** The user is active on the graph: every highlight still holding starts its countdown. Answers when the ones that
+   *  started now begin to fade, so the overlay can be woken then; a held highlight keeps no frame loop going. */
+  active(now: number): number[] {
+    const at: number[] = [];
     for (const h of this.highlights.values()) {
-      if (h.key !== key || h.until <= now) continue;
-      h.until = now;
-      return true;
+      if (h.until !== undefined) continue;
+      h.until = now + h.ms;
+      at.push(h.until);
     }
-    return false;
+    return at;
+  }
+
+  /** The highlight `key` ends now (an "x" in the log, or dropped elsewhere): it fades from where it is. Answers
+   *  whether it was showing. */
+  end(key: string, now: number): boolean {
+    const h = this.highlights.get(key);
+    if (!h || (h.until !== undefined && h.until <= now)) return false;
+    h.until = now;
+    return true;
+  }
+
+  /** Every highlight ends now ("Clear all"). Answers whether one was showing. */
+  endAll(now: number): boolean {
+    let any = false;
+    for (const key of this.highlights.keys()) if (this.end(key, now)) any = true;
+    return any;
   }
 
   /** What notes at the top point to: every highlight still showing, in view or not, and the frames of running placers
    *  that are out of view. */
   targets(cam: Camera, sessions: Session[], now: number): Target[] {
     const out: Target[] = [];
-    for (const [agent, h] of this.highlights) {
-      if (now >= h.until) continue;
-      const who = h.from ?? speaker(agent, sessions);
-      out.push({ key: h.key, kind: "highlight", text: h.label ? `${who}: ${h.label}` : `${who} highlights something`, box: h.box, out: offscreen(cam, h.box) });
+    for (const [key, h] of this.highlights) {
+      if (h.until !== undefined && now >= h.until) continue;
+      const who = h.from ?? speaker(h.agent, sessions);
+      // Anders: "X is highlighting", with the agent's text when it gave one ("An area should be possible too").
+      out.push({ key, kind: "highlight", text: h.label ? `${who} is highlighting: ${h.label}` : `${who} is highlighting`, box: h.box, out: offscreen(cam, h.box) });
     }
     for (const [agent, f] of this.frames) {
       if (!this.running.has(agent) || f.ended !== undefined || !offscreen(cam, f.to)) continue;
@@ -252,13 +278,13 @@ export class Attention {
       }
       drawFrame(ctx, cx - hw, cy - hh, 2 * hw, 2 * hh, label(agent, sessions), pal.attention, pal.bg, strength);
     }
-    for (const [agent, h] of this.highlights) {
-      const strength = now < h.until ? 1 : 1 - (now - h.until) / FADE;
+    for (const [key, h] of this.highlights) {
+      const strength = h.until === undefined || now < h.until ? 1 : 1 - (now - h.until) / FADE;
       if (strength <= 0) {
-        this.highlights.delete(agent);
+        this.highlights.delete(key);
         continue;
       }
-      if (now >= h.until || now - h.start < GLIDE) animating = true;
+      if ((h.until !== undefined && now >= h.until) || now - h.start < GLIDE) animating = true;
       // It opens from a little larger, so it catches the eye.
       const grow = Math.max(0, 1 - (now - h.start) / GLIDE) ** 3 * 40;
       const a = cam.toScreen({ x: h.box.x0, y: h.box.y0 });
@@ -269,7 +295,7 @@ export class Attention {
         offscreen({ x: cx, y: cy }, strength);
         continue;
       }
-      const tag = h.label ? `${h.from ?? speaker(agent, sessions)}: ${h.label}` : (h.from ?? speaker(agent, sessions));
+      const tag = h.label ? `${h.from ?? speaker(h.agent, sessions)}: ${h.label}` : (h.from ?? speaker(h.agent, sessions));
       drawFrame(ctx, cx - hw, cy - hh, 2 * hw, 2 * hh, tag, pal.attention, pal.bg, strength);
     }
     for (const [id, t] of this.rings) {

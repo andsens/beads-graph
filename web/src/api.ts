@@ -42,6 +42,24 @@ export async function fetchHighlights(): Promise<unknown[]> {
   }
 }
 
+/** Ends the highlight `id` in every view (contract section 2); gone already is fine. */
+export async function dropHighlight(id: string): Promise<void> {
+  try {
+    await fetch(`api/highlights/${encodeURIComponent(id)}`, { method: "DELETE" });
+  } catch {
+    // The core is away: this view ended it all the same.
+  }
+}
+
+/** Ends every highlight in every view (contract section 2). */
+export async function dropHighlights(): Promise<void> {
+  try {
+    await fetch("api/highlights", { method: "DELETE" });
+  } catch {
+    // As above.
+  }
+}
+
 function validSections(body: unknown): Section[] {
   const list = (body as { sections?: unknown } | null)?.sections;
   if (!Array.isArray(list)) return [];

@@ -386,7 +386,8 @@ fn tools() -> Value {
     (either or both), with `label` on it, e.g. the nodes you are asking about or a plan you just filed. When the \
     frame is out of his view, an entry in the log at the upper right says who highlights what; a click on it takes him \
     there. `from` names you in the log (a few words, e.g. `Orchestrator (aim-fal)`). The highlight stays for `seconds` (default \
-    30), and a new one of yours replaces it; `clear: true` drops it. Changes nothing in the graph or the layout.",
+    30) once Anders is at the view, beside any others of yours; he may drop it sooner. `clear: true` drops all of yours. \
+    Changes nothing in the graph or the layout.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -400,10 +401,10 @@ fn tools() -> Value {
                         "required": ["x0", "y0", "x1", "y1"],
                         "description": "A rectangle in layout units"
                     },
-                    "label": {"type": "string", "description": "What to look at, a few words (at most 80 characters)"},
+                    "label": {"type": "string", "description": "Optional: what to look at, a word or two (at most 20 characters)"},
                     "from": {"type": "string", "description": "Who highlights, a few words (at most 40 characters)"},
                     "seconds": {"type": "integer", "minimum": 5, "maximum": 3600, "description": "How long it stays (default 30)"},
-                    "clear": {"type": "boolean", "description": "Drop your highlight instead"}
+                    "clear": {"type": "boolean", "description": "Drop all your highlights instead"}
                 }
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
@@ -570,6 +571,8 @@ fn text_result(v: &Value, is_error: bool) -> Value {
 
 /// How many IDs `event: attention` lists; `more` counts the rest
 const ATTENTION_IDS: usize = 400;
+/// The longest label of a highlight, in characters (Anders, aim-fal.47: "Max chars: 20 (?)")
+const LABEL_CHARS: usize = 20;
 
 /// `event: attention`: where a layout call looked (`region`, joined with the bounds of the outlines of `ids` where they
 /// are placed in `layout`) and what it touched, for the view's viewfinder frame. `moving`: the call placed or moved
@@ -855,8 +858,8 @@ where
         "graph_highlight" => {
             let a: HighlightArgs = args(raw)?;
             if a.clear {
-                s.highlight(agent, None, 0);
-                return Ok(Answer::Json(json!({"cleared": true})));
+                let gone = s.clear_highlights(crate::serve::Clear::Agent(agent));
+                return Ok(Answer::Json(json!({"cleared": gone})));
             }
             let known: HashSet<&str> = graph.nodes.iter().map(|n| n.id.as_str()).collect();
             let mut ids: Vec<String> = Vec::new();
@@ -915,15 +918,15 @@ where
                 })?,
             };
             let mut v = json!({"box": b, "ids": ids});
-            if let Some(l) = a.label.map(|l| short(&l, 80)).filter(|l| !l.is_empty()) {
+            if let Some(l) = a.label.map(|l| short(&l, LABEL_CHARS)).filter(|l| !l.is_empty()) {
                 v["label"] = json!(l);
             }
             if let Some(f) = a.from.map(|f| short(&f, 40)).filter(|f| !f.is_empty()) {
                 v["from"] = json!(f);
             }
             let seconds = a.seconds.unwrap_or(30).clamp(5, 3600);
-            s.highlight(agent, Some(v), seconds);
-            let mut answer = json!({"highlighted": ids.len(), "box": b, "seconds": seconds});
+            let id = s.highlight(agent, v, seconds);
+            let mut answer = json!({"id": id, "highlighted": ids.len(), "box": b, "seconds": seconds});
             if !unplaced.is_empty() {
                 answer["unplaced"] = json!(unplaced);
             }

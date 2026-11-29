@@ -600,6 +600,20 @@ async fn tool(app: &Router, name: &str, args: serde_json::Value) -> (bool, serde
     (r["isError"] == true, r["structuredContent"].clone())
 }
 
+/// [`tool`] as the agent `agent` (`/mcp?agent=`)
+async fn tool_as(app: &Router, agent: &str, name: &str, args: serde_json::Value) -> (bool, serde_json::Value) {
+    let (status, body) = post_json(
+        app,
+        &format!("/mcp?agent={agent}"),
+        serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let r = &v["result"];
+    (r["isError"] == true, r["structuredContent"].clone())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn mcp_handshake() {
     let ws = workspace();
@@ -1272,14 +1286,14 @@ async fn mcp_highlight_sends_and_keeps_it() {
     .await;
     assert!(!err, "{r}");
 
-    // nodes and a region: the box covers both
+    // nodes and a region: the box covers both; the label is cut at 20 characters
     let mut ev = events(&app).await;
     let (status, body) = post_json(
         &app,
         "/mcp?agent=orch",
         serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "graph_highlight",
             "arguments": {"ids": [a.clone(), b.clone(), a.clone()], "region": {"x0": 50, "y0": -20, "x1": -10, "y1": 10},
-                "label": "  these   three ", "from": "Orchestrator"}}}),
+                "label": "  these   three nodes and more ", "from": "Orchestrator"}}}),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -1288,18 +1302,25 @@ async fn mcp_highlight_sends_and_keeps_it() {
     let want_box = serde_json::json!({"x0": -30.0, "y0": -20.0, "x1": 130.0, "y1": 57.75});
     assert_eq!(
         next_event(&mut ev, "highlight").await,
-        serde_json::json!({"agent": "orch", "box": want_box, "ids": [a.clone(), b.clone()],
-            "label": "these three", "from": "Orchestrator", "seconds": 30})
+        serde_json::json!({"id": "h1", "agent": "orch", "box": want_box, "ids": [a.clone(), b.clone()],
+            "label": "these three nodes an…", "from": "Orchestrator", "seconds": 30})
     );
 
-    // a view that opens later gets it from /api/highlights
+    // a second one of the same agent stays beside the first
+    let (err, r) = tool_as(&app, "orch", "graph_highlight", serde_json::json!({"ids": [b.clone()]})).await;
+    assert!(!err, "{r}");
+    assert_eq!(next_event(&mut ev, "highlight").await["id"], "h2");
+
+    // a view that opens later gets both from /api/highlights, oldest first
     let (status, body) = get(&app, "/api/highlights").await;
     assert_eq!(status, StatusCode::OK);
     let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(v["highlights"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v["highlights"].as_array().unwrap().len(), 2, "{v}");
+    assert_eq!(v["highlights"][0]["id"], "h1");
     assert_eq!(v["highlights"][0]["agent"], "orch");
     assert_eq!(v["highlights"][0]["box"], want_box);
     assert!(v["highlights"][0]["seconds"].as_u64().unwrap() <= 30);
+    assert_eq!(v["highlights"][1]["id"], "h2");
 
     // mistakes: nothing named, an unknown ID
     for args in [
@@ -1310,20 +1331,39 @@ async fn mcp_highlight_sends_and_keeps_it() {
         assert!(err, "{r}");
     }
 
-    // clear drops it
-    let mut ev = events(&app).await;
-    let (status, _) = post_json(
+    // a view drops one for every view; again, it is gone
+    let delete = |uri: &str| Request::delete(uri).body(Body::empty()).unwrap();
+    assert_eq!(send(&app, delete("/api/highlights/h1")).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(next_event(&mut ev, "highlight").await, serde_json::json!({"clear": ["h1"]}));
+    assert_eq!(send(&app, delete("/api/highlights/h1")).await.0, StatusCode::NOT_FOUND);
+    let (_, body) = get(&app, "/api/highlights").await;
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["highlights"].as_array().unwrap().len(), 1, "{v}");
+
+    // clear drops every one of the agent, and only those
+    let (err, _) = tool_as(&app, "other", "graph_highlight", serde_json::json!({"ids": [a.clone()]})).await;
+    assert!(!err);
+    assert_eq!(next_event(&mut ev, "highlight").await["id"], "h3");
+    let (err, r) = tool_as(&app, "orch", "graph_highlight", serde_json::json!({"ids": [a.clone()]})).await;
+    assert!(!err, "{r}");
+    assert_eq!(next_event(&mut ev, "highlight").await["id"], "h4");
+    let (status, body) = post_json(
         &app,
         "/mcp?agent=orch",
         serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "graph_highlight",
             "arguments": {"clear": true}}}),
     )
     .await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(
-        next_event(&mut ev, "highlight").await,
-        serde_json::json!({"agent": "orch", "clear": true})
-    );
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    assert_eq!(next_event(&mut ev, "highlight").await, serde_json::json!({"clear": ["h2", "h4"]}));
+    let (_, body) = get(&app, "/api/highlights").await;
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["highlights"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v["highlights"][0]["id"], "h3");
+
+    // Clear all drops the rest, for every view
+    assert_eq!(send(&app, delete("/api/highlights")).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(next_event(&mut ev, "highlight").await, serde_json::json!({"clear": ["h3"]}));
     let (_, body) = get(&app, "/api/highlights").await;
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
