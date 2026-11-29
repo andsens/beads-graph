@@ -54,11 +54,20 @@ export function screenBox(m: ModelNode, cam: Camera): Box | undefined {
   return isBox(m) ? boxAt(m, cam.k) : undefined;
 }
 
-/** A node's outline, grown by `grow` pixels: its box, or the circle of radius `r`. Starts a new path. */
-function outlinePath(ctx: CanvasRenderingContext2D, c: Point, r: number, box: Box | undefined, grow: number): void {
+/** A node's outline, grown by `grow` pixels: its box, the diamond of a decision (`diamond`), or the circle of radius
+ *  `r`. Starts a new path. */
+function outlinePath(ctx: CanvasRenderingContext2D, c: Point, r: number, box: Box | undefined, grow: number, diamond = false): void {
   ctx.beginPath();
   if (box) boxPath(ctx, c.x, c.y, box, grow);
-  else ctx.arc(c.x, c.y, r + grow, 0, Math.PI * 2);
+  else if (diamond) {
+    // The diamond of drawNode (half diagonal 1.25 r), its sides moved out by `grow`.
+    const d = r * 1.25 + grow * Math.SQRT2;
+    ctx.moveTo(c.x, c.y - d);
+    ctx.lineTo(c.x + d, c.y);
+    ctx.lineTo(c.x, c.y + d);
+    ctx.lineTo(c.x - d, c.y);
+    ctx.closePath();
+  } else ctx.arc(c.x, c.y, r + grow, 0, Math.PI * 2);
 }
 
 export function hitTest(scene: Scene, cam: Camera, sx: number, sy: number): string | undefined {
@@ -235,7 +244,8 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   // Nodes. Tiny ones (zoomed out) as squares batched by colour; the rest drawn in full.
   const tiny = new Map<string, number[]>();
   const staticRings = new Map<string, number[]>();
-  const boxRings: { c: Point; r: number; box: Box; color: string; a: number }[] = [];
+  // Rings that follow a box or a diamond: stroked one by one (boxes are a test mode, decisions few).
+  const shapeRings: { c: Point; r: number; box?: Box; color: string; a: number }[] = [];
   for (const id of order) {
     const m = model.nodes.get(id)!;
     const c = S(id);
@@ -248,7 +258,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const ring = nodeRing(m, sess, st.quiet);
     if (ring && !ring.moving) {
       const color = pal.session[ring.state] ?? pal.finished;
-      if (box) boxRings.push({ c, r, box, color, a: alpha(id) });
+      if (box || isDecision(m)) shapeRings.push({ c, r, box, color, a: alpha(id) });
       else {
         const k = `${color}|${r < 4 ? 1 : 2}|${Math.round(alpha(id) * 20) / 20}`;
         let l = staticRings.get(k);
@@ -313,11 +323,12 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
       ctx.drawImage(sp, l[k]! - half, l[k + 1]! - half, 2 * half, 2 * half);
     }
   }
-  for (const b of boxRings) {
+  for (const b of shapeRings) {
     ctx.globalAlpha = b.a;
     ctx.strokeStyle = b.color;
-    ctx.lineWidth = 2;
-    outlinePath(ctx, b.c, b.r, b.box, 6);
+    ctx.lineWidth = b.r < 4 && !b.box ? 1 : 2;
+    ctx.lineJoin = "round";
+    outlinePath(ctx, b.c, b.r, b.box, b.box ? 6 : ringGrow(b.r), !b.box);
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
@@ -438,7 +449,7 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
     const c = cam.toScreen(p);
     const r = screenRadius(m, cam);
     const box = screenBox(m, cam);
-    if (inView(c, (box ? box.hw : r) + 30)) drawActivity(ctx, c, r, box, ring, pal, now);
+    if (inView(c, (box ? box.hw : r) + 30)) drawActivity(ctx, c, r, box, ring, pal, now, isDecision(m));
   }
   drawEdgePulses(ctx, scene, cam, pal, st, now);
   if (st.attention && !st.attention.idle) {
@@ -574,7 +585,7 @@ function ringGrow(r: number): number {
 
 /** The status ring (aim-fal.36). Running: two arcs turning round the node (dashes along a box border). Waiting: a
  *  solid ring all round that pulses slightly. Failed: a solid ring that pulses more, and stands still once quiet. */
-function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, box: Box | undefined, ring: Ring, pal: Palette, now: number): void {
+function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, box: Box | undefined, ring: Ring, pal: Palette, now: number, diamond = false): void {
   const { state } = ring;
   ctx.save();
   ctx.strokeStyle = pal.session[state] ?? pal.finished;
@@ -604,7 +615,8 @@ function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, box: B
   const [w0, w1, a0] = waiting ? [2, 3, 0.75] : [2, 3.6, 0.55];
   ctx.lineWidth = w0 + (w1 - w0) * b;
   ctx.globalAlpha *= a0 + (1 - a0) * b;
-  outlinePath(ctx, c, r, box, box ? 6 : ringGrow(r));
+  ctx.lineJoin = "round";
+  outlinePath(ctx, c, r, box, box ? 6 : ringGrow(r), diamond);
   ctx.stroke();
   ctx.restore();
 }

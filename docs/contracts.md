@@ -245,7 +245,8 @@ waits for you or the node is an open decision; failed (red), a session failed; r
 node; finished (purple), the issue is closed or a session on it is `done`. Idle sessions and in-progress nodes
 without a session have no ring. Orange and red rings pulse until the node's card or panel has been opened, then stand
 still; the view remembers that per session and what it asks or reports (a new question or error pulses again), and
-per open decision. Finished never moves. A moving ring out of view pulses in the canvas edge band, in its colour,
+per open decision. Finished never moves. The ring follows the outline of the node: a circle, the diamond of a decision, or the box in
+box mode. A moving ring out of view pulses in the canvas edge band, in its colour,
 and stops with it.
 
 ### View → host
