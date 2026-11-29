@@ -75,6 +75,12 @@ Zoomed out below a 6 px title font, a box keeps its size and its title for one m
 drawn small and no longer readable, so it still reads as text; further out it drops the title, shrinks, and gets a
 label below it.
 
+Faux depth (aim-e2ux, a trial, `src/parallax.ts`): the dot grid lies behind the nodes, panning at 0.8 of their speed
+and zooming by the power 0.8 of their zoom (`PARALLAX` 0.2); the project bases lie just behind the nodes, drawn
+smaller about the centre of the window by 0.016 times the zoom (at most 0.016), so they stay round their nodes, whose
+rim is only 30 units out. Only the drawing moves: base titles take clicks where they are drawn, and edges to a
+project root end on the drawn rim. `?parallax=0` turns it off, `?parallax=N` tries another amount.
+
 Controls: drag to pan (from a node too: nodes don't move), or move the mouse with the space bar held; wheel or pinch
 to zoom, `+` `-` `0` (fit), arrows, `Esc`, `/` (search: a dropdown of matches, an exact ID on top; Enter or a click opens the match in the side panel, switching to its idea when it lies outside the view); click a node for details, double click to open or start its session; the
 minimap pans. `related` edges (and other types but `blocks` and parent links)

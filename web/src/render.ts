@@ -1,6 +1,7 @@
 // Drawing the scene on canvas, and hit-testing against the same geometry.
 import type { Camera } from "./camera";
 import type { Point } from "./layout";
+import { baseLayer } from "./parallax";
 import { attach, polyline, routeKey, trace, trim, visible as routeVisible } from "./route";
 import type { ModelNode } from "./model";
 import type { Scene } from "./scene";
@@ -141,14 +142,16 @@ function onOwnBase(scene: Scene, root: string, m: ModelNode): boolean {
   return scene.baseIds.has(root) && m.root === root && m.node.id !== root;
 }
 
-/** The point of a base outline nearest to `toward`, on screen: where an edge at a project root ends (aim-fal.46). */
+/** The point of a base outline nearest to `toward`, on screen where the base is drawn (parallax, aim-e2ux): where an
+ *  edge at a project root ends (aim-fal.46). */
 function baseAnchor(scene: Scene, cam: Camera, id: string, toward: Point): Point | undefined {
   const b = scene.bases.find((x) => x.id === id);
   if (!b) return undefined;
   let best: Point | undefined;
   let bestD = Infinity;
+  const layer = baseLayer(cam);
   for (const [x, y] of b.outline) {
-    const s = cam.toScreen({ x, y });
+    const s = layer(cam.toScreen({ x, y }));
     const d = (s.x - toward.x) ** 2 + (s.y - toward.y) ** 2;
     if (d < bestD) {
       best = s;
@@ -456,10 +459,12 @@ function basePath(ctx: CanvasRenderingContext2D, pts: Point[]): void {
 function drawBases(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState): void {
   const model = scene.model!;
   ctx.lineJoin = "round";
+  // A little deeper than the nodes (aim-e2ux); the titles go into baseTitles where they are drawn, so clicks line up.
+  const layer = baseLayer(cam);
   for (const b of scene.bases) {
     const m = model.nodes.get(b.id);
     if (!m) continue;
-    const pts = b.outline.map(([x, y]) => cam.toScreen({ x, y }));
+    const pts = b.outline.map(([x, y]) => layer(cam.toScreen({ x, y })));
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const p of pts) {
       x0 = Math.min(x0, p.x);

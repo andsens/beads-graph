@@ -8,7 +8,8 @@
 // static/, sends `event: reload`, and the open view reloads itself where it was.
 //
 // Dev only, not part of the contract: POST /dev/mutate changes the in-memory graph and fires `event: graph`,
-// so reflows can be tried. PORT and HOST override the listen address, GRAPH and LAYOUT the graph and layout files.
+// so reflows can be tried. PORT and HOST override the listen address, GRAPH and LAYOUT the graph and layout files,
+// BASES the answer of GET /api/bases of a core (no bases without it).
 import { context } from "esbuild";
 import { appendFileSync, existsSync, readFileSync, watch } from "node:fs";
 import { createHash } from "node:crypto";
@@ -26,6 +27,7 @@ const host = process.env.HOST ?? "127.0.0.1";
 
 let graph = JSON.parse(readFileSync(fixture, "utf8"));
 const cameras = new Map();
+const bases = process.env.BASES ? JSON.parse(readFileSync(process.env.BASES, "utf8")) : { bases: [] };
 let layout = process.env.LAYOUT ? JSON.parse(readFileSync(process.env.LAYOUT, "utf8")) : { positions: {} };
 const listeners = new Set();
 let counter = 0;
@@ -134,6 +136,7 @@ const server = http.createServer(async (req, res) => {
     const repo = url.searchParams.get("repo");
     return json(res, 200, repo ? repoSlice(graph, repo) : graph);
   }
+  if (url.pathname === "/api/bases" && req.method === "GET") return json(res, 200, bases);
   if (url.pathname === "/api/layout") {
     if (req.method === "GET") return json(res, 200, layout);
     if (req.method === "PUT") {
