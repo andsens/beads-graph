@@ -6,7 +6,7 @@ import type { Session } from "../shared/contracts";
 export const SOURCE = "beads-graph";
 export const VERSION = 1;
 
-export const CAPABILITIES = ["open-session", "start-session", "send-message", "sessions"] as const;
+export const CAPABILITIES = ["open-session", "start-session", "send-message", "sessions", "reorder"] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
 export type ThemeMode = "light" | "dark";
@@ -28,6 +28,7 @@ const ViewMessageSchema = z.discriminatedUnion("type", [
     sessionId: z.string().min(1),
     text: z.string().min(1),
   }),
+  z.object({ type: z.literal("reorder"), scope: z.string().min(1) }),
 ]);
 export type ViewMessage = z.infer<typeof ViewMessageSchema>;
 

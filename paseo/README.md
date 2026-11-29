@@ -9,6 +9,7 @@ exists.
 | `shared/contracts.ts` | Session schema, the plugin RPCs and subscription, settings, the node label |
 | `server/sessions.ts` | Agent snapshot → session object (node ID from its label, state mapping) |
 | `server/bridge.ts` | Watching the daemon's agents through the SDK, starting an agent on a node, sending a message |
+| `server/placer.ts` | Placer agents: following the core's unplaced nodes, one placer per batch or reorder scope, their prompts |
 | `client/protocol.ts` | The postMessage messages: parsing, envelopes |
 | `client/bridge.ts` | The host side of the protocol, without the DOM |
 | `client/web.ts` | The iframe and `window` messaging (web only) |
@@ -32,6 +33,17 @@ Deep link: `openScreen({ screenId: "graph", params: { scope, repo, id, focus } }
 in its route (`/h/<server>/plugin/<plugin id>/surface/graph?param.scope=…`). Paseo 0.18.0 routes
 only agent links from outside (`paseo://h/<server>/agent/<id>`), so the screen link works inside the
 app and in Paseo on the web, not from a `paseo://` URL.
+
+Placement (aim-fal.21, contract sections 2, 4 and 6): once the plugin knows the core's address (the
+first view URL it serves), it follows the core's unplaced nodes (`GET api/placement`, then
+`event: placement`) and starts one placer agent per batch, labelled `beads-graph.placer`, in the
+br workspace's directory, with `autoArchive`; a batch that comes while the last placer still runs
+is skipped, and the core announces what is still unplaced again later. The view's Reorder sends
+`reorder` with a scope; the plugin starts a placer for it where the view would start a session.
+Every launch of an agent with a node label or the placer label gets the core's MCP server as
+`beads-graph` (`agent.open.before`), at the core's current address, never stored with the agent.
+Placers use the provider and mode of the settings; without a provider nothing is placed (the
+plugin logs it).
 
 State mapping, in Paseo's own precedence: archived or closed → `done`; a pending permission →
 `waiting`; an error (lifecycle or unread) → `failed`; running, initializing or background work →

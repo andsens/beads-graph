@@ -50,6 +50,7 @@ applyTheme();
 
 const host = new Host({
   hello() {
+    document.getElementById("reorder")!.hidden = !host.can("reorder");
     status();
     refreshPanel();
   },
@@ -326,6 +327,7 @@ function status(): void {
   parts.push(params.scope === "repo" ? `repo ${params.repo ?? "?"}` : params.scope === "idea" ? `idea ${params.id ?? "?"}` : "everything");
   if (m) parts.push(`${[...m.nodes.values()].filter((n) => !n.hidden).length} issues`);
   parts.push(host.embedded ? (host.name ? `host: ${host.name}` : "host: waiting…") : "read-only");
+  if (reorderNote && performance.now() < reorderNote.until) parts.push(reorderNote.text);
   document.getElementById("status")!.textContent = parts.join(" · ");
   document.getElementById("everything")!.hidden = params.scope === "everything";
 }
@@ -583,6 +585,59 @@ async function loadDev(): Promise<void> {
   state.notes = anchorNotes(notes ?? []);
   invalidate();
 }
+
+// --- Reorder (aim-fal.21) ---------------------------------------------------------------------------------
+// An agent lays out a scope again through the host. The scopes on offer: the current view (the default), the
+// selected node with its descendants, and everything.
+
+const reorderMenu = document.getElementById("reorder-menu") as HTMLFormElement;
+let reorderNote: { text: string; until: number } | undefined;
+
+function reorderScopes(): { scope: string; label: string }[] {
+  const out: { scope: string; label: string }[] = [];
+  const add = (scope: string, label: string) => {
+    if (!out.some((o) => o.scope === scope)) out.push({ scope, label });
+  };
+  const current = viewKey();
+  add(current, current === "everything" ? "this view: everything" : params.scope === "repo" ? `this view: repo ${params.repo}` : `this view: ${params.id} and its descendants`);
+  if (state.selected) add(`idea:${state.selected}`, `${state.selected} and its descendants`);
+  add("everything", "everything");
+  return out;
+}
+
+function openReorder(): void {
+  const box = document.getElementById("reorder-scopes")!;
+  box.replaceChildren(
+    ...reorderScopes().map((o, i) => {
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = "scope";
+      input.value = o.scope;
+      input.checked = i === 0;
+      const label = document.createElement("label");
+      label.append(input, " ", o.label);
+      return label;
+    }),
+  );
+  reorderMenu.hidden = false;
+}
+
+document.getElementById("reorder")!.addEventListener("click", () => {
+  if (reorderMenu.hidden) openReorder();
+  else reorderMenu.hidden = true;
+});
+document.getElementById("reorder-cancel")!.addEventListener("click", () => (reorderMenu.hidden = true));
+reorderMenu.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const scope = (reorderMenu.querySelector("input[name=scope]:checked") as HTMLInputElement | null)?.value;
+  reorderMenu.hidden = true;
+  if (!scope) return;
+  host.reorder(scope);
+  // The agent shows up in the host; its placements move the nodes here as they land.
+  reorderNote = { text: "reorder started", until: performance.now() + 10_000 };
+  status();
+  window.setTimeout(status, 10_100);
+});
 
 document.getElementById("legend-toggle")!.addEventListener("click", () => {
   const l = document.getElementById("legend")!;

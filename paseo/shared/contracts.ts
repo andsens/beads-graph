@@ -7,6 +7,16 @@ import { z } from "zod";
  */
 export const NODE_LABEL = "beads-graph.nodeId";
 
+/**
+ * The agent label of a placer (docs/contracts.md, section 4): `placement` for one that places
+ * new nodes, `reorder:<scope>` for a reorder. Placers and agents on nodes get the core's MCP
+ * server under {@link MCP_SERVER}.
+ */
+export const PLACER_LABEL = "beads-graph.placer";
+
+/** The name the core's MCP server (contract section 6) goes by in the agents the plugin equips. */
+export const MCP_SERVER = "beads-graph";
+
 /** Session states of docs/contracts.md, section 4. */
 export const SessionStateSchema = z.enum(["running", "waiting", "idle", "failed", "done"]);
 export type SessionState = z.infer<typeof SessionStateSchema>;
@@ -43,6 +53,21 @@ export const startSessionRpc = defineRpc({
     cwd: z.string().min(1).optional(),
   }),
   output: z.object({ sessionId: z.string() }),
+});
+
+/**
+ * Start a placer that reorders the layout of a scope (`everything`, `repo:<owner>/<name>`,
+ * `idea:<id>`). It opens in `workspaceId` when given, otherwise for `cwd`. Answers null for the
+ * session when a reorder of the same scope still runs.
+ */
+export const reorderRpc = defineRpc({
+  name: "layout.reorder",
+  input: z.object({
+    scope: z.string().min(1),
+    workspaceId: z.string().min(1).optional(),
+    cwd: z.string().min(1).optional(),
+  }),
+  output: z.object({ sessionId: z.string().nullable() }),
 });
 
 /** Send a message to an agent (steering). */

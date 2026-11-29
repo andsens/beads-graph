@@ -50,6 +50,6 @@ export interface Session {
   updatedAt?: string;
 }
 
-export type Capability = "open-session" | "start-session" | "send-message" | "sessions";
+export type Capability = "open-session" | "start-session" | "send-message" | "sessions" | "reorder";
 
 export type ThemeMode = "light" | "dark";

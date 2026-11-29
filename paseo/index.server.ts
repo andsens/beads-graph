@@ -1,27 +1,41 @@
 import {
+  type PluginHandlerContext,
   type PluginServerContext,
   execCommand,
   spawnProcess,
   terminateProcess,
 } from "@getpaseo/plugin/server";
-import { hostname } from "node:os";
+import { homedir, hostname } from "node:os";
 import { followSessions, sendMessage, startSession, watchAgents } from "./server/bridge";
 import { DEFAULT_BINARY } from "./server/default-binary";
+import { Placers, followPlacement } from "./server/placer";
 import { repoFromRemote } from "./server/repo";
 import { ViewServer } from "./server/view-server";
 import {
+  MCP_SERVER,
+  NODE_LABEL,
+  PLACER_LABEL,
   bridgeSettings,
+  reorderRpc,
   sendMessageRpc,
   sessionsSubscription,
   startSessionRpc,
 } from "./shared/contracts";
 import { repoOfRpc, viewUrlRpc } from "./shared/view";
 
+type PaseoApi = PluginHandlerContext["paseo"];
+
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(bridgeSettings);
   const where = hostname();
+  const log = (message: string) => console.error(`[beads-graph] ${message}`);
+  // The daemon gives handlers and hooks one Paseo client per connection; the placement follower,
+  // which runs outside any handler, uses the latest one seen.
+  let latest: PaseoApi | null = null;
+  const placers = new Placers();
 
   server.handle(sessionsSubscription, (_input, { paseo, push, signal }) => {
+    latest = paseo;
     const stop = followSessions(
       (events) => watchAgents(paseo, events),
       where,
@@ -31,7 +45,8 @@ export default function contribute(server: PluginServerContext) {
     signal.addEventListener("abort", () => void stop(), { once: true });
   });
 
-  server.handle(startSessionRpc, async (input, { paseo }) => {
+  server.handle(startSessionRpc, async (input, context) => {
+    const paseo = (latest = context.paseo);
     const state = await settings.read();
     if (state.status !== "ready") throw new Error(`beads-graph settings: ${state.error}`);
     return { sessionId: await startSession(paseo, state.values, input) };
@@ -50,11 +65,69 @@ export default function contribute(server: PluginServerContext) {
     DEFAULT_BINARY,
   );
 
-  server.handle(viewUrlRpc, async () => {
+  // The core's address: the configured view URL's, else the core this plugin starts. The first
+  // time it is known, the plugin starts following the core's unplaced nodes (contract section 2)
+  // and dispatches one placer per batch.
+  let following: { base: string; stop: () => void } | null = null;
+  const coreBase = async (): Promise<string> => {
     const state = await settings.read();
     if (state.status !== "ready") throw new Error(`beads-graph settings: ${state.error}`);
     const override = state.values.viewUrl.trim();
-    return { url: override || (await view.url(state.values)) };
+    const url = override || (await view.url(state.values));
+    const base = new URL("./", url).toString();
+    if (following?.base !== base) {
+      following?.stop();
+      following = { base, stop: followPlacement(base, (batch) => void place(batch.ids, batch.workspace), log) };
+    }
+    return url;
+  };
+
+  const place = async (ids: string[], workspace: string | undefined) => {
+    const state = await settings.read();
+    if (state.status !== "ready" || !state.values.provider.trim()) {
+      log(`${ids.length} unplaced nodes wait: set a provider in the beads-graph settings for placers`);
+      return;
+    }
+    if (!latest) {
+      log(`${ids.length} unplaced nodes wait for Paseo's connection`);
+      return;
+    }
+    try {
+      const id = await placers.dispatch(latest, state.values, { kind: "placement", ids }, { cwd: workspace ?? homedir() });
+      if (id) log(`placer ${id} started for ${ids.length} unplaced nodes`);
+    } catch (error) {
+      log(`starting a placer: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
+  server.handle(viewUrlRpc, async (_input, context) => {
+    latest = context.paseo;
+    return { url: await coreBase() };
+  });
+
+  server.handle(reorderRpc, async ({ scope, workspaceId, cwd }, context) => {
+    latest = context.paseo;
+    const state = await settings.read();
+    if (state.status !== "ready") throw new Error(`beads-graph settings: ${state.error}`);
+    await coreBase();
+    const sessionId = await placers.dispatch(context.paseo, state.values, { kind: "reorder", scope }, { workspaceId, cwd });
+    return { sessionId };
+  });
+
+  // Agents on nodes and placers get the core's MCP server, at the core's current address on every
+  // launch, so a restarted core on a new port reaches them too. Never stored with the agent.
+  server.addHook("agent.open.before", async ({ request }, context) => {
+    latest = context.paseo;
+    if (request.purpose !== "interactive") return;
+    if (!request.labels[NODE_LABEL] && !request.labels[PLACER_LABEL]) return;
+    if (MCP_SERVER in request.mcpServers) return;
+    try {
+      const url = new URL("mcp", new URL("./", await coreBase())).toString();
+      return { ...request, mcpServers: { ...request.mcpServers, [MCP_SERVER]: { type: "http", url } } };
+    } catch (error) {
+      log(`no layout MCP server for agent ${request.agentId}: ${error instanceof Error ? error.message : String(error)}`);
+      return;
+    }
   });
 
   server.handle(repoOfRpc, async ({ directory }) => {
@@ -68,5 +141,8 @@ export default function contribute(server: PluginServerContext) {
     }
   });
 
-  return () => view.stop();
+  return () => {
+    following?.stop();
+    return view.stop();
+  };
 }

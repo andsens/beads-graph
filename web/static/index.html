@@ -16,9 +16,15 @@
   <button id="zoom-out" title="Zoom out (−)" aria-label="Zoom out">−</button>
   <button id="zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button>
   <button id="fit" title="Fit everything (0)">Fit</button>
+  <button id="reorder" title="Have an agent lay out this part of the graph again" hidden>Reorder…</button>
   <button id="marker" title="Marker: click to leave a note for whoever works on the view (m)" aria-pressed="false" hidden>✎ Note</button>
   <button id="legend-toggle" title="Legend">?</button>
 </div>
+<form id="reorder-menu" hidden>
+  <div class="title">Reorder the layout of</div>
+  <div id="reorder-scopes"></div>
+  <div class="actions"><button type="submit">Start</button> <button type="button" id="reorder-cancel" class="secondary">Cancel</button></div>
+</form>
 <div id="legend" hidden>
   <div><span class="sw v-ready"></span>ready</div>
   <div><span class="sw v-active"></span>in progress</div>

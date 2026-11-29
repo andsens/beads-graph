@@ -163,7 +163,7 @@ Receivers ignore messages with another `source` or a `version` they don't know, 
 
 | Type | Fields | Meaning |
 |---|---|---|
-| `hello` | `host` (e.g. `"paseo"`), `capabilities`: subset of `open-session`, `start-session`, `send-message`, `sessions` | The host is there and what it can do. The view shows only the controls the host supports. |
+| `hello` | `host` (e.g. `"paseo"`), `capabilities`: subset of `open-session`, `start-session`, `send-message`, `sessions`, `reorder` | The host is there and what it can do. The view shows only the controls the host supports. |
 | `sessions` | `sessions`: list of session objects (below) | The full current list; replaces the previous one. Sent after `hello` and on every change. |
 | `focus` | `nodeId` | Centre on this node (e.g. from the workspace badge). |
 | `theme` | `mode`: `light` or `dark` | The host's theme changed. |
@@ -195,8 +195,21 @@ place (a machine name); the view only displays it. `updatedAt` is the session's 
 | `open-session` | `sessionId` | Show this session in the host. |
 | `start-session` | `nodeId` | Start a session working on this node. The host decides how (which agent, which workspace). |
 | `send-message` | `sessionId`, `text` | Send this text to the session (steering, without leaving the view). |
+| `reorder` | `scope`: `everything`, `repo:<owner>/<name>` or `idea:<id>` (the names of section 2's cameras) | Start an agent that lays out that scope again through the MCP server (section 6). The host decides how, as for `start-session`. |
 
 The view sends only types the host listed in `capabilities`.
+
+Reorder (Anders, C, 2026-11-29): the view's Reorder control offers its scopes as options, the current view first and
+chosen by default, then the selected node with its descendants (`idea:<selected>`), then `everything`, without
+repeats; Start sends `reorder` with the one chosen.
+
+Placers (Anders, B, 2026-11-29): the host dispatches agents for the layout. It follows the core's unplaced nodes
+(section 2: `GET /api/placement` when it connects, then `event: placement`) and starts one placer per announcement,
+in the core's `workspace`, unless its last placer still runs; a `reorder` starts one for that scope, one at a time per
+scope. Placers and agents on nodes get the core's MCP server. In Paseo: the placer label `beads-graph.placer`
+(`placement` or `reorder:<scope>`), `autoArchive`, and the MCP server as `beads-graph` from the plugin's
+`agent.open.before` hook at the core's current address on every launch, never stored with the agent; a placer needs
+the provider of the plugin's settings, as a start does.
 
 A double click on a node sends `open-session` for its session; of several, the one that most needs a look: `waiting`,
 then `running`, then `idle`, before `done` and `failed`, and within a state the latest `updatedAt` (where that's

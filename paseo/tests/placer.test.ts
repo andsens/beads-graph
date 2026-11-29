@@ -1,0 +1,106 @@
+import { describe, expect, it, vi } from "vitest";
+import { Placers, SseParser, followPlacement, jobKey, parseScope, placerPrompt, placerTitle } from "../server/placer";
+import { PLACER_LABEL } from "../shared/contracts";
+
+const settings = { provider: "claude/opus", modeId: "", viewUrl: "", binary: "", db: "" };
+
+describe("parseScope", () => {
+  it("takes the view's scope names", () => {
+    expect(parseScope("everything")).toEqual({ kind: "everything" });
+    expect(parseScope("repo:andsens/beads-graph")).toEqual({ kind: "repo", repo: "andsens/beads-graph" });
+    expect(parseScope("idea:aim-fal")).toEqual({ kind: "idea", id: "aim-fal" });
+    expect(parseScope("repo:nope")).toBeNull();
+    expect(parseScope("anything")).toBeNull();
+  });
+});
+
+describe("placer prompts", () => {
+  it("name the nodes, or the scope as a selector", () => {
+    expect(placerPrompt({ kind: "placement", ids: ["aim-1", "aim-2"] })).toContain("aim-1, aim-2");
+    expect(placerPrompt({ kind: "placement", ids: ["aim-1"] })).toContain("layout_unplaced");
+    expect(placerPrompt({ kind: "reorder", scope: "idea:aim-fal" })).toContain(`{"subtree": "aim-fal"}`);
+    expect(placerPrompt({ kind: "reorder", scope: "repo:o/x" })).toContain(`{"repo": "o/x"}`);
+    expect(placerPrompt({ kind: "reorder", scope: "everything" })).toContain(`{"all": true}`);
+    expect(placerTitle({ kind: "placement", ids: ["aim-1"] })).toBe("Place aim-1 in the graph");
+    expect(placerTitle({ kind: "placement", ids: ["a", "b"] })).toBe("Place 2 new nodes in the graph");
+    expect(jobKey({ kind: "reorder", scope: "everything" })).toBe("reorder:everything");
+  });
+});
+
+function fakePaseo(status: () => { status: string; archivedAt: string | null } | null) {
+  let n = 0;
+  const create = vi.fn(async () => ({ id: `p${++n}` }));
+  return {
+    create,
+    paseo: {
+      agents: {
+        create,
+        ref: () => ({ refresh: async () => (status() ? { agent: status() } : null) }),
+      },
+      workspaces: { ref: () => ({ agents: { create } }) },
+    } as never,
+  };
+}
+
+describe("Placers", () => {
+  it("starts one placer per job key, labelled, archiving itself", async () => {
+    let state: { status: string; archivedAt: string | null } | null = { status: "running", archivedAt: null };
+    const { paseo, create } = fakePaseo(() => state);
+    const placers = new Placers();
+    expect(await placers.dispatch(paseo, settings, { kind: "placement", ids: ["a"] }, { cwd: "/w" })).toBe("p1");
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ cwd: "/w", autoArchive: true, labels: { [PLACER_LABEL]: "placement" }, config: { provider: "claude/opus" } }),
+    );
+    // still running: skipped
+    expect(await placers.dispatch(paseo, settings, { kind: "placement", ids: ["b"] }, { cwd: "/w" })).toBeNull();
+    // a reorder is another key
+    expect(await placers.dispatch(paseo, settings, { kind: "reorder", scope: "everything" }, { workspaceId: "w1" })).toBe("p2");
+    // archived: the next batch gets a new one
+    state = { status: "idle", archivedAt: "2026-11-29T00:00:00Z" };
+    expect(await placers.dispatch(paseo, settings, { kind: "placement", ids: ["c"] }, { cwd: "/w" })).toBe("p3");
+  });
+
+  it("refuses without a provider", async () => {
+    const { paseo } = fakePaseo(() => null);
+    await expect(new Placers().dispatch(paseo, { ...settings, provider: " " }, { kind: "placement", ids: ["a"] }, { cwd: "/w" })).rejects.toThrow(/provider/);
+  });
+});
+
+describe("SseParser", () => {
+  it("splits events across chunks, with and without data", () => {
+    const seen: [string, string][] = [];
+    const p = new SseParser((e, d) => seen.push([e, d]));
+    p.push("event: graph\ndata:\n\n:\n\nevent: place");
+    p.push('ment\ndata: {"ids":["a"]}\n\nevent: layout\r\ndata:\r\n\r\n');
+    expect(seen).toEqual([
+      ["graph", ""],
+      ["placement", '{"ids":["a"]}'],
+      ["layout", ""],
+    ]);
+  });
+});
+
+describe("followPlacement", () => {
+  it("reports what is unplaced at connect, then each announcement", async () => {
+    const enc = new TextEncoder();
+    const fetchImpl = vi.fn(async (url: URL | string) => {
+      if (String(url).endsWith("api/placement")) {
+        return new Response(JSON.stringify({ unplaced: ["a"], workspace: "/w" }));
+      }
+      const body = new ReadableStream({
+        start(c) {
+          c.enqueue(enc.encode('event: placement\ndata: {"ids":["b","c"]}\n\n'));
+        },
+      });
+      return new Response(body as never);
+    });
+    const batches: unknown[] = [];
+    const stop = followPlacement("http://127.0.0.1:1/", (b) => batches.push(b), () => {}, fetchImpl as never);
+    await vi.waitFor(() => expect(batches.length).toBe(2));
+    stop();
+    expect(batches).toEqual([
+      { ids: ["a"], workspace: "/w" },
+      { ids: ["b", "c"], workspace: "/w" },
+    ]);
+  });
+});

@@ -16,6 +16,8 @@ export interface HostBridgeOptions {
   openSession(sessionId: string): void;
   startSession(nodeId: string): Promise<unknown>;
   sendMessage(sessionId: string, text: string): Promise<unknown>;
+  /** Starts a placer that reorders the layout of a scope (contract section 4). */
+  reorder(scope: string): Promise<unknown>;
   onError?(error: unknown): void;
 }
 
@@ -66,6 +68,9 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
           if (offers("send-message")) {
             options.sendMessage(message.sessionId, message.text).catch(fail);
           }
+          return;
+        case "reorder":
+          if (offers("reorder")) options.reorder(message.scope).catch(fail);
           return;
       }
     },

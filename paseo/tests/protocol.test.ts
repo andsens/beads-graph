@@ -84,6 +84,7 @@ function setup(
     openSession: vi.fn(),
     startSession: vi.fn(async () => {}),
     sendMessage: vi.fn(async () => {}),
+    reorder: vi.fn(async () => {}),
     onError: vi.fn(),
   };
   return { posted, options, bridge: createHostBridge(options) };
@@ -125,6 +126,17 @@ describe("createHostBridge", () => {
     expect(options.openSession).toHaveBeenCalledWith("a1");
     expect(options.startSession).toHaveBeenCalledWith("aim-fal.4");
     expect(options.sendMessage).toHaveBeenCalledWith("a1", "status?");
+  });
+
+  it("carries a reorder only when it offers one", () => {
+    const { options, bridge } = setup();
+    bridge.receive(wrap({ type: "reorder", scope: "idea:aim-fal" }));
+    expect(options.reorder).not.toHaveBeenCalled();
+    const offered = setup(["sessions", "reorder"]);
+    offered.bridge.receive(wrap({ type: "reorder", scope: "idea:aim-fal" }));
+    expect(offered.options.reorder).toHaveBeenCalledWith("idea:aim-fal");
+    offered.bridge.receive(wrap({ type: "reorder", scope: "" }));
+    expect(offered.options.reorder).toHaveBeenCalledTimes(1);
   });
 
   it("ignores requests for capabilities it did not offer", () => {

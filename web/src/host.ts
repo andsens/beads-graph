@@ -3,7 +3,7 @@ import type { Capability, Session, ThemeMode } from "./types";
 
 const SOURCE = "beads-graph";
 const VERSION = 1;
-const KNOWN_CAPS: Capability[] = ["open-session", "start-session", "send-message", "sessions"];
+const KNOWN_CAPS: Capability[] = ["open-session", "start-session", "send-message", "sessions", "reorder"];
 
 export interface HostEvents {
   hello(host: string, caps: Set<Capability>): void;
@@ -41,6 +41,11 @@ export class Host {
 
   sendMessage(sessionId: string, text: string): void {
     if (this.can("send-message")) this.post("send-message", { sessionId, text });
+  }
+
+  /** Ask the host for an agent that reorders the layout of a scope (`everything`, `repo:…`, `idea:…`). */
+  reorder(scope: string): void {
+    if (this.can("reorder")) this.post("reorder", { scope });
   }
 
   private post(type: string, fields: Record<string, unknown>): void {
