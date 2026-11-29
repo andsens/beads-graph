@@ -1,15 +1,29 @@
 // The dev-mode marker tool (contract section 2): with the marker active, a click on the canvas opens a text box;
-// the note goes to POST /api/dev/annotations with the node under it, layout coordinates and the view's URL. The core
-// files it as an issue placed at that spot, so it shows as an ordinary node there (aim-fal.26). GET answers 200 in dev
-// mode and 404 otherwise: the view learns its mode from it, nothing more.
+// the note goes to POST /api/dev/annotations with the node under it, layout coordinates and the view's URL.
+// GET answers the open notes in dev mode and 404 otherwise: the view learns its mode from it and shows the notes
+// as pins, each riding along with its node.
 import type { Point } from "./layout";
 
-/** Whether the core runs in dev mode (the endpoint answers 404 without it). */
-export async function fetchDevMode(): Promise<boolean> {
+export interface Note {
+  id: string;
+  text: string;
+  nodeId: string | null;
+  x: number;
+  y: number;
+  /** Offset from the node at the time of the note, so the marker moves with it. */
+  dx?: number;
+  dy?: number;
+}
+
+/** The open notes in dev mode; undefined without dev mode (the endpoint answers 404). */
+export async function fetchNotes(): Promise<Note[] | undefined> {
   try {
-    return (await fetch("api/dev/annotations")).ok;
+    const res = await fetch("api/dev/annotations");
+    if (!res.ok) return undefined;
+    const body = (await res.json()) as { annotations?: Note[] };
+    return (body.annotations ?? []).filter((n) => typeof n.id === "string" && Number.isFinite(n.x) && Number.isFinite(n.y));
   } catch {
-    return false;
+    return undefined;
   }
 }
 

@@ -10,7 +10,7 @@
 // Dev only, not part of the contract: POST /dev/mutate changes the in-memory graph and fires `event: graph`,
 // so reflows can be tried. PORT and HOST override the listen address, GRAPH and LAYOUT the graph and layout files.
 import { context } from "esbuild";
-import { appendFileSync, readFileSync, watch } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, watch } from "node:fs";
 import { createHash } from "node:crypto";
 import http from "node:http";
 import { dirname, join } from "node:path";
@@ -172,22 +172,19 @@ const server = http.createServer(async (req, res) => {
     req.on("close", () => listeners.delete(res));
     return;
   }
-  // The marker tool (contract section 2, dev mode). Like the core, the stub files each note as an issue (a task
-  // labelled view-feedback, here a root) placed where it was clicked, so it shows as a node there (aim-fal.26); the
-  // notes also go to dev/annotations.jsonl. GET only tells the view it runs in dev mode.
+  // The marker tool (contract section 2, dev mode). The core files notes as issues; this stub appends them to
+  // dev/annotations.jsonl. GET answers the notes so far, as the core answers the open ones.
   if (url.pathname === "/api/dev/annotations") {
-    if (req.method === "GET") return json(res, 200, { annotations: [] });
+    const file = join(here, "annotations.jsonl");
+    if (req.method === "GET") {
+      const notes = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+      return json(res, 200, { annotations: notes });
+    }
     if (req.method === "POST") {
       const note = JSON.parse(await body(req));
       if (typeof note.text !== "string" || !note.text.trim()) return json(res, 400, { error: "text is required" });
-      if (!Number.isFinite(note.x) || !Number.isFinite(note.y)) return json(res, 400, { error: "x and y must be finite" });
       const id = `dev-note-${Date.now().toString(36)}`;
-      appendFileSync(join(here, "annotations.jsonl"), JSON.stringify({ id, ...note, at: new Date().toISOString() }) + "\n");
-      graph.nodes.push({ id, title: note.text.trim().split("\n")[0].slice(0, 72), type: "task", status: "open", priority: 2, ready: true, labels: ["acct:shared", "view-feedback"] });
-      const p = { x: note.x, y: note.y, pinned: true };
-      layout.positions[id] = p;
-      broadcast("graph");
-      broadcast("layout", JSON.stringify({ positions: { [id]: p } }));
+      appendFileSync(file, JSON.stringify({ id, ...note, at: new Date().toISOString() }) + "\n");
       console.log(`note ${id}: ${note.text.slice(0, 60)}`);
       return json(res, 200, { id });
     }

@@ -144,13 +144,11 @@ space) opens a text box; the note is posted to `POST /api/dev/annotations` as
 layout units. The core files each note as an issue in the tracker: type `task`, labels `view-feedback` plus the
 account label of the graph's root it sits under (else `acct:shared`), a child of the issue configured with
 `--feedback-parent <id>`, the text as title (shortened) and description, and the node, coordinates and URL in the
-description, so whoever works on the view finds it with the rest of the work and can open the exact spot. The core
-stores the issue's position at `x`/`y` (`pinned`, no `auto`: placed, like a position from MCP) and sends the
-`event: layout`, so the note shows as an ordinary node where it was clicked (aim-fal.26). The answer is
-`{"id": "<new issue ID>"}`; `400` when the text is empty or `x`/`y` aren't finite. `GET /api/dev/annotations` answers `{"annotations": [{"id": "aim-…", "text": "…",
+description, so whoever works on the view finds it with the rest of the work and can open the exact spot. The answer is
+`{"id": "<new issue ID>"}`. `GET /api/dev/annotations` answers `{"annotations": [{"id": "aim-…", "text": "…",
 "nodeId": "aim-…" | null, "x": 0.0, "y": 0.0, "url": "…"}]}` with the notes filed so far that are still open (issues
-labelled `view-feedback` under the feedback parent); the view calls it on load only to learn that it runs in dev mode
-and draws no pins: the notes are nodes. Without `--dev` neither endpoint exists (404), and the view shows no marker.
+labelled `view-feedback` under the feedback parent); the view calls it on load to learn that it runs in dev mode and to
+show the open notes as pins. Without `--dev` neither endpoint exists (404), and the view shows no marker.
 
 ## 3. View URL
 

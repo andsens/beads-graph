@@ -6,6 +6,7 @@ import type { Scene } from "./scene";
 import type { Palette } from "./theme";
 import type { Session } from "./types";
 import type { Attention } from "./attention";
+import type { Note } from "./dev";
 
 export interface RenderState {
   selected?: string;
@@ -13,6 +14,11 @@ export interface RenderState {
   /** Node to pulse after a focus, with the time the pulse started. */
   pulse?: { id: string; start: number };
   sessions: Map<string, Session[]>;
+  /** Dev mode: where notes were made with the marker tool. Shown for nodes in the scope; a note on no node only in
+   *  the everything scope. */
+  notes?: Note[];
+  /** The everything scope is showing. */
+  everything?: boolean;
   /** The camera is moving: draw a lighter frame (no dashes); a full one follows when it stops. */
   moving?: boolean;
   /** Where placers look (aim-fal.34). */
@@ -228,6 +234,10 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   ctx.globalAlpha = 1;
 
   drawLabels(ctx, scene, cam, pal, st, scr);
+  if (st.notes?.length) {
+    const shown = st.notes.filter((n) => (n.nodeId ? model.nodes.has(n.nodeId) && !model.nodes.get(n.nodeId)!.dim : st.everything));
+    if (shown.length) drawNotes(ctx, scene, cam, pal, shown);
+  }
 }
 
 /** Drawn as a diamond: decisions, satellites or not. */
@@ -330,6 +340,40 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
     }
   }
   return { live: breathing || fast, slow: !fast };
+}
+
+/** Marker-tool notes: a small pin where each was made, riding along with its node. */
+function drawNotes(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, notes: Note[]): void {
+  ctx.save();
+  ctx.font = "600 10px system-ui, sans-serif";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  for (const n of notes) {
+    const at = n.nodeId ? scene.pos.get(n.nodeId) : undefined;
+    const p = at && n.dx !== undefined && n.dy !== undefined ? { x: at.x + n.dx, y: at.y + n.dy } : { x: n.x, y: n.y };
+    const s = cam.toScreen(p);
+    if (s.x < -20 || s.y < -30 || s.x > cam.width + 20 || s.y > cam.height + 20) continue;
+    ctx.fillStyle = pal.selection;
+    ctx.strokeStyle = pal.bg;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(s.x, s.y);
+    ctx.arc(s.x, s.y - 11, 6, Math.PI * 0.75, Math.PI * 2.25);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = pal.bg;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y - 11, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    if (cam.k > 0.5) {
+      ctx.lineWidth = 3;
+      ctx.strokeText(n.id, s.x + 8, s.y - 11);
+      ctx.fillStyle = pal.selection;
+      ctx.fillText(n.id, s.x + 8, s.y - 11);
+    }
+  }
+  ctx.restore();
 }
 
 /** The activity on a node: waiting if any session waits for you, else running if any runs; idle, failed, done: none. */

@@ -668,15 +668,6 @@ where
     if note.text.trim().is_empty() {
         return Ok((StatusCode::BAD_REQUEST, "text is required\n").into_response());
     }
-    let place = Position {
-        x: note.x,
-        y: note.y,
-        pinned: true,
-        auto: false,
-    };
-    if !place.is_valid() {
-        return Ok((StatusCode::BAD_REQUEST, "x and y must be finite\n").into_response());
-    }
     let graph = read_graph(&s.tracker).await?;
     let issue = note.issue(&graph, &parent);
     let tracker = s.tracker.clone();
@@ -684,9 +675,6 @@ where
         .await
         .context("filing the note")??;
     eprintln!("beads-graph: note filed as {id}");
-    // The note's issue shows as a node where it was clicked (aim-fal.26): a placed position, like one from MCP
-    s.patch_layout(&BTreeMap::from([(id.clone(), Some(place))]))
-        .await?;
     Ok(Json(serde_json::json!({ "id": id })).into_response())
 }
 

@@ -11,7 +11,7 @@ import { hitTest, render, renderOverlay, type RenderState } from "./render";
 import { Scene } from "./scene";
 import { SessionControls } from "./session-controls";
 import { BackgroundGrid } from "./background";
-import { askNote, fetchDevMode, postNote } from "./dev";
+import { askNote, fetchNotes, postNote, type Note } from "./dev";
 import { applyView, ideaView } from "./scope";
 import { palettes } from "./theme";
 import { Attention, parseAttention } from "./attention";
@@ -344,6 +344,7 @@ function status(): void {
   const parts: string[] = [];
   const scope = params.scope === "repo" ? `repo ${params.repo ?? "?"}` : params.scope === "idea" ? `idea ${params.id ?? "?"}` : "everything";
   parts.push(fallback ? `${scope} (${fallback})` : scope);
+  state.everything = params.scope === "everything";
   // The issues in scope; the rest are drawn dim (aim-fal.28)
   if (m) parts.push(`${[...m.nodes.values()].filter((n) => !n.dim).length} issues`);
   parts.push(host.embedded ? (host.name ? `host: ${host.name}` : "host: waiting…") : "read-only");
@@ -607,8 +608,7 @@ function setMarker(on: boolean): void {
 }
 markerButton.addEventListener("click", () => setMarker(!markerOn));
 
-/** A click with the marker on: ask for the note there and post it. Its issue comes back as a node at that spot,
- *  through the graph and layout events. */
+/** A click with the marker on: ask for the note there, post it, leave a marker. */
 async function annotate(sx: number, sy: number, nodeId: string | undefined): Promise<void> {
   const world = cam.toWorld(sx, sy);
   const r = canvas.getBoundingClientRect();
@@ -616,16 +616,30 @@ async function annotate(sx: number, sy: number, nodeId: string | undefined): Pro
   const text = await askNote(document.body, sx + r.left, sy + r.top, label);
   if (!text) return;
   try {
-    await postNote(text, nodeId ?? null, world);
+    const id = await postNote(text, nodeId ?? null, world);
+    const at = nodeId ? scene.pos.get(nodeId) : undefined;
+    state.notes = [...(state.notes ?? []), { id, text, nodeId: nodeId ?? null, x: world.x, y: world.y, ...(at ? { dx: world.x - at.x, dy: world.y - at.y } : {}) }];
+    invalidate();
   } catch (e) {
     showError(e instanceof Error ? e.message : String(e));
   }
 }
 
+/** Pins ride along with their node: the offset from where the node is now, taken once. */
+function anchorNotes(notes: Note[]): Note[] {
+  return notes.map((n) => {
+    const at = n.nodeId && scene.model?.nodes.has(n.nodeId) ? scene.target(n.nodeId) : undefined;
+    return at ? { ...n, dx: n.x - at.x, dy: n.y - at.y } : n;
+  });
+}
+
 async function loadDev(): Promise<void> {
-  devMode = await fetchDevMode();
+  const notes = await fetchNotes();
+  devMode = notes !== undefined;
   markerButton.hidden = !devMode;
   if (!devMode) setMarker(false);
+  state.notes = anchorNotes(notes ?? []);
+  invalidate();
 }
 
 // --- Reorder (aim-fal.21) ---------------------------------------------------------------------------------
