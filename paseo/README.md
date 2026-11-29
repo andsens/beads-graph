@@ -18,6 +18,7 @@ exists.
 | `shared/view.ts` | The view RPCs (base URL, repository of a directory), screen and panel IDs |
 | `server/view-server.ts` | Starting `beads-graph serve` once, reading its `listening` line, stopping it with the plugin |
 | `server/repo.ts` | `owner/name` from a git remote |
+| `server/skill.ts`, `shared/filing-skill.ts` | The skill for filing issues (`skills/filing-issues/SKILL.md`, copied by `npm run skill`) as system prompt instructions |
 | `client/view-url.ts` | The iframe URL from the base URL, the view parameters and the theme; screen titles |
 | `client/graph-view.tsx` | The view in a frame with the host bridge, for the screen and the panel |
 | `client/graph-screen.tsx` | The screen `graph`: its params are the view's URL parameters (the deep link) |
@@ -44,7 +45,7 @@ is skipped, and the core announces what is still unplaced again later. The view'
 `reorder` with a scope; the plugin starts a placer for it where the view would start a session.
 Every launch of an agent with a node label or the placer label gets the core's MCP server as
 `beads-graph` (`agent.open.before`), at the core's current address, never stored with the agent.
-Placers use the provider and mode of the settings; without a provider nothing is placed (the
+Every interactive agent also gets the skill for filing issues appended to its system prompt (`skills/README.md` says which providers pass it on). Placers use the provider and mode of the settings; without a provider nothing is placed (the
 plugin logs it).
 
 State mapping, in Paseo's own precedence: archived or closed → `done`; a pending permission →

@@ -10,6 +10,7 @@ import { followSessions, sendMessage, startSession, watchAgents } from "./server
 import { DEFAULT_BINARY } from "./server/default-binary";
 import { Placers, followPlacement } from "./server/placer";
 import { repoFromRemote } from "./server/repo";
+import { skillInstructions } from "./server/skill";
 import { ViewServer } from "./server/view-server";
 import {
   MCP_SERVER,
@@ -24,6 +25,8 @@ import {
 import { repoOfRpc, viewUrlRpc } from "./shared/view";
 
 type PaseoApi = PluginHandlerContext["paseo"];
+
+const FILING_INSTRUCTIONS = skillInstructions();
 
 export default function contribute(server: PluginServerContext) {
   const settings = server.registerSettings(bridgeSettings);
@@ -138,19 +141,23 @@ export default function contribute(server: PluginServerContext) {
     return { sessionId };
   });
 
-  // Agents on nodes and placers get the core's MCP server, at the core's current address on every
-  // launch, so a restarted core on a new port reaches them too. Never stored with the agent.
+  // Every interactive agent gets the skill for filing issues (skills/filing-issues/SKILL.md), so the
+  // issues any agent files read well in the graph. Paseo hands it to the providers that take an
+  // appended system prompt; see the README of skills/. Agents on nodes and placers also get the
+  // core's MCP server, at the core's current address on every launch, so a restarted core on a new
+  // port reaches them too. Neither is stored with the agent.
   server.addHook("agent.open.before", async ({ request }, context) => {
     latest = context.paseo;
     if (request.purpose !== "interactive") return;
-    if (!request.labels[NODE_LABEL] && !request.labels[PLACER_LABEL]) return;
-    if (MCP_SERVER in request.mcpServers) return;
+    const withSkill = { ...request, appendSystemPrompt: [...(request.appendSystemPrompt ?? []), FILING_INSTRUCTIONS] };
+    if (!request.labels[NODE_LABEL] && !request.labels[PLACER_LABEL]) return withSkill;
+    if (MCP_SERVER in request.mcpServers) return withSkill;
     try {
       const url = new URL("mcp", new URL("./", await coreBase())).toString();
-      return { ...request, mcpServers: { ...request.mcpServers, [MCP_SERVER]: { type: "http", url } } };
+      return { ...withSkill, mcpServers: { ...request.mcpServers, [MCP_SERVER]: { type: "http", url } } };
     } catch (error) {
       log(`no layout MCP server for agent ${request.agentId}: ${error instanceof Error ? error.message : String(error)}`);
-      return;
+      return withSkill;
     }
   });
 
