@@ -288,7 +288,9 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   for (const id of order) {
     const m = model.nodes.get(id)!;
     const c = S(id);
-    if (!onScreen(c, 50)) continue;
+    // Cull by the node's own size: a wide box near the edge shows while its centre is well outside the view.
+    const cull = screenBox(m, cam);
+    if (!onScreen(c, 50 + (cull ? Math.max(cull.hw, cull.hh) : screenRadius(m, cam)))) continue;
     const r = screenRadius(m, cam);
     const box = screenBox(m, cam);
     const sess = st.sessions.get(id);
