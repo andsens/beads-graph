@@ -152,7 +152,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
       const m = model.nodes.get(id)!;
       const sess = st.sessions.get(id);
       const ring = nodeRing(m, sess, st.quiet);
-      const s = blobState(m, ring?.state, sess);
+      const s = blobState(m, ring?.state);
       // Out of the scope: a faint blob, never pulsing (aim-fal.36).
       if (s >= 0) states.set(id, s | (m.dim ? BLOB_DIM : ring?.moving ? BLOB_MOVING : 0));
     }
@@ -296,7 +296,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     // A ring that stands still goes with the scene, batched by colour; the moving ones are on the overlay.
     const ring = nodeRing(m, sess, st.quiet);
     if (ring && !ring.moving && ringMix > 0.01) {
-      shapeRings.push({ c, r, box, color: pal.session[ring.state] ?? pal.finished, a: alpha(id) * ringMix });
+      shapeRings.push({ c, r, box, color: ringColor(pal, ring.state), a: alpha(id) * ringMix });
     }
     if (plain) {
       // Tiny nodes keep their kind's shape (small boxes, diamonds for decisions), batched by shape and colour.
@@ -555,11 +555,12 @@ function drawNotes(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal
 }
 
 /** The status ring of a node (Anders, on aim-fal.36). Waiting (orange): a session waits for you, or the node is an
- *  open decision. Failed (red): a session failed. Running: a session runs. Finished (purple): the issue is closed, or
- *  a session on it finished (done). Idle sessions and in-progress nodes without a session: none. In that order of
- *  precedence. `moving`: running always turns; waiting and failed pulse until the node's card has been opened
- *  (`quiet`, per session and what it asks or reports, and per decision); finished never moves. */
-export type Ring = { state: "running" | "waiting" | "failed" | "finished"; moving: boolean };
+ *  open decision. Failed (red): a session failed. Running: a session runs. Finished (purple): the issue is closed.
+ *  Idle (blue, the ready colour): a session waits for a prompt; a closed issue stays purple. Finished again: a session
+ *  on it finished (done). In-progress nodes without a session: none. In that order of precedence. `moving`: running
+ *  always turns; waiting and failed pulse until the node's card has been opened (`quiet`, per session and what it asks
+ *  or reports, and per decision); finished and idle never move. */
+export type Ring = { state: "running" | "waiting" | "failed" | "idle" | "finished"; moving: boolean };
 export function nodeRing(m: ModelNode, list: Session[] | undefined, quiet?: (key: string) => boolean): Ring | undefined {
   const loud = (s: Session) => !quiet?.(quietKey(s));
   const waiting = list?.filter((s) => s.state === "waiting") ?? [];
@@ -570,8 +571,17 @@ export function nodeRing(m: ModelNode, list: Session[] | undefined, quiet?: (key
   const failed = list?.filter((s) => s.state === "failed") ?? [];
   if (failed.length) return { state: "failed", moving: failed.some(loud) };
   if (list?.some((s) => s.state === "running")) return { state: "running", moving: true };
-  if (m.node.status === "closed" || list?.some((s) => s.state === "done")) return { state: "finished", moving: false };
+  if (m.node.status === "closed") return { state: "finished", moving: false };
+  if (list?.some((s) => s.state === "idle")) return { state: "idle", moving: false };
+  if (list?.some((s) => s.state === "done")) return { state: "finished", moving: false };
   return undefined;
+}
+
+/** The colour of a ring state. */
+export function ringColor(pal: Palette, state: Ring["state"]): string {
+  if (state === "idle") return pal.ready;
+  if (state === "finished") return pal.finished;
+  return pal.session[state] ?? pal.finished;
 }
 
 /** What makes a waiting or failed session's ring quiet once seen: the session and what it asks or reports, so a new
@@ -597,11 +607,12 @@ function ringGrow(r: number): number {
 }
 
 /** The status ring (aim-fal.36). Running: dashes running along the outline. Waiting: a solid ring all round that
- *  pulses slightly. Failed: a solid ring that pulses more, and stands still once quiet. */
+ *  pulses slowly and strongly (Anders: stronger than b99db6b had it). Failed: a solid ring that pulses faster. Both
+ *  stand still once quiet. */
 function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, box: Box | undefined, ring: Ring, pal: Palette, now: number): void {
   const { state } = ring;
   ctx.save();
-  ctx.strokeStyle = pal.session[state] ?? pal.finished;
+  ctx.strokeStyle = ringColor(pal, state);
   if (state === "running") {
     ctx.lineWidth = 2;
     ctx.globalAlpha *= 0.85;
@@ -612,10 +623,10 @@ function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, box: B
     ctx.restore();
     return;
   }
-  // 0 to 1 and back: waiting slowly and a little, failed faster and more.
+  // 0 to 1 and back: waiting slowly, failed faster.
   const waiting = state === "waiting";
   const b = 0.5 - 0.5 * Math.cos((now / (waiting ? 1800 : 1100)) * Math.PI * 2);
-  const [w0, w1, a0] = waiting ? [2, 3, 0.75] : [2, 3.6, 0.55];
+  const [w0, w1, a0] = waiting ? [2, 3.8, 0.4] : [2, 3.6, 0.55];
   ctx.lineWidth = w0 + (w1 - w0) * b;
   ctx.globalAlpha *= a0 + (1 - a0) * b;
   ctx.lineJoin = "round";
@@ -686,7 +697,7 @@ function drawEdgePulses(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera
     const waiting = b.state !== "running";
     const phase = (Math.sin((now / (waiting ? 520 : 900)) * Math.PI) + 1) / 2;
     const hover = b.id === st.hoveredBand;
-    drawEdgeBand(ctx, w, h, b.u, pal.session[b.state] ?? pal.finished, {
+    drawEdgeBand(ctx, w, h, b.u, ringColor(pal, b.state), {
       alpha: Math.min(1, (waiting ? 0.5 : 0.28) + (waiting ? 0.35 : 0.2) * phase + (hover ? 0.4 : 0)),
       half: b.half,
       across: (waiting ? 12 : 9) * (0.85 + 0.3 * phase) * (hover ? 2.2 : 1),
@@ -851,12 +862,12 @@ function tint(hex: string, bg: string, a: number): string {
 }
 
 /** The wrapped title inside a box (aim-fal.25), in the colours of a label: muted for done and deferred unless
- *  hovered; faded nodes fainter. */
+ *  hovered or selected (aim-fal.39); faded nodes fainter. */
 function drawBoxTitle(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, box: Box, pal: Palette, st: RenderState): void {
   const lines = box.lines!;
   const px = box.fontPx!;
   const lh = lineHeight(px);
-  const muted = st.hovered !== m.node.id && (m.visual === "done" || m.visual === "deferred");
+  const muted = !isFocused(st, m.node.id) && (m.visual === "done" || m.visual === "deferred");
   ctx.save();
   if (m.faded && !isFocused(st, m.node.id)) ctx.globalAlpha *= 0.6;
   const font = boxFont(px, boxIsBig(m));
@@ -961,9 +972,9 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
       else grid.set(k, [box]);
     });
     ctx.font = font;
-    // Done and deferred titles are muted, faded ones fainter; a hovered node's title reads like an active node's
+    // Done and deferred titles are muted, faded ones fainter; a hovered or selected node's title reads like an active node's
     // (aim-fal.39; hover only for now, selection waits on Anders).
-    const muted = st.hovered !== m.node.id && (m.visual === "done" || m.visual === "deferred");
+    const muted = !isFocused(st, m.node.id) && (m.visual === "done" || m.visual === "deferred");
     ctx.globalAlpha = (scene.alpha.get(m.node.id) ?? 1) * (muted ? 0.7 : 1) * (m.faded && !focus ? 0.45 : 1);
     ctx.textAlign = "center";
     if (text) {

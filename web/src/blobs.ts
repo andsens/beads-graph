@@ -18,7 +18,7 @@ import type { Palette } from "./theme";
 /** Blob colours, from the weakest claim on an area to the strongest. */
 const STATES = ["finished", "grey", "idle", "running", "waiting", "failed"] as const;
 export type BlobState = (typeof STATES)[number];
-const FINISHED = 0, GREY = 1, IDLE = 2;
+const GREY = 1;
 /** Dominance: near its own node a pixel takes the colour with the largest density times this weight. */
 const WEIGHT = [1, 2, 3, 4, 6, 8];
 /** The fill opacity, and how much stronger the states that need you (or work) are drawn. */
@@ -72,13 +72,11 @@ export function blobMix(k: number): number {
   return 1 - t * t * (3 - 2 * t);
 }
 
-/** A node blob colour: its ring colour (waiting, failed, running), else blue for an idle session (Anders, on
- *  aim-fal.36: the ready colour), else purple for a finished ring; grey for in-progress nodes without a ring, blocked
- *  ones and undecided decisions; none for the rest. */
-export function blobState(m: ModelNode, ring: string | undefined, sessions: { state: string }[] | undefined): number {
-  if (ring && ring !== "finished") return STATES.indexOf(ring as BlobState);
-  if (sessions?.some((s) => s.state === "idle")) return IDLE;
-  if (ring) return FINISHED;
+/** A node blob colour: its ring colour (waiting, failed, running, idle in blue, finished in purple; a closed node
+ *  stays purple with an idle session, Anders on aim-fal.36); grey for in-progress nodes without a ring, blocked ones
+ *  and undecided decisions, deferred ones too; none for the rest. */
+export function blobState(m: ModelNode, ring: string | undefined): number {
+  if (ring) return STATES.indexOf(ring as BlobState);
   if (m.visual === "active" || m.visual === "waiting") return GREY;
   if (m.node.type === "decision" && m.node.status !== "closed") return GREY;
   return -1;
