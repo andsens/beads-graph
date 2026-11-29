@@ -24,7 +24,8 @@
           "description": { "type": "string", "minLength": 1 },
           "notes": { "type": "string", "minLength": 1 },
           "parent": { "type": "string", "minLength": 1 },
-          "ready": { "type": "boolean" }
+          "ready": { "type": "boolean" },
+          "blocked": { "type": "boolean", "const": true }
         }
       }
     },

@@ -26,6 +26,56 @@ pub struct Node {
     pub parent: Option<String>,
     /// Open, unblocked and not deferred, as the tracker itself decides it
     pub ready: bool,
+    /// Held up by open blockers, as the tracker itself decides it (br's blocked set)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub blocked: bool,
+}
+
+/// A comment on an issue, oldest first in a list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Comment {
+    pub author: String,
+    pub text: String,
+    /// RFC 3339
+    #[serde(rename = "createdAt")]
+    pub created_at: String,
+    /// Filed by the view for a session on a blocked node, instead of sending it (contract section 2); `text` is the
+    /// message without the marker
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub steering: bool,
+}
+
+/// What a steering comment starts with in the tracker, so whoever reads the issue (an agent with `br show`, or the
+/// view) knows the message was held back rather than sent.
+pub const STEERING_PREFIX: &str = "Steering held back while the node is blocked: ";
+
+impl Comment {
+    /// From the tracker's own text: a steering marker becomes `steering`.
+    pub fn from_tracker(author: String, text: String, created_at: String) -> Self {
+        match text.strip_prefix(STEERING_PREFIX) {
+            Some(rest) => Comment {
+                author,
+                text: rest.to_string(),
+                created_at,
+                steering: true,
+            },
+            None => Comment {
+                author,
+                text,
+                created_at,
+                steering: false,
+            },
+        }
+    }
+
+    /// The text the tracker stores for a comment.
+    pub fn tracker_text(text: &str, steering: bool) -> String {
+        if steering {
+            format!("{STEERING_PREFIX}{text}")
+        } else {
+            text.to_string()
+        }
+    }
 }
 
 /// Points from the issue that depends to the one it depends on. `kind` is the tracker's own: blocks, related,
@@ -68,6 +118,10 @@ pub trait Tracker {
     fn close(&self, id: &str, reason: &str) -> anyhow::Result<()>;
     /// Makes `from` depend on `to` with the given type (blocks when `None`).
     fn add_edge(&self, from: &str, to: &str, kind: Option<&str>) -> anyhow::Result<()>;
+    /// The comments on an issue, oldest first.
+    fn comments(&self, id: &str) -> anyhow::Result<Vec<Comment>>;
+    /// Adds a comment by the configured actor, with the steering marker when `steering`, and returns it.
+    fn add_comment(&self, id: &str, text: &str, steering: bool) -> anyhow::Result<Comment>;
 }
 
 /// The label that ties an issue to a repository: `repo:owner--name`, since labels can't hold a slash.
@@ -152,6 +206,7 @@ mod tests {
             notes: None,
             parent: parent.map(Into::into),
             ready: true,
+            blocked: false,
         }
     }
 
@@ -192,5 +247,18 @@ mod tests {
         ids.sort();
         assert_eq!(ids, ["a", "a.1", "epic", "root"]);
         assert_eq!(sub.edges.len(), 1);
+    }
+
+    #[test]
+    fn steering_marker_round_trips() {
+        let stored = Comment::tracker_text("wait for aim-1", true);
+        assert!(stored.starts_with(STEERING_PREFIX));
+        let c = Comment::from_tracker("anders".into(), stored, "2026-11-29T08:00:00Z".into());
+        assert!(c.steering);
+        assert_eq!(c.text, "wait for aim-1");
+        let plain = Comment::from_tracker("anders".into(), "just a note".into(), "t".into());
+        assert!(!plain.steering);
+        assert_eq!(plain.text, "just a note");
+        assert_eq!(Comment::tracker_text("x", false), "x");
     }
 }

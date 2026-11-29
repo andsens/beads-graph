@@ -1,5 +1,5 @@
 // The core HTTP API of docs/contracts.md, section 2. Paths are relative so the view works under any prefix.
-import type { Graph, Layout, StoredPosition } from "./types";
+import type { Comment, Graph, Layout, StoredPosition } from "./types";
 
 /** The whole graph, or with `repo` the part of it that belongs to that repository, as the JSON text the core
  *  sent: the caller compares it with the last one before parsing. */
@@ -102,4 +102,28 @@ export function watchEvents(onChange: () => void, onLayout: (e: LayoutEvent | un
     onLayout(e && typeof e.positions === "object" && e.positions ? e : undefined);
   });
   es.addEventListener("reload", () => onReload());
+}
+
+/** The comments on an issue, oldest first (contract section 2); undefined when the core can't say. */
+export async function fetchComments(id: string): Promise<Comment[] | undefined> {
+  try {
+    const res = await fetch(`api/comments?id=${encodeURIComponent(id)}`);
+    if (!res.ok) return undefined;
+    const body = (await res.json()) as { comments?: Comment[] };
+    return Array.isArray(body.comments) ? body.comments : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Files a comment through the core; `steering` marks a message held back from a session. Throws with the core's
+ *  answer when it refuses. */
+export async function postComment(id: string, text: string, steering: boolean): Promise<Comment> {
+  const res = await fetch("api/comments", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id, text, steering }),
+  });
+  if (!res.ok) throw new Error((await res.text()).trim() || `POST api/comments: ${res.status}`);
+  return (await res.json()) as Comment;
 }

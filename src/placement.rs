@@ -853,6 +853,7 @@ mod tests {
             notes: None,
             parent: parent.map(Into::into),
             ready: false,
+            blocked: false,
         }
     }
 

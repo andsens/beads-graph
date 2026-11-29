@@ -50,6 +50,8 @@ What the core serves at `GET /api/graph` and what `beads-graph dump` prints. Sch
   Unknown values are allowed; show them like `task`.
 - `status`: `open`, `in_progress`, `blocked`, `deferred`, `closed`, or a project-defined one. `closed` is done.
 - `ready`: the tracker's own answer to "open, unblocked, not deferred". The view never computes readiness itself.
+- `blocked`: `true` when the tracker counts the issue as held up by open blockers (br: its blocked set, as `br blocked`
+  lists it); left out otherwise. The view never computes it itself either.
 - An edge points from the issue that depends to the one it depends on. `type`: `blocks` (only these define
   dependency depth), `parent-child` (from child to parent; mirrors `parent`), `related`, `supersedes`,
   `duplicates`, `waits-for`, `caused-by`, or others. Unknown types are drawn like `related`.
@@ -77,6 +79,8 @@ bridge that starts it can read the URL.
 | `POST /mcp` | the layout's MCP server (section 6) |
 | `GET /api/camera?view=<view>` | `{"x": 0.0, "y": 0.0, "zoom": 1.0}`, where that view was left; 404 when none is stored |
 | `PUT /api/camera?view=<view>` | the same shape; stores it for that view, leaving the other views' cameras as they are |
+| `GET /api/comments?id=<id>` | `{"comments": [{"author": "anders", "text": "…", "createdAt": "<RFC 3339>", "steering": true}]}`, the issue's comments oldest first; 404 for an unknown issue |
+| `POST /api/comments` | `{"id": "<id>", "text": "…", "steering": false}`; files the comment through the tracker as the configured actor and answers it in the shape above; 400 without text, 404 for an unknown issue |
 
 Positions are the view's state, not the tracker's: the core keeps them in its own file under
 `$XDG_STATE_HOME/beads-graph/` (default `~/.local/state/beads-graph/`), one file per graph, keyed by issue ID.
@@ -111,7 +115,12 @@ centre of the canvas, `zoom` is CSS pixels per layout unit. `<view>` names the v
 `focus` in the URL wins over the stored camera) and writes it after the camera comes to rest, so a view reopens where it
 was left across restarts of the core and of the host.
 
-Writes to the graph (create, status, close, edges) are not part of the first version of the API.
+Comments: `steering` marks a message for a session that the view held back because the node is blocked (section 4);
+it is left out when false. The tracker stores it as the text with the prefix `Steering held back while the node is
+blocked: `, so an agent reading the issue (`br show`) sees it was held back, and the core turns that prefix back into
+`steering`. A filed comment changes the graph, so `event: graph` follows it.
+
+Other writes to the graph (create, status, close, edges) are not part of the API.
 
 Dev mode, for iterating on the view: `beads-graph serve --dev <web-dir>` serves the view from `<web-dir>/dist` on disk
 instead of the embedded copy, rebuilds it on every change to `<web-dir>/src` or `<web-dir>/static` (esbuild), and
@@ -211,6 +220,12 @@ scope. Placers and agents on nodes get the core's MCP server. In Paseo: the plac
 (`placement` or `reorder:<scope>`), `autoArchive`, and the MCP server as `beads-graph` from the plugin's
 `agent.open.before` hook at the core's current address on every launch, never stored with the agent; a placer needs
 the provider of the plugin's settings, as a start does.
+
+Steering on a node that is `blocked` (section 1) doesn't go to the session: the view files the text as a comment with
+`steering: true` (section 2) and says so, and the session isn't woken. The node's comments show in the view, and a
+held-back one has a control that sends it to the session after all (`send-message`, to the live session that most
+needs a look, by the order below without `done`). On any other node steering sends `send-message` as before (Anders,
+on aim-fal.29). The view shows the state `waiting` as "needs you", apart from "blocked", which is a node's.
 
 A double click on a node sends `open-session` for its session; of several, the one that most needs a look: `waiting`,
 then `running`, then `idle`, before `done` and `failed`, and within a state the latest `updatedAt` (where that's

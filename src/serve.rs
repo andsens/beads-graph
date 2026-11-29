@@ -21,7 +21,7 @@ use tokio_stream::wrappers::{BroadcastStream, IntervalStream};
 
 use crate::annotations::{self, NewNote, Note};
 use crate::dev::{self, Dev};
-use crate::tracker::{Graph, Tracker};
+use crate::tracker::{Comment, Graph, Tracker};
 
 /// The view, built by `npm run build` in web/ and embedded at compile time
 #[derive(rust_embed::Embed)]
@@ -333,6 +333,10 @@ where
         .route("/api/camera", get(get_camera::<T>).put(put_camera::<T>))
         .route("/api/placement", get(get_placement::<T>))
         .route("/api/workspace", get(get_workspace::<T>))
+        .route(
+            "/api/comments",
+            get(get_comments::<T>).post(post_comment::<T>),
+        )
         .route("/mcp", post(crate::mcp::post::<T>).get(crate::mcp::get))
         .fallback(view::<T>)
         .with_state(state))
@@ -756,6 +760,76 @@ where
         }
     }
     Ok(Json(body).into_response())
+}
+
+#[derive(Deserialize)]
+struct CommentsQuery {
+    id: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Comments {
+    comments: Vec<Comment>,
+}
+
+#[derive(Deserialize)]
+struct NewComment {
+    id: String,
+    text: String,
+    #[serde(default)]
+    steering: bool,
+}
+
+/// 404 when the graph has no such issue, so a caller with a stale ID gets a clear answer instead of a 500.
+async fn known_issue<T>(s: &AppState<T>, id: &str) -> Result<Option<Response>, ApiError>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    let graph = read_graph(&s.tracker).await?;
+    Ok((!graph.nodes.iter().any(|n| n.id == id))
+        .then(|| (StatusCode::NOT_FOUND, format!("no issue {id}\n")).into_response()))
+}
+
+/// The comments on one issue, oldest first (contract section 2).
+async fn get_comments<T>(
+    State(s): State<Arc<AppState<T>>>,
+    Query(q): Query<CommentsQuery>,
+) -> Result<Response, ApiError>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    let Some(id) = q.id.filter(|id| !id.is_empty()) else {
+        return Ok((StatusCode::BAD_REQUEST, "id is required\n").into_response());
+    };
+    if let Some(missing) = known_issue(&s, &id).await? {
+        return Ok(missing);
+    }
+    let tracker = s.tracker.clone();
+    let comments = tokio::task::spawn_blocking(move || tracker.comments(&id))
+        .await
+        .context("reading comments")??;
+    Ok(Json(Comments { comments }).into_response())
+}
+
+/// Files a comment through the tracker (contract section 2); `steering` marks a message held back from a session.
+async fn post_comment<T>(
+    State(s): State<Arc<AppState<T>>>,
+    Json(c): Json<NewComment>,
+) -> Result<Response, ApiError>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    if c.text.trim().is_empty() {
+        return Ok((StatusCode::BAD_REQUEST, "text is required\n").into_response());
+    }
+    if let Some(missing) = known_issue(&s, &c.id).await? {
+        return Ok(missing);
+    }
+    let tracker = s.tracker.clone();
+    let comment = tokio::task::spawn_blocking(move || tracker.add_comment(&c.id, &c.text, c.steering))
+        .await
+        .context("filing the comment")??;
+    Ok(Json(comment).into_response())
 }
 
 #[derive(Deserialize)]

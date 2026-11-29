@@ -7,11 +7,21 @@ export interface GraphNode {
   status: string;
   priority: number;
   ready: boolean;
+  /** Held up by open blockers, as the tracker decides it; left out when false. */
+  blocked?: boolean;
   assignee?: string;
   labels?: string[];
   description?: string;
   notes?: string;
   parent?: string;
+}
+
+/** A comment on an issue (contract section 2). `steering`: a message held back from a session on a blocked node. */
+export interface Comment {
+  author: string;
+  text: string;
+  createdAt: string;
+  steering?: boolean;
 }
 
 export interface GraphEdge {

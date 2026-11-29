@@ -22,7 +22,7 @@ use beads_rust::storage::{
     EventAttribution, IssueUpdate, ListFilters, ReadyFilters, ReadySortPolicy, SqliteStorage,
 };
 
-use crate::tracker::{Edge, Graph, NewIssue, Node, Tracker};
+use crate::tracker::{Comment, Edge, Graph, NewIssue, Node, Tracker};
 
 /// How to find br's database and who writes.
 #[derive(Debug, Clone)]
@@ -204,6 +204,12 @@ impl Tracker for BrTracker {
                 ready.retain(|id| !blockers.contains_key(id));
             }
             let ready: std::collections::HashSet<String> = ready.into_iter().collect();
+            // br's own blocked set, as `br blocked` lists it
+            let blocked: std::collections::HashSet<String> = storage
+                .get_blocked_issues_for_command_output()?
+                .into_iter()
+                .map(|(i, _)| i.id)
+                .collect();
 
             let mut g = Graph::default();
             for issue in issues {
@@ -219,6 +225,7 @@ impl Tracker for BrTracker {
                 }));
                 g.nodes.push(Node {
                     ready: ready.contains(&issue.id),
+                    blocked: blocked.contains(&issue.id),
                     labels: labels.remove(&issue.id).unwrap_or_default(),
                     id: issue.id,
                     title: issue.title,
@@ -368,6 +375,38 @@ impl Tracker for BrTracker {
                 storage.set_pending_event_attribution(attribution());
                 storage.add_dependency(from, to, kind.as_str(), actor)?;
                 Ok(())
+            })
+        })
+    }
+
+    /// br's comments on the issue, oldest first, as `br comments` lists them.
+    fn comments(&self, id: &str) -> Result<Vec<Comment>> {
+        on_big_stack(|| {
+            let mut res = self.storage()?;
+            self.auto_import(&mut res)?;
+            require_issue(&res.storage, id)?;
+            let mut list = res.storage.get_comments(id)?;
+            list.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)));
+            Ok(list
+                .into_iter()
+                .map(|c| Comment::from_tracker(c.author, c.body, c.created_at.to_rfc3339()))
+                .collect())
+        })
+    }
+
+    /// Through br's storage like br's MCP comment tool: the actor as author, and br refuses a deleted issue.
+    fn add_comment(&self, id: &str, text: &str, steering: bool) -> Result<Comment> {
+        on_big_stack(|| {
+            let text = text.trim();
+            if text.is_empty() {
+                bail!("a comment needs text");
+            }
+            self.mutate(|res, actor, _| {
+                let storage = &mut res.storage;
+                require_issue(storage, id)?;
+                storage.set_pending_event_attribution(attribution());
+                let c = storage.add_comment(id, actor, &Comment::tracker_text(text, steering))?;
+                Ok(Comment::from_tracker(c.author, c.body, c.created_at.to_rfc3339()))
             })
         })
     }

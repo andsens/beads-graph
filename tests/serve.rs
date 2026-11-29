@@ -914,3 +914,44 @@ fn origin_from_the_git_config() {
     assert_eq!(origin_url(&wt).as_deref(), Some("git@github.com:o/n.git"));
     assert_eq!(origin_url(d.path()), None);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn comments_read_and_filed_through_br() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let a = create(t, "a", |_| {});
+    let b = create(t, "b", |_| {});
+    t.add_edge(&b, &a, None).unwrap();
+    let app = app(&ws);
+
+    let (status, body) = get(&app, "/api/graph").await;
+    assert_eq!(status, StatusCode::OK);
+    let g: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let blocked = |id: &str| {
+        g["nodes"].as_array().unwrap().iter().find(|n| n["id"] == id).unwrap().get("blocked").cloned()
+    };
+    assert_eq!(blocked(&b), Some(serde_json::json!(true)));
+    assert_eq!(blocked(&a), None, "blocked is left out when false");
+
+    let (status, body) = get(&app, &format!("/api/comments?id={b}")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap(), serde_json::json!({"comments": []}));
+
+    let (status, body) = post_json(&app, "/api/comments", serde_json::json!({"id": b, "text": "hold on", "steering": true})).await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let c: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!((c["text"].as_str(), c["steering"].as_bool(), c["author"].as_str()), (Some("hold on"), Some(true), Some("test")));
+    post_json(&app, "/api/comments", serde_json::json!({"id": b, "text": "plain"})).await;
+
+    let (_, body) = get(&app, &format!("/api/comments?id={b}")).await;
+    let list = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["comments"].clone();
+    assert_eq!(list.as_array().unwrap().len(), 2);
+    assert_eq!(list[0]["steering"], serde_json::json!(true));
+    assert!(list[1].get("steering").is_none(), "steering is left out when false: {list}");
+    assert!(list[0]["createdAt"].as_str().unwrap().contains('T'));
+
+    assert_eq!(get(&app, "/api/comments").await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(get(&app, "/api/comments?id=t-nope").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(post_json(&app, "/api/comments", serde_json::json!({"id": "t-nope", "text": "x"})).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(post_json(&app, "/api/comments", serde_json::json!({"id": b, "text": " "})).await.0, StatusCode::BAD_REQUEST);
+}
