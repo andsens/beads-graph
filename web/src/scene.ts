@@ -9,7 +9,7 @@ const FADE_MS = 500;
 
 export class Scene {
   model?: Model;
-  /** What GET /api/layout returned, kept current by layout events and drags. */
+  /** What GET /api/layout returned, kept current by layout events. */
   stored = new Map<string, StoredPosition>();
   /** Where each node is drawn right now. */
   pos = new Map<string, Point>();
@@ -43,7 +43,7 @@ export class Scene {
       this.stored.set(id, p.auto ? { x: p.x, y: p.y, pinned: !!p.pinned, auto: true } : { x: p.x, y: p.y, pinned: !!p.pinned });
     }
     if (!changed || !this.model) return false;
-    // Animate from where things are drawn to where they now go; a node being dragged stays under the pointer.
+    // Animate from where things are drawn to where they now go.
     this.setModel(this.model);
     return true;
   }
@@ -153,7 +153,6 @@ export class Scene {
     const t = Math.min(1, (now - this.animStart) / REFLOW_MS);
     const e = easeInOut(t);
     for (const id of this.drawOrder()) {
-      if (this.dragging === id) continue;
       const f = this.from.get(id)!;
       const to = this.target(id);
       this.pos.set(id, { x: f.x + (to.x - f.x) * e, y: f.y + (to.y - f.y) * e });
@@ -164,39 +163,12 @@ export class Scene {
     for (const b of this.born.values()) if (now - b < FADE_MS) fading = true;
     if (t >= 1 && !fading) {
       this.animating = false;
-      this.onSettled?.();
     }
     return true;
   }
 
   get busy(): boolean {
     return this.animating;
-  }
-
-  onSettled?: () => void;
-
-  // Dragging places a node where it is dropped (pinned, no longer auto): one node, nothing comes along.
-  dragging?: string;
-
-  dragTo(id: string, p: Point): void {
-    this.version++;
-    this.dragging = id;
-    this.pos.set(id, p);
-  }
-
-  endDrag(): void {
-    const id = this.dragging;
-    if (!id) return;
-    const p = this.pos.get(id)!;
-    this.stored.set(id, { x: round(p.x), y: round(p.y), pinned: true });
-    this.dragging = undefined;
-    this.onSettled?.();
-  }
-
-  /** The stored positions as this view knows them, drags included: the caller sends what differs from the core's.
-   *  Fallback spots are never stored: the core places those nodes. */
-  snapshot(): Layout {
-    return { positions: Object.fromEntries(this.stored) };
   }
 
   /** Bounds of the nodes in scope (of `ids`, else all); all of them when none is in scope. */
@@ -225,8 +197,4 @@ function boxOf(points: Map<string, Point>, ids?: Iterable<string>, model?: Model
     y1 = Math.max(y1, p.y);
   }
   return Number.isFinite(x0) ? [x0, y0, x1, y1] : undefined;
-}
-
-function round(v: number): number {
-  return Math.round(v * 10) / 10;
 }

@@ -87,8 +87,8 @@ bridge that starts it can read the URL.
 
 Positions are the view's state, not the tracker's: the core keeps them in its own file under
 `$XDG_STATE_HOME/beads-graph/` (default `~/.local/state/beads-graph/`), one file per graph, keyed by issue ID.
-Coordinates are in layout units, x to the right and y downwards. `pinned` says someone placed the node (dragged it in
-the view or placed it through MCP), as opposed to a position nobody chose. `auto: true` (left out when false) marks a
+Coordinates are in layout units, x to the right and y downwards. `pinned` says someone placed the node (through MCP;
+the view writes no positions, aim-fal.24), as opposed to a position nobody chose. `auto: true` (left out when false) marks a
 spot the core chose by its simple rule (below).
 
 Unplaced nodes (Anders, A and B, 2026-11-29): a node is unplaced when it has no stored position or its position has
@@ -104,15 +104,16 @@ set):
   starting 300 units right of the rightmost node someone placed (no `auto`) and level with the topmost one; each node
   takes the first free slot, in graph order. Nobody places them on their own: a Reorder places those in its scope, or
   a placer someone starts. That is a layout write like any other, with its `event: layout`. A node stays unplaced until a writer
-stores a position for it without `auto` (a drag in the view, `layout_place` or `layout_move`).
+stores a position for it without `auto` (`layout_place` or `layout_move`).
 
 The core announces unplaced nodes as `event: placement` with `{"ids": ["<id>", …]}`, every unplaced node at that
 moment: once new nodes have stopped turning up for 20 s, at most 120 s after the first of a batch, and again every
 15 minutes while some stay unplaced. Whoever dispatches placers listens to it (the host bridge, section 4), so a batch
 of new nodes gets one placer.
 
-The layout has several writers: the view, and agents through MCP. Each writer sends only what it changed, with `PATCH`;
-`PUT` is for replacing the layout whole. After every write the core sends `event: layout` to every client, its data
+The layout has several writers: agents through MCP, and the core itself (its `auto` spots). The view writes none
+(aim-fal.24): nodes can't be dragged, and it only reads the layout and its events. A writer over HTTP sends only what
+it changed, with `PATCH`; `PUT` is for replacing the layout whole. After every write the core sends `event: layout` to every client, its data
 line the change as JSON on one line: `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": true}, "<id>": null}}`
 (`null`: dropped), or after a `PUT` `{"replace": true, "positions": {…}}` with the whole layout. A writer gets its own
 change back too. An `event: layout` with an empty data line means the client missed changes (it fell behind the

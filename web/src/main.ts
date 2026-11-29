@@ -1,5 +1,5 @@
-import { fetchCamera, fetchGraphText, fetchLayout, fetchWorkspace, type LayoutChange, type LayoutEvent, patchLayout, putCamera, watchEvents } from "./api";
-import type { Graph, StoredPosition } from "./types";
+import { fetchCamera, fetchGraphText, fetchLayout, fetchWorkspace, type LayoutEvent, putCamera, watchEvents } from "./api";
+import type { Graph } from "./types";
 import { Camera } from "./camera";
 import { Host } from "./host";
 import { Minimap } from "./minimap";
@@ -155,45 +155,14 @@ function fitAll(instant = false): void {
 
 // --- Loading ---------------------------------------------------------------------------------------------
 
-// What the core holds, as far as this view knows: what it loaded, what it sent, and what came in as layout events.
-// The view sends only the difference (aim-fal.21), so positions agents place through the core survive an open tab.
-let known = new Map<string, string>();
-let putTimer: number | undefined;
-const posKey = (p: StoredPosition) => `${p.x},${p.y},${p.pinned ? 1 : 0},${p.auto ? 1 : 0}`;
-
-/** Sends what changed since the core last heard from or told this view. */
-async function sendLayout(): Promise<void> {
-  if (!scene.model) return;
-  const snap = scene.snapshot();
-  const change: LayoutChange = {};
-  let any = false;
-  for (const [id, p] of Object.entries(snap.positions)) {
-    if (known.get(id) === posKey(p)) continue;
-    change[id] = p;
-    any = true;
-  }
-  if (!any) return;
-  for (const [id, p] of Object.entries(change)) known.set(id, posKey(p!));
-  if (!(await patchLayout(change))) for (const id of Object.keys(change)) known.delete(id);
-}
-
-// One global layout (aim-y1f0): every scope lays out and stores the whole graph, so all of them share the positions.
-scene.onSettled = () => {
-  window.clearTimeout(putTimer);
-  putTimer = window.setTimeout(() => void sendLayout(), 400);
-};
-
-/** An `event: layout`: apply the change and remember it as the core's, so it isn't sent back. */
+// The view writes no positions (aim-fal.24): agents place nodes through the core's MCP server, and the view draws
+// what the core holds, applying every `event: layout` as it comes.
+/** An `event: layout`: apply the change. */
 async function applyLayout(e: LayoutEvent | undefined): Promise<void> {
   if (!e) {
     // Missed changes: take the layout whole.
     const layout = await fetchLayout();
     e = { replace: true, positions: layout.positions };
-  }
-  if (e.replace) known = new Map();
-  for (const [id, p] of Object.entries(e.positions)) {
-    if (p) known.set(id, posKey(p));
-    else known.delete(id);
   }
   if (scene.applyStored(e.positions, e.replace)) invalidate();
 }
@@ -286,10 +255,7 @@ async function load(first: boolean): Promise<void> {
     lastGraphKey = key;
     const graph = JSON.parse(text) as Graph;
     const repoPart = repoText === undefined ? undefined : (JSON.parse(repoText) as Graph);
-    if (layout) {
-      scene.loadStored(layout);
-      known = new Map(Object.entries(layout.positions).map(([id, p]) => [id, posKey(p)]));
-    }
+    if (layout) scene.loadStored(layout);
     const model = buildModel(graph, params.me);
     if (params.scope === "idea") {
       const v = ideaView(model, params.id!);
@@ -375,7 +341,12 @@ watchDpr();
 resize();
 
 const pointers = new Map<number, { x: number; y: number }>();
-let gesture: { kind: "pan" | "drag" | "pinch"; id?: string; moved: boolean; startX: number; startY: number; dist?: number } | undefined;
+// A drag pans, wherever it starts: on a node too (aim-fal.24, nodes are the agents' to place). `id` is the node under
+// the press, selected when the press ends without moving.
+let gesture: { kind: "pan" | "pinch"; id?: string; moved: boolean; startX: number; startY: number; dist?: number } | undefined;
+// With the space bar held, moving the mouse pans without a button (as in drawing apps; aim-fal.24).
+let spaceHeld = false;
+let lastMove: { x: number; y: number } | undefined;
 
 function local(e: PointerEvent | WheelEvent | MouseEvent) {
   const r = canvas.getBoundingClientRect();
@@ -392,17 +363,24 @@ canvas.addEventListener("pointerdown", (e) => {
     return;
   }
   const id = hitTest(scene, cam, p.x, p.y);
-  gesture = { kind: id ? "drag" : "pan", id, moved: false, startX: p.x, startY: p.y };
+  gesture = { kind: "pan", id, moved: false, startX: p.x, startY: p.y };
 });
 
 canvas.addEventListener("pointermove", (e) => {
   const p = local(e);
   const prev = pointers.get(e.pointerId);
+  const last = lastMove;
+  lastMove = p;
   if (!gesture || !prev) {
+    if (spaceHeld && last && e.pointerType === "mouse") {
+      cam.panBy(p.x - last.x, p.y - last.y);
+      invalidate();
+      return;
+    }
     const h = hitTest(scene, cam, p.x, p.y);
     if (h !== state.hovered) {
       state.hovered = h;
-      canvas.style.cursor = h ? "pointer" : "grab";
+      canvas.style.cursor = cursorAt();
       invalidate();
     }
     return;
@@ -419,12 +397,8 @@ canvas.addEventListener("pointermove", (e) => {
   }
   if (!gesture.moved && Math.hypot(p.x - gesture.startX, p.y - gesture.startY) < 4) return;
   gesture.moved = true;
-  if (gesture.kind === "pan") {
-    canvas.style.cursor = "grabbing";
-    cam.panBy(p.x - prev.x, p.y - prev.y);
-  } else if (gesture.kind === "drag" && gesture.id) {
-    scene.dragTo(gesture.id, cam.toWorld(p.x, p.y));
-  }
+  canvas.style.cursor = "grabbing";
+  cam.panBy(p.x - prev.x, p.y - prev.y);
   invalidate();
 });
 
@@ -438,8 +412,7 @@ const endPointer = (e: PointerEvent) => {
   lastGestureMoved = gesture.moved;
   if (!gesture.moved && markerOn) void annotate(gesture.startX, gesture.startY, gesture.id);
   else if (!gesture.moved) select(gesture.id);
-  else if (gesture.kind === "drag") scene.endDrag();
-  canvas.style.cursor = state.hovered ? "pointer" : "grab";
+  canvas.style.cursor = cursorAt();
   gesture = undefined;
   invalidate();
 };
@@ -485,6 +458,7 @@ function visibleSessions(list: Session[]): string {
 }
 canvas.addEventListener("pointercancel", endPointer);
 canvas.addEventListener("pointerleave", () => {
+  lastMove = undefined;
   if (state.hovered && !gesture) {
     state.hovered = undefined;
     invalidate();
@@ -506,8 +480,35 @@ canvas.addEventListener(
   { passive: false },
 );
 
+function cursorAt(): string {
+  return state.hovered && !spaceHeld ? "pointer" : "grab";
+}
+
+/** Typing goes to text fields as it is; everywhere else keys steer the view. */
+function typing(t: EventTarget | null): boolean {
+  return t instanceof HTMLTextAreaElement || t instanceof HTMLInputElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable);
+}
+
+// Space: held, the mouse pans. Taken in the capture phase and kept from its defaults, so it neither scrolls nor presses
+// a focused button (which fires on keyup).
+for (const type of ["keydown", "keyup"] as const) {
+  window.addEventListener(
+    type,
+    (e) => {
+      if (e.key !== " " || typing(e.target)) return;
+      e.preventDefault();
+      spaceHeld = type === "keydown";
+      canvas.style.cursor = cursorAt();
+    },
+    { capture: true },
+  );
+}
+window.addEventListener("blur", () => {
+  spaceHeld = false;
+});
+
 window.addEventListener("keydown", (e) => {
-  if (e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLInputElement) return;
+  if (typing(e.target)) return;
   const c = { x: cam.width / 2, y: cam.height / 2 };
   switch (e.key) {
     case "+":
@@ -795,9 +796,6 @@ interface Resume {
 }
 
 async function reloadView(): Promise<void> {
-  // Write the positions first, so the reloaded view starts where this one ends.
-  window.clearTimeout(putTimer);
-  await sendLayout();
   const r: Resume = { url: location.href, at: Date.now(), x: cam.x, y: cam.y, k: cam.k, selected: state.selected };
   try {
     sessionStorage.setItem(RESUME_KEY, JSON.stringify(r));

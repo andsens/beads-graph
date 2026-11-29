@@ -21,27 +21,10 @@ export async function fetchLayout(): Promise<Layout> {
   }
 }
 
-/** What changed in the layout: positions set, or dropped (`null`). */
+/** What changed in the layout: positions set, or dropped (`null`). The view only reads it: agents place nodes
+ *  (aim-fal.24). */
 export type LayoutChange = Record<string, StoredPosition | null>;
 
-/** Sends only what this view changed (contract section 2): agents place nodes through the core too, and a whole-map
- *  PUT would write this view's older positions over theirs. */
-export async function patchLayout(positions: LayoutChange): Promise<boolean> {
-  try {
-    const res = await fetch("api/layout", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ positions }),
-    });
-    return res.ok;
-  } catch {
-    // Positions are a convenience; a failed write is tried again with the next change.
-    return false;
-  }
-}
-
-/** An `event: layout` (contract section 2): a change to apply, the whole layout (`replace`), or undefined when the
- *  view missed changes and fetches the layout whole. */
 export interface LayoutEvent {
   replace?: boolean;
   positions: LayoutChange;

@@ -23,7 +23,7 @@ its URL), camera and selection (from sessionStorage), and positions (written bef
 ## Layout (aim-fal.21)
 
 - The view draws the stored layout and computes none of its own: agents place nodes through the core's MCP server
-  (contract section 6), Anders drags them. One global layout (aim-y1f0): every scope shares the stored positions;
+  (contract section 6); the view writes no positions (aim-fal.24). One global layout (aim-y1f0): every scope shares the stored positions;
   a scope picks what is highlighted and where the camera looks, never what is drawn (aim-fal.28): every node shows,
   those outside the scope very dim and without labels, still clickable. `scope=idea&id=X` highlights X, its
   descendants and their decisions, with every node that shares an edge with them faded, and centres on X.
@@ -32,9 +32,8 @@ its URL), camera and selection (from sessionStorage), and positions (written bef
   the status line says which.
 - A new node gets a spot beside its parent from the core within moments (`auto`, contract section 2). Until then the
   view draws it beside its parent, or the node it governs, at an angle from a hash of its ID, and never stores that.
-- Every change animates from where nodes were. The view sends only what it changed, with `PATCH /api/layout`, and
-  applies every `event: layout` as it comes: a node an agent places moves there in an open view, and the view never
-  writes its older position back. Dragging a node places it (`pinned`, no longer `auto`); nothing comes along.
+- Every change animates from where nodes were. The view applies every `event: layout` as it comes: a node an agent
+  places moves there in an open view. Nodes can't be dragged (aim-fal.24); the view never writes the layout.
 
 Each view (everything, a repo, an idea) reopens where it was left: the camera goes to the core per view
 (`/api/camera`) when it comes to rest and when the page hides, and comes back on load; a view never opened starts
@@ -43,6 +42,7 @@ zoomed to fit, and `focus` in the URL wins. The selection comes back per view wi
 The address is the deep link (`history.replaceState`): `scope`, `repo`, `id` and `focus` follow as you click
 nodes, open a system ("Its system alone" in the details) or go back to "Everything".
 
-Controls: drag the background to pan, wheel or pinch to zoom, `+` `-` `0` (fit), arrows, `Esc`; click a node for
-details, drag it to pin it; the minimap pans. `related` edges (and other types but `blocks` and parent links)
+Controls: drag to pan (from a node too: nodes don't move), or move the mouse with the space bar held; wheel or pinch
+to zoom, `+` `-` `0` (fit), arrows, `Esc`; click a node for details, double click to open or start its session; the
+minimap pans. `related` edges (and other types but `blocks` and parent links)
 show only at the selected or hovered node (aim-fal.22).
