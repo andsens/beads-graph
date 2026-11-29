@@ -487,6 +487,18 @@ async fn annotations_filed_as_issues_and_read_back() {
     let spaced = g.nodes.iter().find(|n| n.id == in_space).unwrap();
     assert_eq!(spaced.labels, ["acct:shared", "view-feedback"]);
 
+    // Each note's issue is placed where it was clicked (aim-fal.26)
+    let (_, body) = get(&app, "/api/layout").await;
+    let layout = serde_json::from_slice::<serde_json::Value>(&body).unwrap();
+    assert_eq!(
+        layout["positions"][&on_node],
+        serde_json::json!({"x": 12.5, "y": -3.0, "pinned": true})
+    );
+    assert_eq!(
+        layout["positions"][&in_space],
+        serde_json::json!({"x": 1.0, "y": 2.0, "pinned": true})
+    );
+
     let (status, body) = get(&app, "/api/dev/annotations").await;
     assert_eq!(status, StatusCode::OK);
     let mut got = serde_json::from_slice::<serde_json::Value>(&body).unwrap();
