@@ -54,6 +54,15 @@ export interface Section {
 }
 
 /** A bend point of an edge route (aim-fal.23), in layout units. */
+/** A project base (aim-fal.46, GET /api/bases): the root drawn as a shape under its descendants. */
+export interface Base {
+  id: string;
+  title: string;
+  /** A closed polygon, smooth enough to draw as is, as [x, y] pairs in layout units. */
+  outline: [number, number][];
+  nodes: number;
+}
+
 export interface Waypoint {
   x: number;
   y: number;

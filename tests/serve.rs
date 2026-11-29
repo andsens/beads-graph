@@ -688,6 +688,7 @@ async fn mcp_handshake() {
             "layout_route",
             "layout_metrics",
             "layout_render",
+            "graph_icon_set",
             "layout_unplaced",
             "graph_highlight"
         ]
@@ -1495,4 +1496,95 @@ data: {{"sections":[{{"id":"p/core","label":"Core","scheme":"spine","ids":["{a}"
     assert_eq!(r["cleared"], serde_json::json!(["p/core"]));
     assert_eq!(r["missing"], serde_json::json!(["p/gone"]));
     expect_frame(&mut ev, "event: sections\ndata: {\"sections\":[]}").await;
+}
+
+#[tokio::test]
+async fn bases_push_their_neighbours_and_carry_icons() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let a = create(t, "project a", |i| i.kind = Some("epic".into()));
+    let a1 = create(t, "a one", |i| i.parent = Some(a.clone()));
+    let a2 = create(t, "a two", |i| i.parent = Some(a.clone()));
+    let b = create(t, "project b", |i| i.kind = Some("epic".into()));
+    let b1 = create(t, "b one", |i| i.parent = Some(b.clone()));
+    let app = app(&ws);
+
+    let (err, r) = tool(
+        &app,
+        "layout_place",
+        serde_json::json!({"positions": {
+            a.clone(): {"x": 0, "y": 0}, a1.clone(): {"x": 0, "y": 0}, a2.clone(): {"x": 0, "y": 40},
+            b.clone(): {"x": 300, "y": 0}, b1.clone(): {"x": 300, "y": 0}
+        }}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    // the roots are bases: no overlap with their own nodes
+    assert!(
+        r["checks"]["overlaps"].as_array().unwrap().is_empty(),
+        "{r}"
+    );
+    let (status, body) = get(&app, "/api/bases").await;
+    assert_eq!(status, StatusCode::OK);
+    let bases: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let list = bases["bases"].as_array().unwrap();
+    let mut ids: Vec<&str> = list.iter().map(|b| b["id"].as_str().unwrap()).collect();
+    ids.sort();
+    let mut want = [a.as_str(), b.as_str()];
+    want.sort();
+    assert_eq!(ids, want);
+    let base_a = list.iter().find(|x| x["id"] == a.as_str()).unwrap();
+    assert!(base_a["outline"].as_array().unwrap().len() > 8);
+    assert_eq!(base_a["nodes"], 2);
+
+    // a grows into b: b moves right, whole, and the answer says so
+    let mut ev = events(&app).await;
+    let (err, r) = tool(
+        &app,
+        "layout_place",
+        serde_json::json!({"positions": {a2.clone(): {"x": 200, "y": 0}}}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    assert_eq!(r["pushed"][0]["id"], b.as_str(), "{r}");
+    assert_eq!(r["pushed"][0]["nodes"], 2, "{r}");
+    let dx = r["pushed"][0]["dx"].as_f64().unwrap();
+    assert!(dx > 0.0, "{r}");
+    expect_frame(&mut ev, &format!(r#""{b1}":{{"x":{:.1}"#, 300.0 + dx)).await;
+    let l = layout_of(&app).await;
+    assert_eq!(l["positions"][&b]["x"].as_f64().unwrap(), 300.0 + dx);
+    assert_eq!(l["positions"][&a1]["x"].as_f64().unwrap(), 0.0);
+
+    // icons: only for ideas, only clean SVG
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="20" fill="#3a7"/></svg>"##;
+    let (err, r) = tool(
+        &app,
+        "graph_icon_set",
+        serde_json::json!({"id": a1.clone(), "svg": svg}),
+    )
+    .await;
+    assert!(err, "{r}");
+    let (err, r) = tool(&app, "graph_icon_set", serde_json::json!({"id": a.clone(), "svg": "<svg viewBox=\"0 0 1 1\" onload=\"x()\"></svg>"})).await;
+    assert!(err, "{r}");
+    let (err, r) = tool(&app, "graph_icon_set", serde_json::json!({"id": a.clone(), "svg": "<svg viewBox=\"0 0 1 1\"><use href=\"http://x/y\"/></svg>"})).await;
+    assert!(err, "{r}");
+    let (err, r) = tool(
+        &app,
+        "graph_icon_set",
+        serde_json::json!({"id": a.clone(), "svg": svg}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    expect_frame(
+        &mut ev,
+        &format!(
+            r#"event: icons
+data: {{"id":"{a}"}}"#
+        ),
+    )
+    .await;
+    let (_, body) = get(&app, "/api/icons").await;
+    let icons: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(icons["icons"][&a], svg);
+    assert_eq!(icons["missing"], serde_json::json!([b]));
 }

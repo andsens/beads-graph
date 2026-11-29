@@ -1,6 +1,7 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { type BridgeSettings, PLACER_LABEL } from "../shared/contracts";
 import { agentConfig, workspaceFor } from "./bridge";
+import { iconPrompt, iconTitle } from "./icons";
 
 type PaseoApi = PluginHandlerContext["paseo"];
 
@@ -9,7 +10,7 @@ type PaseoApi = PluginHandlerContext["paseo"];
  * announced as unplaced, or reorder the layout of a scope (`everything`, `repo:<owner>/<name>`,
  * `idea:<id>`, the names the view uses for its cameras).
  */
-export type PlacerJob = { kind: "placement"; ids: string[] } | { kind: "reorder"; scope: string };
+export type PlacerJob = { kind: "placement"; ids: string[] } | { kind: "reorder"; scope: string } | { kind: "icons"; ids: string[] };
 
 export interface Where {
   workspaceId?: string;
@@ -28,7 +29,7 @@ export function parseScope(scope: string): { kind: "everything" } | { kind: "rep
 
 /** One placer at a time per job key: one for new nodes, one per reorder scope. */
 export function jobKey(job: PlacerJob): string {
-  return job.kind === "placement" ? "placement" : `reorder:${job.scope}`;
+  return job.kind === "reorder" ? `reorder:${job.scope}` : job.kind;
 }
 
 /**
@@ -37,6 +38,7 @@ export function jobKey(job: PlacerJob): string {
  * `Placer (whole graph)`, `Placer (3 new nodes)`.
  */
 export function placerTitle(job: PlacerJob): string {
+  if (job.kind === "icons") return iconTitle(job.ids);
   if (job.kind === "placement") return `Placer (${job.ids.length === 1 ? job.ids[0] : `${job.ids.length} new nodes`})`;
   const scope = parseScope(job.scope);
   const what = !scope || scope.kind === "everything" ? "whole graph" : scope.kind === "repo" ? scope.repo : scope.id;
@@ -45,6 +47,7 @@ export function placerTitle(job: PlacerJob): string {
 
 /** The first prompt of a placer. The how is in the beads-graph MCP server's instructions. */
 export function placerPrompt(job: PlacerJob): string {
+  if (job.kind === "icons") return iconPrompt(job.ids);
   if (job.kind === "placement") {
     return [
       `New issues in the beads graph need a place in its layout: ${job.ids.join(", ")}.`,
@@ -81,8 +84,10 @@ export class Placers {
     const key = jobKey(job);
     const last = this.running.get(key);
     if (last && (await stillRuns(paseo, last))) return null;
+    // Icons take the small model of their own setting (aim-fal.46), in the same mode.
+    const config = job.kind === "icons" ? agentConfig({ ...settings, provider: settings.iconProvider }) : agentConfig(settings);
     const options = {
-      config: agentConfig(settings),
+      config,
       title: placerTitle(job),
       prompt: placerPrompt(job),
       labels: { [PLACER_LABEL]: key },

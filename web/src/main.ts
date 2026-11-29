@@ -1,4 +1,4 @@
-import { dropHighlight, dropHighlights, fetchCamera, fetchGraphText, fetchHighlights, fetchLayout, fetchSections, fetchWorkspace, type LayoutEvent, putCamera, watchEvents } from "./api";
+import { fetchBases, fetchIcons, dropHighlight, dropHighlights, fetchCamera, fetchGraphText, fetchHighlights, fetchLayout, fetchSections, fetchWorkspace, type LayoutEvent, putCamera, watchEvents } from "./api";
 import type { Graph } from "./types";
 import { Camera, type ViewRect } from "./camera";
 import { Card } from "./card";
@@ -341,6 +341,40 @@ async function applySections(list: Section[] | undefined): Promise<void> {
   invalidate();
 }
 
+// Project bases (aim-fal.46): the core works them out from the layout; fetched once at the start and again shortly
+// after every graph or layout change (a burst of changes, one fetch). A fetch answered after a newer one is dropped.
+let basesSeq = 0;
+let basesTimer: number | undefined;
+function scheduleBases(delay = 120): void {
+  window.clearTimeout(basesTimer);
+  basesTimer = window.setTimeout(() => void applyBases(), delay);
+}
+async function applyBases(): Promise<void> {
+  const seq = ++basesSeq;
+  const list = await fetchBases();
+  if (seq !== basesSeq) return;
+  scene.setBases(list);
+  invalidate();
+}
+
+// Project icons: SVG text from the core, decoded once into images; again after every `event: icons`.
+const iconText = new Map<string, string>();
+async function applyIcons(): Promise<void> {
+  const icons = await fetchIcons();
+  for (const id of [...scene.icons.keys()]) if (!icons.has(id)) scene.icons.delete(id);
+  for (const [id, svg] of icons) {
+    if (iconText.get(id) === svg && scene.icons.has(id)) continue;
+    iconText.set(id, svg);
+    const img = new Image();
+    img.onload = () => {
+      scene.icons.set(id, img);
+      invalidate();
+    };
+    img.src = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+  }
+  invalidate();
+}
+
 let initial = true;
 let lastGraphKey = "";
 
@@ -438,6 +472,7 @@ async function load(first: boolean): Promise<void> {
       applyView(model, new Set(repoPart.nodes.map((n) => n.id)));
     }
     scene.setModel(model, false);
+    scheduleBases(0);
     const resume = initial ? takeResume() : undefined;
     if (resume) {
       // Back from a dev-mode reload: the same camera and selection; scope and focus came back through the URL.
@@ -1049,7 +1084,10 @@ void load(true).finally(() => {
   void loadDev();
   watchEvents(
     scheduleReload,
-    (e) => void applyLayout(e),
+    (e) => {
+      void applyLayout(e);
+      scheduleBases();
+    },
     () => void reloadView(),
     (data) => {
       const e = parseAttention(data);
@@ -1060,8 +1098,10 @@ void load(true).finally(() => {
     },
     (list) => void applySections(list),
     applyHighlight,
+    () => void applyIcons(),
   );
   void applySections(undefined);
+  void applyIcons();
   // Highlights made before this view opened (or reloaded).
   void fetchHighlights().then((list) => list.forEach(applyHighlight));
   host.ready();

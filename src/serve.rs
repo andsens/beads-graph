@@ -194,6 +194,13 @@ pub struct Sections {
     pub sections: Vec<Section>,
 }
 
+/// The project icons (aim-fal.46): root ID to its SVG, as the icons file holds them
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Icons {
+    #[serde(default)]
+    pub icons: BTreeMap<String, String>,
+}
+
 /// The body of `GET` and `PUT /api/camera`: the layout point at the centre of the canvas, and CSS pixels per layout
 /// unit
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -338,6 +345,37 @@ impl LayoutStore {
             write_atomic(&self.sections_path(), &serde_json::to_vec(&sections)?).await?;
         }
         Ok(sections)
+    }
+
+    /// The project icons of this graph (aim-fal.46), in a file beside the layout's (`<layout>.icons.json`)
+    pub fn icons_path(&self) -> PathBuf {
+        self.path.with_extension("icons.json")
+    }
+
+    /// The stored icons, root ID to SVG; none stored yet is none
+    pub async fn icons(&self) -> Result<Icons> {
+        let _guard = self.lock.lock().await;
+        let path = self.icons_path();
+        match tokio::fs::read(&path).await {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .with_context(|| format!("reading {}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Icons::default()),
+            Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+        }
+    }
+
+    /// Sets the icon of `id` (`None` drops it); answers whether anything changed
+    pub async fn store_icon(&self, id: &str, svg: Option<String>) -> Result<bool> {
+        let mut icons = self.icons().await?;
+        let _guard = self.lock.lock().await;
+        let changed = match svg {
+            Some(svg) => icons.icons.insert(id.to_string(), svg.clone()).as_ref() != Some(&svg),
+            None => icons.icons.remove(id).is_some(),
+        };
+        if changed {
+            write_atomic(&self.icons_path(), &serde_json::to_vec(&icons)?).await?;
+        }
+        Ok(changed)
     }
 
     /// The placement mode of this graph, in a file beside the layout's (`<layout>.placement.json`)
@@ -568,6 +606,8 @@ where
                 .patch(patch_layout::<T>),
         )
         .route("/api/sections", get(get_sections::<T>))
+        .route("/api/bases", get(get_bases::<T>))
+        .route("/api/icons", get(get_icons::<T>))
         .route(
             "/api/highlights",
             get(get_highlights::<T>).delete(delete_highlights::<T>),
@@ -739,6 +779,14 @@ impl<T> AppState<T> {
             .send(Bytes::from(format!("event: layout\ndata: {data}\n\n")));
     }
 
+    /// `event: icons`: the icon of `id` was set or dropped; clients fetch `GET /api/icons`
+    pub(crate) fn icons_changed(&self, id: &str) {
+        let data = serde_json::json!({ "id": id });
+        let _ = self
+            .frames
+            .send(Bytes::from(format!("event: icons\ndata: {data}\n\n")));
+    }
+
     /// `event: sections`: the sections as they are now, whole
     pub(crate) fn sections_changed(&self, sections: &Sections) {
         let data = serde_json::to_string(sections).expect("sections serialise");
@@ -876,6 +924,35 @@ impl<T> AppState<T> {
             .send(Bytes::from(format!("event: placement\ndata: {data}\n\n")));
     }
 
+    /// Merges `change` into the stored layout like [`patch_layout`](Self::patch_layout), and pushes the neighbours
+    /// of every project whose base it changed out of the way, in the same write (aim-fal.46, crate::bases::push).
+    /// Answers the layout after it, the change with what followed from it (the pushes among it), and what moved.
+    pub(crate) async fn patch_layout_pushing(
+        &self,
+        shape: &crate::placement::Shape<'_>,
+        change: &LayoutChange,
+    ) -> Result<(Layout, LayoutChange, Vec<crate::bases::Pushed>)> {
+        let mut pushed = Vec::new();
+        let (layout, change) = self
+            .layout
+            .update(|before| {
+                let mut after = before.clone();
+                after.apply(change);
+                let (moves, p) = crate::bases::push(shape, before, &after);
+                pushed = p;
+                let mut all = change.clone();
+                for (id, pos) in moves {
+                    all.positions.entry(id).or_insert(Some(pos));
+                }
+                all
+            })
+            .await?;
+        if !change.is_empty() {
+            self.layout_changed(&change, false);
+        }
+        Ok((layout, change, pushed))
+    }
+
     /// Merges `change` into the stored layout and tells the clients. Answers the layout after it and the change
     /// with what followed from it (routes moved along or dropped).
     pub(crate) async fn patch_layout(
@@ -898,7 +975,7 @@ async fn events<T>(State(s): State<Arc<AppState<T>>>) -> Response {
         RELOAD_EVENT
     } else {
         // a layout event without data: fetch the layout whole
-        "event: graph\ndata:\n\nevent: layout\ndata:\n\nevent: sections\ndata:\n\n"
+        "event: graph\ndata:\n\nevent: layout\ndata:\n\nevent: sections\ndata:\n\nevent: icons\ndata:\n\n"
     };
     let changes = BroadcastStream::new(s.frames.subscribe())
         .map(move |frame| frame.unwrap_or_else(|_| Bytes::from_static(lagged.as_bytes())));
@@ -980,6 +1057,43 @@ async fn get_layout<T>(State(s): State<Arc<AppState<T>>>) -> Result<Json<Layout>
 
 async fn get_sections<T>(State(s): State<Arc<AppState<T>>>) -> Result<Json<Sections>, ApiError> {
     Ok(Json(s.layout.sections().await?))
+}
+
+/// `GET /api/bases`: the project bases as the layout has them now (aim-fal.46)
+async fn get_bases<T>(
+    State(s): State<Arc<AppState<T>>>,
+) -> Result<Json<serde_json::Value>, ApiError>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    let graph = read_graph(&s.tracker).await?;
+    let layout = s.layout.load().await?;
+    let bases = tokio::task::spawn_blocking(move || {
+        let shape = crate::placement::Shape::new(&graph);
+        crate::bases::bases(&shape, &layout)
+    })
+    .await
+    .context("working out the bases")?;
+    Ok(Json(serde_json::json!({ "bases": bases })))
+}
+
+/// `GET /api/icons`: the stored project icons, and the projects without one, in graph order (aim-fal.46)
+async fn get_icons<T>(
+    State(s): State<Arc<AppState<T>>>,
+) -> Result<Json<serde_json::Value>, ApiError>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    let graph = read_graph(&s.tracker).await?;
+    let icons = s.layout.icons().await?;
+    let shape = crate::placement::Shape::new(&graph);
+    let missing: Vec<&str> = shape
+        .ids()
+        .filter(|id| shape.is_base(id) && !icons.icons.contains_key(*id))
+        .collect();
+    Ok(Json(
+        serde_json::json!({ "icons": icons.icons, "missing": missing }),
+    ))
 }
 
 async fn get_highlights<T>(State(s): State<Arc<AppState<T>>>) -> Json<serde_json::Value> {

@@ -41,6 +41,20 @@ centred on its position, with its title inside: 60 units wide for a task, 70 for
 at the top of a tree), and as tall as the title needs, about 16 for one line, 24 for two, 33 for three. A decision \
 is a small diamond, about 11 across. Done nodes are a tenth smaller. layout_read gives each node's width and height.
 
+Projects. An issue at the top of a tree with children (an idea) is not drawn as a box: it is the base of its \
+project, a smooth shape under all its descendants, 30 units out from their outlines, following their dents. \
+layout_read marks it `base: true`. Its parent links to its children are not drawn and don't count in the checks, \
+so its children need not fan out round it: lay the project out freely, by its sections. Don't place the root \
+itself; it moves along with its project, and new children start beside it. Keep a project's nodes together so its \
+base stays one compact shape, and keep nodes off other projects' bases (the checks list them under `bases`). When \
+a place or move makes a base grow into a neighbour, the core pushes the neighbour (and what that one then runs \
+into) away, whole and just far enough; the answer lists them under `pushed`. So grow a project where its scheme \
+puts the new nodes, and leave making room between projects to the core.
+
+Keep the layout a project has and place new nodes into its scheme. Re-lay out the project only when a new node \
+can't go in without overlaps or new crossings, or when the scheme no longer matches how the work is grouped. Where \
+possible and sensible, re-lay out only the smallest section that makes it work.
+
 Edges point from the issue that waits to the one it waits on: a `blocks` edge goes from the blocked issue (`from`) \
 to its blocker (`to`), a parent-child edge from the child to its parent. Work happens from `to` to `from`.
 
@@ -118,8 +132,8 @@ the free space of its section where the section's scheme puts it: the next step 
 tree, its lane. The core already put each new node beside its parent by a simple rule; layout_unplaced lists them, \
 and they stay unplaced until you place or move them. If there's no room, move the section's nodes apart a little \
 rather than piling up; leave other sections alone. A reorder may move every node of the scope it was given.
-7. Roots (issues without a parent) with their trees are islands. Keep islands apart from each other by at least \
-the width of a small group (about 150 units).
+7. Projects sit on their bases; roots without children are single boxes. Keep a root without children at least \
+the width of a small group (about 150 units) from other trees, and off every base.
 8. Edges are drawn straight from centre to centre unless you route them. Route an edge with layout_route when its \
 straight line would cross a group it doesn't belong to, run through or close past a node, or cross other parent or \
 blocks edges that no placement removes. Give it waypoints that take it round, keeping 20 units from the outlines it \
@@ -369,6 +383,26 @@ fn tools() -> Value {
             "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
         },
         {
+            "name": "graph_icon_set",
+            "title": "Set a project icon",
+            "description": "\
+    Sets the icon of an idea (an issue at the top of a tree, `id`): an SVG the view shows large and translucent on \
+    the idea's base, under its nodes, so the project can be told apart from its neighbours at a glance. Make it \
+    from the subject matter, what the idea and its children are about (layout_read with `subtree` gives their \
+    titles), never the name in letters. Draw one simple pictogram: `viewBox=\"0 0 64 64\"`, a few bold filled \
+    shapes (paths, circles, rects) that still read when small, in one or two strong colours that suit the subject; \
+    no text, gradients, filters, images or links; at most 12 kB. Setting it again replaces it; `svg` empty drops it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "The idea's issue ID"},
+                    "svg": {"type": "string", "description": "The icon: one <svg> element with a viewBox"}
+                },
+                "required": ["id"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
             "name": "layout_unplaced",
             "title": "List unplaced nodes",
             "description": "\
@@ -553,7 +587,8 @@ where
                 | "layout_section_set"
                 | "layout_section_clear"
                 | "layout_route"
-                | "graph_highlight" => match call(s, name, args, agent).await {
+                | "graph_highlight"
+                | "graph_icon_set" => match call(s, name, args, agent).await {
                     Ok(Answer::Json(v)) => ok(id, text_result(&v, false)),
                     Ok(Answer::Text(t)) => ok(
                         id,
@@ -728,6 +763,90 @@ fn short(text: &str, max: usize) -> String {
         Some((i, _)) => format!("{}…", one[..i].trim_end()),
         None => one,
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IconArgs {
+    id: String,
+    #[serde(default)]
+    svg: Option<String>,
+}
+
+/// The most an icon may weigh, in bytes
+const MAX_ICON: usize = 12_000;
+
+/// An icon as the core stores it, or why not: one `<svg>` element with a viewBox, small, and nothing that runs,
+/// loads or links (the view shows it as an image, which runs and loads nothing anyway; this keeps the file clean)
+fn check_svg(svg: &str) -> Result<String, String> {
+    if svg.len() > MAX_ICON {
+        return Err(format!(
+            "svg: {} bytes; at most {MAX_ICON}: simpler shapes, fewer points",
+            svg.len()
+        ));
+    }
+    let body = svg
+        .strip_prefix("<?xml")
+        .and_then(|r| r.split_once("?>"))
+        .map_or(svg, |(_, rest)| rest)
+        .trim();
+    if !body.starts_with("<svg") || !body.ends_with("</svg>") {
+        return Err("svg: one <svg> element, from <svg to </svg>".into());
+    }
+    let lower = body.to_ascii_lowercase();
+    if !lower.contains("viewbox") {
+        return Err("svg: give it a viewBox, e.g. viewBox=\"0 0 64 64\"".into());
+    }
+    for bad in [
+        "<script",
+        "<foreignobject",
+        "<!entity",
+        "<!doctype",
+        "javascript:",
+        "<image",
+        "<iframe",
+        "@import",
+    ] {
+        if lower.contains(bad) {
+            return Err(format!("svg: no {bad}: shapes and colours only"));
+        }
+    }
+    // event handlers (onclick=…)
+    let bytes = lower.as_bytes();
+    for (k, _) in lower.match_indices("on") {
+        let before = if k == 0 { b' ' } else { bytes[k - 1] };
+        let rest = &lower[k + 2..];
+        let name_len = rest.bytes().take_while(|c| c.is_ascii_alphabetic()).count();
+        if before.is_ascii_whitespace()
+            && name_len > 0
+            && rest[name_len..].trim_start().starts_with('=')
+        {
+            return Err("svg: no event handlers (on…= attributes)".into());
+        }
+    }
+    // links only within the file: href="#id", url(#id)
+    for (k, _) in lower.match_indices("href") {
+        let Some(rest) = lower[k + 4..].trim_start().strip_prefix('=') else {
+            continue;
+        };
+        if !rest
+            .trim_start()
+            .trim_start_matches(['"', '\''])
+            .starts_with('#')
+        {
+            return Err("svg: links only within the file (href=\"#id\")".into());
+        }
+    }
+    for (k, _) in lower.match_indices("url(") {
+        if !lower[k + 4..]
+            .trim_start()
+            .trim_start_matches(['"', '\''])
+            .starts_with('#')
+        {
+            return Err("svg: url() only within the file (url(#id))".into());
+        }
+    }
+    Ok(body.to_string())
 }
 
 #[derive(Deserialize)]
@@ -1044,12 +1163,15 @@ where
                     })
                     .collect(),
             );
-            let (layout, change) = s.patch_layout(&asked).await?;
+            let (layout, change, pushed) = s.patch_layout_pushing(&shape, &asked).await?;
             let ids: Vec<String> = a.positions.into_keys().collect();
             look(s, &shape, agent, name, None, &ids, &layout, true);
             let mut answer =
                 json!({"placed": ids.len(), "checks": placement::checks(&shape, &layout, &ids)});
             unrouted(&mut answer, &change, &asked);
+            if !pushed.is_empty() {
+                answer["pushed"] = json!(pushed);
+            }
             Ok(Answer::Json(answer))
         }
         "layout_move" => {
@@ -1101,7 +1223,7 @@ where
             // Read and write aren't one step: a place in between on the same nodes loses to this move, which is
             // what the agent that moved last asked for
             let asked = LayoutChange::positions(changes);
-            let (layout, change) = s.patch_layout(&asked).await?;
+            let (layout, change, pushed) = s.patch_layout_pushing(&shape, &asked).await?;
             let moved: Vec<String> = asked.positions.keys().cloned().collect();
             // the frame covers where the nodes were and where they went
             look(
@@ -1116,6 +1238,9 @@ where
             );
             let mut answer = json!({"moved": moved.len(), "skipped": skipped, "checks": placement::checks(&shape, &layout, &moved)});
             unrouted(&mut answer, &change, &asked);
+            if !pushed.is_empty() {
+                answer["pushed"] = json!(pushed);
+            }
             Ok(Answer::Json(answer))
         }
         "layout_route" => {
@@ -1199,6 +1324,32 @@ where
                 "cleared": a.routes.len() - routed,
                 "checks": placement::checks(&shape, &layout, &ends),
             })))
+        }
+        "graph_icon_set" => {
+            let a: IconArgs = args(raw)?;
+            if !shape.contains(&a.id) {
+                return Err(unknown(&[a.id]));
+            }
+            if !shape.is_top(&a.id) {
+                return Err(Failure::Tool(format!(
+                    "{} has a parent: icons are for ideas, the issues at the top of a tree ({})",
+                    a.id,
+                    shape.top_of(&a.id)
+                )));
+            }
+            let svg = match a.svg.as_deref().map(str::trim) {
+                None | Some("") => None,
+                Some(svg) => Some(check_svg(svg).map_err(Failure::Tool)?),
+            };
+            let set = svg.is_some();
+            if s.layout.store_icon(&a.id, svg).await? {
+                s.icons_changed(&a.id);
+            }
+            Ok(Answer::Json(if set {
+                json!({"set": a.id})
+            } else {
+                json!({"cleared": a.id})
+            }))
         }
         "layout_section_set" => {
             let a: SectionArgs = args(raw)?;

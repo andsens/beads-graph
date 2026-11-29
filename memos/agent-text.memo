@@ -11,6 +11,7 @@ beads-graph.text=string
 beads-graph.text # A text beads-graph gives agents, by where it goes
 beads-graph.text=filing-issues # The body of the skill for filing issues (skills/filing-issues/SKILL.md)
 beads-graph.text=filing-issues-description # The description in the frontmatter of the skill for filing issues
+beads-graph.text=filing-icons # A part of the filing skill only outside Paseo, where no icon agent runs: icons for new ideas
 beads-graph.text=node-session # The first prompt of a session started from a node; <id> stands for the issue ID
 -- filing-issues-description/pragmas --
 filter=beads-graph.text=filing-issues-description
@@ -70,6 +71,15 @@ You don't need to place new issues in the graph. beads-graph puts each new node
 beside its parent and its placers lay it out. If the session gave you layout
 tools and asked you to place what you file, follow the guidance those tools
 come with.
+-- filing-icons/pragmas --
+filter=beads-graph.text=filing-icons
+-- filing-icons/instructions --
+## Icons
+
+A new idea (an issue with no parent) gets a project icon, drawn on its base in
+the graph. If you filed one and have the beads-graph MCP tools, draw its icon
+with graph_icon_set, following that tool's description; without those tools,
+leave it.
 -- filing-example/pragmas --
 filter=beads-graph.text=filing-issues
 -- filing-example/instructions --

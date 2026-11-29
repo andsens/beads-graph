@@ -48,6 +48,7 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
             value={draft.autoPlace ?? values.autoPlace}
             onValueChange={(autoPlace) => setDraft((d) => ({ ...d, autoPlace }))}
           />
+          {input("iconProvider", "Icon model", "provider/model of a small model, for example claude/haiku: an agent of it draws the icon of every project (an idea with children) that has none, a few at a time. Empty: no icons are made.")}
           <SettingsSwitch
             label="Skill for filing issues"
             hint="On: every agent Paseo opens gets the rules for titling and describing issues in its system prompt (skills/filing-issues/SKILL.md). Takes effect when an agent next opens."

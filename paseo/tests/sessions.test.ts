@@ -235,7 +235,7 @@ describe("watchAgents", () => {
 });
 
 describe("startSession", () => {
-  const settings = { provider: "claude/opus", modeId: "", viewUrl: "", binary: "", db: "", autoPlace: false, filingSkill: true };
+  const settings = { provider: "claude/opus", modeId: "", viewUrl: "", binary: "", db: "", autoPlace: false, filingSkill: true, iconProvider: "" };
 
   it("starts in a workspace with the node in its label and a first prompt", async () => {
     const fake = fakePaseo([[]]);
@@ -288,7 +288,7 @@ describe("sendMessage", () => {
 });
 
 describe("agentConfig", () => {
-  const base = { provider: "", modeId: "", viewUrl: "", binary: "", db: "", autoPlace: false, filingSkill: true };
+  const base = { provider: "", modeId: "", viewUrl: "", binary: "", db: "", autoPlace: false, filingSkill: true, iconProvider: "" };
   it("passes provider/model whole, as the SDK splits it", () => {
     expect(agentConfig({ ...base, provider: " claude/claude-sonnet-5-5 " })).toEqual({ provider: "claude/claude-sonnet-5-5" });
     expect(agentConfig({ ...base, provider: "codex/gpt", modeId: "auto" })).toEqual({ provider: "codex/gpt", modeId: "auto" });

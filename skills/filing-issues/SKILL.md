@@ -60,3 +60,10 @@ Seen on 2026-11-27 when the Wi-Fi dropped mid-sync: the log said
 "upload failed: connection reset" and the file never arrived.
 EOF
 ```
+
+## Icons
+
+A new idea (an issue with no parent) gets a project icon, drawn on its base in
+the graph. If you filed one and have the beads-graph MCP tools, draw its icon
+with graph_icon_set, following that tool's description; without those tools,
+leave it.

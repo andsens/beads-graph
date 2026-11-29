@@ -113,8 +113,55 @@ export function hitTest(scene: Scene, cam: Camera, sx: number, sy: number): stri
     const inside = box
       ? Math.abs(s.x - sx) <= box.hw + 4 && Math.abs(s.y - sy) <= box.hh + 4
       : d <= screenRadius(m, cam) + 4;
-    if (inside && d < bestD) {
+    if (inside && d < bestD && !scene.baseIds.has(id)) {
       best = id;
+      bestD = d;
+    }
+  }
+  return best ?? baseAt(scene, cam.toWorld(sx, sy));
+}
+
+/** The project base under a layout point (aim-fal.46): its root's ID; of several, the smallest. */
+export function baseAt(scene: Scene, p: Point): string | undefined {
+  let best: string | undefined;
+  let bestArea = Infinity;
+  for (const b of scene.bases) {
+    if (!scene.model?.nodes.has(b.id) || !inPolygon(p, b.outline)) continue;
+    const a = Math.abs(polygonArea(b.outline));
+    if (a < bestArea) {
+      best = b.id;
+      bestArea = a;
+    }
+  }
+  return best;
+}
+
+function inPolygon(p: Point, ring: [number, number][]): boolean {
+  let c = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i]!, [xj, yj] = ring[j]!;
+    if (yi > p.y !== yj > p.y && p.x < ((xj - xi) * (p.y - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+
+function polygonArea(ring: [number, number][]): number {
+  let a = 0;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += ring[j]![0] * ring[i]![1] - ring[i]![0] * ring[j]![1];
+  return a / 2;
+}
+
+/** The point of a base outline nearest to `toward`, on screen: where an edge at a project root ends (aim-fal.46). */
+function baseAnchor(scene: Scene, cam: Camera, id: string, toward: Point): Point | undefined {
+  const b = scene.bases.find((x) => x.id === id);
+  if (!b) return undefined;
+  let best: Point | undefined;
+  let bestD = Infinity;
+  for (const [x, y] of b.outline) {
+    const s = cam.toScreen({ x, y });
+    const d = (s.x - toward.x) ** 2 + (s.y - toward.y) ** 2;
+    if (d < bestD) {
+      best = s;
       bestD = d;
     }
   }
@@ -165,6 +212,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const states = new Map<string, number>();
     for (const id of order) {
       const m = model.nodes.get(id)!;
+      if (scene.baseIds.has(id)) continue;
       const sess = st.sessions.get(id);
       const ring = nodeRing(m, sess, st.quiet);
       const s = blobState(m, ring?.state);
@@ -174,6 +222,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     blobs.show(scene, cam, pal, pal === palettes.dark, states, mix, !!st.moving);
   } else blobs.hide();
 
+  if (scene.bases.length) drawBases(ctx, scene, cam, pal, st);
   if (SECTION_FRAMES && scene.sections.length) drawSections(ctx, scene, cam, pal, scr);
 
   // Tree spokes: parent to child, faint, one path; those with an end outside the scope dim, in a second one. Spokes
@@ -187,7 +236,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
       ctx.beginPath();
       for (const id of order) {
         const m = model.nodes.get(id)!;
-        if (!m.parent || m.satelliteOf || m.faded) continue;
+        if (!m.parent || m.satelliteOf || m.faded || scene.baseIds.has(m.parent)) continue;
         if ((isFocused(st, id) || isFocused(st, m.parent)) !== hot) continue;
         if ((m.dim || model.nodes.get(m.parent)!.dim) !== dimPass) continue;
         const a = S(m.parent);
@@ -229,15 +278,20 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     // Drawn from `to` towards `from`, where the arrow is; the route is stored from `from`.
     const via = scene.routes.get(routeKey(e.from, e.to));
     const pts = polyline(a, via?.map((p) => cam.toScreen(p)).reverse(), b);
-    if (via ? !routeVisible(pts, width, height, M) : !segVisible(a, b)) continue;
+    // An end at a project root ends on the rim of its base, at the point nearest the other end (aim-fal.46).
+    const baseTo = scene.baseIds.has(e.to), baseFrom = scene.baseIds.has(e.from);
+    if (baseTo) pts[0] = baseAnchor(scene, cam, e.to, pts[1]!) ?? pts[0]!;
+    if (baseFrom) pts[pts.length - 1] = baseAnchor(scene, cam, e.from, pts[pts.length - 2]!) ?? pts[pts.length - 1]!;
+    if (via ? !routeVisible(pts, width, height, M) : !segVisible(pts[0]!, pts[pts.length - 1]!)) continue;
     const boxFrom = screenBox(from, cam), boxTo = screenBox(to, cam);
     // A routed edge ends on a box side where its end segment comes in square to it (aim-fal.25); there it needs no
     // cut at the outline.
-    let sideA = false, sideB = false;
+    let sideA = baseTo, sideB = baseFrom;
     if (via?.length) {
       const n = pts.length;
       const ea = attach(a, boxTo, pts[1]!), eb = attach(b, boxFrom, pts[n - 2]!);
-      [pts[0], pts[n - 1], sideA, sideB] = [ea.at, eb.at, ea.side, eb.side];
+      if (!baseTo) [pts[0], sideA] = [ea.at, ea.side];
+      if (!baseFrom) [pts[n - 1], sideB] = [eb.at, eb.side];
     }
     const quiet = from.visual === "done" && to.visual === "done";
     const blocks = e.type === "blocks";
@@ -301,6 +355,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   // Rings that stand still, round a box or a diamond: stroked one by one.
   const shapeRings: { c: Point; r: number; box?: Box; color: string; a: number }[] = [];
   for (const id of order) {
+    if (scene.baseIds.has(id)) continue;
     const m = model.nodes.get(id)!;
     const c = S(id);
     // Cull by the node's own size: a wide box near the edge shows while its centre is well outside the view.
@@ -376,6 +431,95 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
 
 /** The blob layer and its cache. */
 const blobs = new Blobs(document.getElementById("blobs")!);
+
+/** How strong a base's icon shows, and the font of its title on the top edge. */
+const ICON_ALPHA = 0.2;
+const BASE_FONT = "600 12px system-ui, sans-serif";
+
+/** Traces a base outline on screen as a smooth closed curve: quadratic pieces through the midpoints of its sides. */
+function basePath(ctx: CanvasRenderingContext2D, pts: Point[]): void {
+  const n = pts.length;
+  const mid = (a: Point, b: Point) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const start = mid(pts[n - 1]!, pts[0]!);
+  ctx.beginPath();
+  ctx.moveTo(start.x, start.y);
+  for (let i = 0; i < n; i++) {
+    const p = pts[i]!, q = mid(p, pts[(i + 1) % n]!);
+    ctx.quadraticCurveTo(p.x, p.y, q.x, q.y);
+  }
+  ctx.closePath();
+}
+
+/** Project bases (aim-fal.46): each root drawn as a smooth shape under its descendants, in a neutral placeholder
+ *  fill (the colour is undecided), with the project icon large and translucent inside and the title on the top edge.
+ *  Drawn first, under edges and nodes; a base takes its root's scope (dim out of the scope, faded as context). The
+ *  selected or hovered root outlines its base. */
+function drawBases(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState): void {
+  const model = scene.model!;
+  ctx.lineJoin = "round";
+  for (const b of scene.bases) {
+    const m = model.nodes.get(b.id);
+    if (!m) continue;
+    const pts = b.outline.map(([x, y]) => cam.toScreen({ x, y }));
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of pts) {
+      x0 = Math.min(x0, p.x);
+      y0 = Math.min(y0, p.y);
+      x1 = Math.max(x1, p.x);
+      y1 = Math.max(y1, p.y);
+    }
+    if (x1 < 0 || y1 < 0 || x0 > cam.width || y0 > cam.height || x1 - x0 < 2) continue;
+    const strength = (m.dim ? DIM : 1) * (m.faded ? FADED : 1);
+    ctx.globalAlpha = strength;
+    basePath(ctx, pts);
+    ctx.fillStyle = pal.baseFill;
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = pal.baseStroke;
+    ctx.stroke();
+    const icon = scene.icons.get(b.id);
+    if (icon && x1 - x0 > 24) {
+      // As large as fits the base's bounds, centred, clipped to the base.
+      const s = Math.min(x1 - x0, y1 - y0) * 0.78;
+      ctx.save();
+      basePath(ctx, pts);
+      ctx.clip();
+      ctx.globalAlpha = strength * ICON_ALPHA;
+      ctx.drawImage(icon, (x0 + x1) / 2 - s / 2, (y0 + y1) / 2 - s / 2, s, s);
+      ctx.restore();
+    }
+    if (isFocused(st, b.id)) {
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = pal.selection;
+      ctx.lineWidth = st.selected === b.id ? 2 : 1;
+      basePath(ctx, pts);
+      ctx.stroke();
+    }
+    // The title on the top edge, at the top-most point, cut out of the border; only where the base has room.
+    const room = x1 - x0 - 24;
+    if (room < 40 || m.dim) continue;
+    let text = m.node.title;
+    if (textWidth(ctx, BASE_FONT, text) > room) {
+      while (text.length > 1 && textWidth(ctx, BASE_FONT, text + "…") > room) text = text.slice(0, -1);
+      text = text.trimEnd() + "…";
+    }
+    let top = pts[0]!;
+    for (const p of pts) if (p.y < top.y) top = p;
+    const w = textWidth(ctx, BASE_FONT, text);
+    const tx = Math.min(Math.max(top.x, x0 + 12 + w / 2), x1 - 12 - w / 2);
+    ctx.globalAlpha = strength * (m.faded ? 0.6 : 1);
+    ctx.font = BASE_FONT;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = pal.bg;
+    ctx.strokeText(text, tx, top.y);
+    ctx.fillStyle = m.visual === "done" ? pal.textMuted : pal.text;
+    ctx.fillText(text, tx, top.y);
+  }
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = 1;
+}
 
 /** Whether section frames are drawn. Off while they are on hold (aim-fal.44); the code stays to switch back on. */
 const SECTION_FRAMES = false;
@@ -960,6 +1104,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
   const model = scene.model!;
   const candidates: { m: ModelNode; pri: number; focus: boolean; c: Point }[] = [];
   for (const id of scene.drawOrder()) {
+    if (scene.baseIds.has(id)) continue;
     const m = model.nodes.get(id)!;
     // Out of scope: no label, unless it is the selected node
     if (m.dim && m.node.id !== st.selected) continue;
@@ -1071,14 +1216,14 @@ export function edgeEnds(scene: Scene, cam: Camera, id: string): EdgeEnd[] {
   const model = scene.model;
   const m = model?.nodes.get(id);
   const p = scene.pos.get(id);
-  if (!model || !m || !p || m.faded) return [];
+  if (!model || !m || !p || m.faded || scene.baseIds.has(id)) return [];
   const box = screenBox(m, cam);
   const r = screenRadius(m, cam);
   if ((box ? box.hh : r) < KNOB_MIN_SIZE) return [];
   // Edges as drawn: parent links (none for satellites or faded nodes) and the graph edges; the related ones show at a
   // focused node, which is where knobs are. Each as [far node, route key, whether the route runs from this node].
   const list: [string, string, boolean][] = [];
-  if (m.parent && !m.satelliteOf) list.push([m.parent, routeKey(id, m.parent), true]);
+  if (m.parent && !m.satelliteOf && !scene.baseIds.has(m.parent)) list.push([m.parent, routeKey(id, m.parent), true]);
   for (const c of m.children) {
     const cm = model.nodes.get(c);
     if (cm && !cm.satelliteOf && !cm.faded) list.push([c, routeKey(c, id), false]);

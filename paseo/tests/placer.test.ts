@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Placers, SseParser, followPlacement, jobKey, parseScope, placerPrompt, placerTitle } from "../server/placer";
 import { PLACER_LABEL } from "../shared/contracts";
 
-const settings = { provider: "claude/opus", modeId: "", viewUrl: "", binary: "", db: "", autoPlace: true, filingSkill: true };
+const settings = { provider: "claude/opus", modeId: "", viewUrl: "", binary: "", db: "", autoPlace: true, filingSkill: true, iconProvider: "" };
 
 describe("parseScope", () => {
   it("takes the view's scope names", () => {
@@ -108,5 +108,39 @@ describe("followPlacement", () => {
       { ids: ["a"], workspace: "/w" },
       { ids: ["b", "c"], workspace: "/w" },
     ]);
+  });
+});
+
+describe("icon agents (aim-fal.46)", () => {
+  it("name their ideas and the tool, one job key for all", async () => {
+    const { iconPrompt } = await import("../server/icons");
+    const prompt = placerPrompt({ kind: "icons", ids: ["aim-fal", "aim-lzu"] });
+    expect(prompt).toBe(iconPrompt(["aim-fal", "aim-lzu"]));
+    expect(prompt).toContain("aim-fal, aim-lzu");
+    expect(prompt).toContain("graph_icon_set");
+    expect(placerTitle({ kind: "icons", ids: ["aim-fal"] })).toBe("Icons (aim-fal)");
+    expect(placerTitle({ kind: "icons", ids: ["a", "b"] })).toBe("Icons (2 projects)");
+    expect(jobKey({ kind: "icons", ids: ["a"] })).toBe("icons");
+  });
+
+  it("start with the icon model of the settings", async () => {
+    const { paseo, create } = fakePaseo(() => null);
+    const placers = new Placers();
+    await placers.dispatch(paseo, { ...settings, iconProvider: "claude/haiku" }, { kind: "icons", ids: ["a"] }, { workspaceId: "w" });
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ config: expect.objectContaining({ provider: "claude/haiku" }), labels: { [PLACER_LABEL]: "icons" } }),
+    );
+  });
+
+  it("follow the projects without an icon", async () => {
+    const { followIcons } = await import("../server/icons");
+    const seen: string[][] = [];
+    const fetchImpl = vi.fn(async (url: URL | string) => {
+      if (String(url).endsWith("api/icons")) return new Response(JSON.stringify({ icons: {}, missing: ["aim-fal"] }));
+      return { ok: true, body: new ReadableStream({ start() {} }) } as unknown as Response;
+    }) as unknown as typeof fetch;
+    const stop = followIcons("http://core/", (ids) => seen.push(ids), () => {}, fetchImpl);
+    await vi.waitFor(() => expect(seen).toEqual([["aim-fal"]]));
+    stop();
   });
 });

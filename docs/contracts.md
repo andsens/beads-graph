@@ -74,11 +74,13 @@ bridge that starts it can read the URL.
 | `GET /` | the view (embedded static files) |
 | `GET /api/graph` | Graph JSON, the whole graph |
 | `GET /api/graph?repo=<owner>/<name>` | Graph JSON, the part that belongs to that repository: nodes labelled `repo:<owner>--<name>`, their descendants without a `repo:` label of their own, and the ancestors of all of them |
-| `GET /api/events` | server-sent events; `event: graph` with an empty data line after every change to the graph, `event: layout` after every change to the layout (below), `event: placement` when unplaced nodes wait for a placer (below), `event: attention` after every layout MCP call that names a region or nodes (section 6), `event: highlight` when an agent highlights part of the graph or highlights are dropped (section 6), `event: sections` after every change to the sections (below), and in dev mode `event: reload` after every rebuild of the view |
+| `GET /api/events` | server-sent events; `event: graph` with an empty data line after every change to the graph, `event: layout` after every change to the layout (below), `event: placement` when unplaced nodes wait for a placer (below), `event: attention` after every layout MCP call that names a region or nodes (section 6), `event: highlight` when an agent highlights part of the graph or highlights are dropped (section 6), `event: sections` after every change to the sections (below), `event: icons` with `{"id": "<root>"}` after a project icon was set or dropped (below), and in dev mode `event: reload` after every rebuild of the view |
 | `GET /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": false}}, "routes": {"<from> <to>": [{"x": 0.0, "y": 0.0}]}}`; `routes` left out when there are none |
 | `PUT /api/layout` | the same shape; replaces the stored positions and routes |
 | `PATCH /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": true}, "<id>": null}, "routes": {"<from> <to>": [{"x": 0.0, "y": 0.0}], "<from> <to>": null}}`, either part optional; sets the positions and routes named, drops those given as `null` (a route also as `[]`), keeps the rest; routes follow their ends (below) |
 | `GET /api/sections` | `{"sections": [{"id": "<name>", "label": "…", "scheme": "…", "ids": ["<id>", …]}]}`: the sections placers defined (below), in the order they were first set |
+| `GET /api/bases` | `{"bases": [{"id": "<root>", "title": "…", "outline": [[0.0, 0.0], …], "nodes": 12}]}`: the project bases (below) as the layout has them now, in graph order; `outline` a closed polygon in layout units, `nodes` how many placed nodes are on it |
+| `GET /api/icons` | `{"icons": {"<root>": "<svg …>…</svg>"}, "missing": ["<root>", …]}`: the stored project icons (below), and the project roots without one, in graph order |
 | `GET /api/highlights` | `{"highlights": [<the data of event: highlight>, …]}`: the highlights still showing, oldest first, each with the `seconds` it has left (section 6); kept in memory only, so a view that opens later shows them too |
 | `DELETE /api/highlights` | drops every highlight (the log's `Clear all`, section 6) and sends `event: highlight` with their IDs in `clear` (none when none showed); `204` |
 | `DELETE /api/highlights/{id}` | drops that highlight (an `×` in the log, section 6) and sends `event: highlight` with `clear: [<id>]`; `204`, or `404` when it no longer shows |
@@ -142,6 +144,39 @@ possibly empty; `routes` only when a route changed, also those that followed a m
 change back too. An `event: layout` with an empty data line means the client missed changes (it fell behind the
 stream) and fetches `GET /api/layout` whole. A client applies layout events to what it shows and keeps them: a view
 that is open while an agent places nodes moves them there and never writes its older positions back over them.
+
+Project bases (aim-fal.46, Anders, 2026-11-29): a node at the top of a tree (no parent in the graph) that some node
+names as its parent is the root of a project. The view draws it as the project's base, a smooth shape under all its
+descendants, instead of as a box, and draws no parent links to it; its other edges end on the base's rim. A root
+without children stays a box. The core works the outline out from the positions and never stores it: round the
+outlines of the placed descendants (the root's own box while none is placed), 30 units out from them, following their
+dents (a closing on a distance grid: concavities narrower than about 90 units fill in, groups farther apart join at a
+larger radius, the convex hull past 720), its outer contour smoothed. `GET /api/bases` serves the outlines; the view
+fetches them again shortly after every `event: graph` and `event: layout`. The root keeps its stored position: it
+moves with its project, and is where new children land, but is not drawn. The view draws a base under the edges and
+nodes in a neutral fill (the colour is undecided), with the project icon large and translucent inside it and the
+root's title on its top edge; it takes its root's scope (dim, faded), a click on it away from the nodes selects the
+root, and the selected or hovered root outlines it.
+
+The push (aim-fal.46): after every `layout_place` and `layout_move` (section 6), for every project whose base the
+write changed, the units its new base comes too close to and its old base did not move away, whole: another project
+(its base, with every node on it and its root) or a root without children (its box). Too close: less than 10 units
+between a base and anything, 20 between two boxes. Each unit moves once per push, the shortest way that clears it of
+every unit fixed so far (the projects the write changed and the units moved before it), along one of 16 directions or
+straight away from its pusher (centre to centre), never more than 90 degrees off straight away, a move off that line
+counting as up to 50 % longer (15 % at 45 degrees), so a unit goes the way the project grows unless another way is
+clearly shorter; then it pushes in turn. Pairs that were
+too close before the write are left as they are. The projects the write changed never move. Tests use the real
+shapes; where they give no clear spot within reach (a unit caught in a dent), that search uses the convex hulls.
+The moves are part of the write: one `PATCH` with one `event: layout`; routes inside a moved unit move along, routes
+between it and the rest are dropped (section 2).
+
+Project icons (aim-fal.46, aim-cxzq): one SVG per root (an issue at the top of a tree), stored by the core in a file
+beside the layout (`<layout>.icons.json`), set and dropped only through `graph_icon_set` (section 6). The core
+accepts one `<svg>` element with a viewBox, at most 12 kB, without scripts, event handlers, foreign objects, images,
+entities or links outside the file. The view shows it as an image (which runs and loads nothing) on the project's
+base. Who draws it: in Paseo the host bridge (section 4), elsewhere the session that files the idea, by the filing
+skill.
 
 Sections (aim-fal.44) are on hold (2026-11-29): the MCP server offers no section tools, `layout_read` answers carry
 no `sections`, and the view draws no frames. `GET /api/sections` and `event: sections` stay. What follows is the design
@@ -277,6 +312,13 @@ Reorder (Anders, C, 2026-11-29): the view's Reorder control offers its scopes as
 chosen by default, then the selected node with its descendants (`idea:<selected>`), then `everything`, without
 repeats; Start sends `reorder` with the one chosen.
 
+Icon agents (aim-fal.46): when its icon model is set (a host setting, `provider/model` of a small model, empty by
+default), the host follows the core's projects without an icon (`GET /api/icons` when it connects, 20 s after a burst
+of `event: graph`, every 10 minutes) and starts one agent for the first five of them, one at a time, with a fixed
+prompt: read each idea's subtree titles (`layout_read`), draw its icon, set it with `graph_icon_set`. In Paseo it
+carries the placer label `beads-graph.placer` with `icons`, in the core's workspace, with the core's MCP server as for
+a placer.
+
 Placers (Anders, B, 2026-11-29): the host dispatches agents for the layout, when its automatic placement is on (a
 host setting, off by default; the host sets the core's mode to match, section 2). Nothing in a placer's prompt relies
 on the user's own agent setup. It follows the core's unplaced nodes
@@ -328,9 +370,9 @@ core the agent talks to.
 
 | Tool | Arguments | Answer |
 |---|---|---|
-| `layout_read` | any of `ids` (issue IDs), `around` (an issue ID) with `depth` (edges out, default 1, at most 6; parent links count), `subtree` (an issue ID: it and its descendants through `parent`), `repo` (`owner/name`: the nodes `GET /api/graph?repo=` answers), `all` (`true`: every node), `region` (`{x0, y0, x1, y1}`: every placed node inside); `margin` (default 150). At most 400 nodes | `nodes`: the named nodes with `x`, `y` (absent when not stored), `pinned`, `width` and `height` (the outline, below), `title`, `type`, `status`, `parent`; `edges`: those with an end among them, each `from`, `to`, `type` and its route's `waypoints` when it has one; `outside`: where the far ends of those edges are placed; `nearby`: other placed nodes in the named nodes' bounds grown by `margin`; `bounds`; `checks`; `sections` (on hold, absent): the stored sections (section 2) with any of the named nodes, whole |
-| `layout_place` | `positions`: issue ID to `{x, y}` | stores them with `pinned: true` and no `auto`; `placed` (a count), `checks` for those nodes, and `unrouted`, the routes the place dropped (section 2: an end moved on its own), left out when none |
-| `layout_move` | `ids`, `dx`, `dy`, `subtree` (default false: with it, each node's descendants through `parent` move too) | adds `dx`, `dy` to their stored positions, `pinned: true` and no `auto`; `moved` (a count), `skipped` (named nodes without a position), `checks` for the moved nodes, and `unrouted` as for a place. Routes with both ends among the moved nodes move along |
+| `layout_read` | any of `ids` (issue IDs), `around` (an issue ID) with `depth` (edges out, default 1, at most 6; parent links count), `subtree` (an issue ID: it and its descendants through `parent`), `repo` (`owner/name`: the nodes `GET /api/graph?repo=` answers), `all` (`true`: every node), `region` (`{x0, y0, x1, y1}`: every placed node inside); `margin` (default 150). At most 400 nodes | `nodes`: the named nodes with `x`, `y` (absent when not stored), `pinned`, `width` and `height` (the outline, below), `title`, `type`, `status`, `parent`, and `base: true` for a project root (section 2); `edges`: those with an end among them, each `from`, `to`, `type` and its route's `waypoints` when it has one; `outside`: where the far ends of those edges are placed; `nearby`: other placed nodes in the named nodes' bounds grown by `margin`; `bounds`; `checks`; `sections` (on hold, absent): the stored sections (section 2) with any of the named nodes, whole |
+| `layout_place` | `positions`: issue ID to `{x, y}` | stores them with `pinned: true` and no `auto`, and pushes neighbours of the projects whose bases that changed (section 2); `placed` (a count), `checks` for those nodes, `unrouted`, the routes the place dropped (section 2: an end moved on its own), and `pushed`, the units the push moved (`id`, `dx`, `dy`, `nodes`), each left out when none |
+| `layout_move` | `ids`, `dx`, `dy`, `subtree` (default false: with it, each node's descendants through `parent` move too) | adds `dx`, `dy` to their stored positions, `pinned: true` and no `auto`, and pushes as a place does; `moved` (a count), `skipped` (named nodes without a position), `checks` for the moved nodes, `unrouted` and `pushed` as for a place. Routes with both ends among the moved nodes move along |
 | `layout_route` | `routes`: `"<from> <to>"` (an edge as `layout_read` lists it) to a list of `{x, y}`, at most 32; `[]` clears the route | stores them (section 2); `routed` and `cleared` (counts) and `checks` for the edges' end nodes. A key that is no edge in the graph is a tool error, with a hint when the edge runs the other way |
 
 | `layout_metrics` | the nodes, named as for `layout_read`, at most 5000 | text only, a few lines: how many nodes and which are unplaced, their bounds, `overlaps` and `crossings` (each listed, at most 12, then a count of the rest), the tightest gaps between outlines to the nearest placed node (8, each pair once), the number and mean length of the parent and `blocks` edges at them and the 5 longest |
@@ -410,6 +452,7 @@ check and the render the second.
 
 | `layout_section_set` (on hold, not offered) | `id`, `label`, `scheme` (each some text), `ids` (issue IDs, at least one) | creates the section, or replaces the one with that `id` whole; duplicate IDs count once; `set` (the `id`) and `sections`: every stored section with `id`, `label`, `scheme` and `nodes` (a count) |
 | `layout_section_clear` (on hold, not offered) | `ids` (section IDs) | drops those sections, the nodes stay where they are; `cleared`, `missing` (named but not stored) and `sections` as for a set |
+| `graph_icon_set` | `id` (an issue at the top of a tree), `svg` (one `<svg>` element; empty or left out drops the icon) | stores the project icon (section 2) and sends `event: icons`; `set` or `cleared` (the ID). An ID with a parent, or an SVG the core refuses, is a tool error saying why |
 | `layout_unplaced` | — | `unplaced`: the unplaced nodes with `id`, `title`, `type`, `parent`, and `x`, `y` where the core put them |
 | `graph_highlight` | `ids` (issue IDs, at most 400) and/or `region` (`{x0, y0, x1, y1}`), `label` (optional, at most 20 characters, Anders, aim-fal.47), `from` (who highlights, at most 40), `seconds` (5 to 3600, default 30, Anders, aim-fal.47); or `clear: true` | sends `event: highlight` (below) and keeps it for `seconds`, beside the agent's other highlights; `id`, `highlighted` (a count), `box`, `seconds`, and `unplaced` (named nodes without a position), left out when none; `clear` drops every highlight of the agent and answers `cleared`, their IDs. Neither IDs nor a region, an ID not in the graph, or nothing placed to frame is a tool error. Changes nothing in the graph or the layout |
 
@@ -418,8 +461,12 @@ a decision and a node it shares an edge with): `gap` is the space between the ou
 on or corner to corner when apart on both, negative when they overlap, and `needed` the 20 or 8; `crossings`, pairs of edges (`a`, `b`, each `[from, to]`, the pair's
 ends in sorted order) whose lines cross, taken as the view draws them: between centres, through the route's waypoints
 where there is one, ending on box sides as section 2 has it (two straight edges from one node never cross; routed ones can), of the edges the view always draws: `parent-child` and
-`blocks` (aim-fal.22; `related` and every other type show only for a selected or hovered node); `unplaced`, named nodes without a position. A check covers
-the named nodes against every placed node and their edges against every edge with both ends placed.
+`blocks` (aim-fal.22; `related` and every other type show only for a selected or hovered node); `unplaced`, named nodes without a position; `bases`, named
+nodes on or less than 10 units from the base of another project (`id`, `base` the root, `gap`, `needed`), left out when none. A check covers
+the named nodes against every placed node and their edges against every edge with both ends placed. Project roots
+(section 2) are left out of the overlaps, and edges at them out of the crossings and edge lengths: the view draws
+neither their box nor those lines. `layout_render` draws bases as light grey shapes under the edges, labelled
+`base <root>`, and no box or edges for their roots.
 
 The outline of a node is the one the view draws (aim-fal.25; src/boxes.rs and web/src/boxes.ts, which share
 web/src/box-metrics.json), centred on its position. A task, feature or epic (any type but decision) is a box: 60

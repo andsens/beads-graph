@@ -29,11 +29,15 @@ function text(value) {
 
 const description = text("filing-issues-description");
 if (description.includes("\n")) throw new Error("The description of the filing skill must be one line.");
-const skill = `---\n# ${header}\nname: filing-issues\ndescription: ${description}\n---\n\n${text("filing-issues")}\n`;
+// The skill outside Paseo also tells the session to draw the icon of an idea it files (aim-fal.46); in Paseo an
+// icon agent of the plugin does that, so its copy goes without.
+const frontmatter = `---\n# ${header}\nname: filing-issues\ndescription: ${description}\n---\n\n`;
+const skill = `${frontmatter}${text("filing-issues")}\n\n${text("filing-icons")}\n`;
+const paseoSkill = `${frontmatter}${text("filing-issues")}\n`;
 
 const files = {
   "skills/filing-issues/SKILL.md": skill,
-  "paseo/shared/filing-skill.ts": `// ${header}\nexport const FILING_SKILL = ${JSON.stringify(skill)};\n`,
+  "paseo/shared/filing-skill.ts": `// ${header}\nexport const FILING_SKILL = ${JSON.stringify(paseoSkill)};\n`,
   "paseo/shared/node-session-prompt.ts":
     `// ${header}\n// <id> stands for the ID of the issue.\n` +
     `export const NODE_SESSION_PROMPT = ${JSON.stringify(text("node-session"))};\n`,

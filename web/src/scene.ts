@@ -2,7 +2,7 @@
 import { easeInOut } from "./camera";
 import { fallbackSpot, type Point } from "./layout";
 import type { Model } from "./model";
-import type { Layout, Section, StoredPosition, Waypoint } from "./types";
+import type { Base, Layout, Section, StoredPosition, Waypoint } from "./types";
 
 const REFLOW_MS = 700;
 const FADE_MS = 500;
@@ -15,6 +15,16 @@ export class Scene {
   pos = new Map<string, Point>();
   /** The sections placers defined (aim-fal.44), framed around their nodes wherever those are drawn. */
   sections: Section[] = [];
+  /** The project bases (aim-fal.46), from the core; their roots are drawn as the base, not as a box. */
+  bases: Base[] = [];
+  baseIds = new Set<string>();
+  /** The project icons, decoded, by root ID. */
+  icons = new Map<string, HTMLImageElement>();
+
+  setBases(list: Base[]): void {
+    this.bases = list;
+    this.baseIds = new Set(list.map((b) => b.id));
+  }
   /** Opacity, for nodes that just appeared. */
   alpha = new Map<string, number>();
   /** Spots for nodes without a stored position, by the fallback rule, until the core's arrive. */

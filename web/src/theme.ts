@@ -27,6 +27,9 @@ export interface Palette {
   /** Where a placer looks (aim-fal.34): its viewfinder frame, the rings on nodes it moves, its edge band. */
   attention: string;
   /** Section frames (aim-fal.44): a light fill and border behind their nodes, the label at the top edge. */
+  /** Project bases (aim-fal.46): a neutral placeholder until their colour is decided. */
+  baseFill: string;
+  baseStroke: string;
   sectionFill: string;
   sectionStroke: string;
   session: Record<string, string>;
@@ -55,6 +58,8 @@ export const palettes: Record<ThemeMode, Palette> = {
     me: "#ea580c",
     selection: "#111827",
     attention: "#0891b2",
+    baseFill: "rgba(70,80,100,0.075)",
+    baseStroke: "rgba(70,80,100,0.2)",
     sectionFill: "rgba(40,45,60,0.035)",
     sectionStroke: "rgba(40,45,60,0.17)",
     session: { running: "#16a34a", waiting: "#ea580c", idle: "#9ca3af", failed: "#dc2626", done: "#0d9488" },
@@ -81,6 +86,8 @@ export const palettes: Record<ThemeMode, Palette> = {
     me: "#fb923c",
     selection: "#f9fafb",
     attention: "#22d3ee",
+    baseFill: "rgba(200,210,230,0.06)",
+    baseStroke: "rgba(200,210,230,0.17)",
     sectionFill: "rgba(220,228,240,0.035)",
     sectionStroke: "rgba(220,228,240,0.15)",
     session: { running: "#4ade80", waiting: "#fb923c", idle: "#6b7280", failed: "#f87171", done: "#2dd4bf" },

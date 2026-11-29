@@ -115,8 +115,66 @@ pub fn svg(shape: &Shape, layout: &Layout, r: &Render) -> (String, u32, u32) {
 "##
     );
 
-    // Edges first, under the nodes; an edge shows when one end is drawn
+    // Project bases under everything (aim-fal.46): light grey, the root's ID at the top edge for the asked ones
+    for (root, members) in crate::bases::projects(shape) {
+        let rects = crate::bases::member_rects(shape, layout, &root, &members);
+        if rects.is_empty() {
+            continue;
+        }
+        let o = crate::bases::outline(&rects);
+        let ring = &o.drawn;
+        let (bx0, bx1) = ring
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.x), b.max(p.x)));
+        let (by0, by1) = ring
+            .iter()
+            .fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.y), b.max(p.y)));
+        if bx1 < region.x0 || bx0 > region.x1 || by1 < region.y0 || by0 > region.y1 {
+            continue;
+        }
+        let points: Vec<String> = ring
+            .iter()
+            .map(|p| {
+                let (x, y) = to_px(&Position {
+                    x: p.x,
+                    y: p.y,
+                    pinned: false,
+                    auto: false,
+                });
+                format!("{x:.1},{y:.1}")
+            })
+            .collect();
+        let _ = writeln!(
+            s,
+            r##"<polygon points="{}" fill="#eef0f3" stroke="#b8bec8" stroke-width="1"/>"##,
+            points.join(" ")
+        );
+        if asked.contains(root.as_str()) || members.iter().any(|m| asked.contains(m.as_str())) {
+            let top = ring
+                .iter()
+                .min_by(|a, b| a.y.total_cmp(&b.y))
+                .expect("a ring has points");
+            let (x, y) = to_px(&Position {
+                x: top.x,
+                y: top.y,
+                pinned: false,
+                auto: false,
+            });
+            let label = root.strip_prefix(prefix.as_str()).unwrap_or(&root);
+            let _ = writeln!(
+                s,
+                r##"<text x="{x:.1}" y="{:.1}" text-anchor="middle" fill="#667" stroke="#fff" stroke-width="2.5" paint-order="stroke">base {}</text>"##,
+                y + FONT_PX + 2.0,
+                esc(label)
+            );
+        }
+    }
+
+    // Edges first, under the nodes; an edge shows when one end is drawn; none at a project root, which is its base
     for e in shape.edges() {
+        if !shape.drawn_as_line(&e.from, &e.to) {
+            continue;
+        }
         // through the route's waypoints, if it has one (aim-fal.23)
         let Some(path) = crate::placement::edge_path(shape, layout, &e.from, &e.to) else {
             continue;
@@ -158,6 +216,9 @@ pub fn svg(shape: &Shape, layout: &Layout, r: &Render) -> (String, u32, u32) {
     // Nodes, then their labels on top
     let mut labels = String::new();
     for id in &drawn {
+        if shape.is_base(id) {
+            continue;
+        }
         let p = pos(id).expect("drawn nodes are placed");
         let (x, y) = to_px(p);
         let (w, h) = shape.size(id);

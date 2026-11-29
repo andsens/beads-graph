@@ -90,6 +90,7 @@ export const sendMessageRpc = defineRpc({
  * say how the plugin server starts `beads-graph serve`; `viewUrl`, when set, is a view served elsewhere (`serve --dev`, say)
  * that the plugin embeds instead of starting its own. `autoPlace` turns automatic placement on.
  * `filingSkill` appends the skill for filing issues to every interactive agent's system prompt.
+ * `iconProvider` (`provider/model`, a small model) makes project icons; empty, none are made.
  */
 export const bridgeSettings = defineSettings({
   id: "bridge",
@@ -111,6 +112,11 @@ export const bridgeSettings = defineSettings({
     autoPlace: z.boolean().default(false),
     /** The skill for filing issues in agents' system prompts (Anders, 2026-11-29: a setting, on by default). */
     filingSkill: z.boolean().default(true),
+    /**
+     * Project icons (aim-fal.46): the small model that draws them, `provider/model`. Empty (the
+     * default): no icon agent starts.
+     */
+    iconProvider: z.string().default(""),
   }),
 });
 export type BridgeSettings = z.infer<typeof bridgeSettings.schema>;

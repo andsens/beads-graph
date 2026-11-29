@@ -9,6 +9,7 @@ import { homedir, hostname } from "node:os";
 import { followSessions, sendMessage, startSession, watchAgents } from "./server/bridge";
 import { DEFAULT_BINARY } from "./server/default-binary";
 import { Placers, followPlacement } from "./server/placer";
+import { ICON_BATCH, followIcons } from "./server/icons";
 import { repoFromRemote } from "./server/repo";
 import { skillInstructions } from "./server/skill";
 import { type TitleOf, issueTitles } from "./server/titles";
@@ -74,6 +75,7 @@ export default function contribute(server: PluginServerContext) {
   // time it is known, the plugin starts following the core's unplaced nodes (contract section 2)
   // and dispatches one placer per batch.
   let following: { base: string; stop: () => void } | null = null;
+  let workspaceDir: string | undefined;
   const coreBase = async (): Promise<string> => {
     const state = await settings.read();
     if (state.status !== "ready") throw new Error(`beads-graph settings: ${state.error}`);
@@ -82,7 +84,22 @@ export default function contribute(server: PluginServerContext) {
     const base = new URL("./", url).toString();
     if (following?.base !== base) {
       following?.stop();
-      following = { base, stop: followPlacement(base, (batch) => void place(batch.ids, batch.workspace), log) };
+      const stopPlacement = followPlacement(
+        base,
+        (batch) => {
+          workspaceDir = batch.workspace ?? workspaceDir;
+          void place(batch.ids, batch.workspace);
+        },
+        log,
+      );
+      const stopIcons = followIcons(base, (ids) => void makeIcons(ids), log);
+      following = {
+        base,
+        stop: () => {
+          stopPlacement();
+          stopIcons();
+        },
+      };
     }
     void syncPlacementMode(base, state.values.autoPlace);
     return url;
@@ -135,6 +152,25 @@ export default function contribute(server: PluginServerContext) {
       if (id) log(`placer ${id} started for ${ids.length} unplaced nodes`);
     } catch (error) {
       log(`starting a placer: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
+  // Project icons (aim-fal.46): one small-model agent per batch of projects without one, one at a
+  // time, only once a model for them is set.
+  const makeIcons = async (missing: string[]) => {
+    const state = await settings.read();
+    if (state.status !== "ready" || !state.values.iconProvider.trim() || !latest) return;
+    const ids = missing.slice(0, ICON_BATCH);
+    try {
+      let cwd = workspaceDir;
+      if (!cwd && following) {
+        const res = await fetch(new URL("api/workspace", following.base));
+        cwd = res.ok ? ((await res.json()) as { dir?: string }).dir : undefined;
+      }
+      const id = await placers.dispatch(latest, state.values, { kind: "icons", ids }, { cwd: cwd ?? homedir() });
+      if (id) log(`icon agent ${id} started for ${ids.join(", ")}`);
+    } catch (error) {
+      log(`starting an icon agent: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
 

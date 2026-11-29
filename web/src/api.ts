@@ -1,5 +1,5 @@
 // The core HTTP API of docs/contracts.md, section 2. Paths are relative so the view works under any prefix.
-import type { Comment, Graph, Layout, Section, StoredPosition, Waypoint } from "./types";
+import type { Comment, Graph, Layout, Section, StoredPosition, Waypoint, Base } from "./types";
 
 /** The whole graph, or with `repo` the part of it that belongs to that repository, as the JSON text the core
  *  sent: the caller compares it with the last one before parsing. */
@@ -117,6 +117,36 @@ export function putCamera(view: string, c: StoredCamera, keepalive = false): voi
   }).catch(() => {});
 }
 
+/** The project bases (aim-fal.46); none when the core can't say. */
+export async function fetchBases(): Promise<Base[]> {
+  try {
+    const res = await fetch("api/bases");
+    if (!res.ok) return [];
+    const list = ((await res.json()) as { bases?: unknown }).bases;
+    if (!Array.isArray(list)) return [];
+    return list.filter(
+      (b): b is Base =>
+        !!b && typeof b.id === "string" && typeof b.title === "string" && Array.isArray(b.outline) && b.outline.length >= 3 &&
+        b.outline.every((p: unknown) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])),
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** The project icons (aim-fal.46): root ID to SVG text; empty when the core can't say. */
+export async function fetchIcons(): Promise<Map<string, string>> {
+  try {
+    const res = await fetch("api/icons");
+    if (!res.ok) return new Map();
+    const icons = ((await res.json()) as { icons?: unknown }).icons;
+    if (!icons || typeof icons !== "object") return new Map();
+    return new Map(Object.entries(icons as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string"));
+  } catch {
+    return new Map();
+  }
+}
+
 /** Calls onChange after every `event: graph`, onLayout after every `event: layout`, onReload after every
  *  `event: reload` (dev mode: the view was rebuilt), onAttention with the data of every `event: attention`, and
  *  onSections with the sections of every `event: sections` (undefined: missed changes, fetch them). */
@@ -127,6 +157,7 @@ export function watchEvents(
   onAttention?: (data: string) => void,
   onSections?: (sections: Section[] | undefined) => void,
   onHighlight?: (data: unknown) => void,
+  onIcons?: () => void,
 ): void {
   if (typeof EventSource === "undefined") return;
   const es = new EventSource("api/events");
@@ -155,6 +186,7 @@ export function watchEvents(
       }
       onSections(list);
     });
+  if (onIcons) es.addEventListener("icons", () => onIcons());
   if (onAttention) es.addEventListener("attention", (ev) => onAttention((ev as MessageEvent<string>).data));
   if (onHighlight)
     es.addEventListener("highlight", (ev) => {

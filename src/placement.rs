@@ -89,6 +89,46 @@ impl<'a> Shape<'a> {
         self.index.get(id).map(|&i| &self.graph.nodes[i])
     }
 
+    /// A node's title; empty for an unknown ID
+    pub fn title(&self, id: &str) -> &'a str {
+        self.node(id).map(|n| n.title.as_str()).unwrap_or("")
+    }
+
+    /// Whether a node is at the top of its tree: no parent, or one that isn't in the graph
+    pub fn is_top(&self, id: &str) -> bool {
+        self.node(id)
+            .is_some_and(|n| n.parent.as_deref().is_none_or(|p| !self.contains(p)))
+    }
+
+    /// Whether a node is the root of a project (aim-fal.46): at the top of a tree that has children. The view draws
+    /// it as the base under its descendants, not as a box; its parent links aren't drawn.
+    pub fn is_base(&self, id: &str) -> bool {
+        self.has_children.contains(id) && self.is_top(id)
+    }
+
+    /// The top of a node's tree, following `parent` while it is in the graph
+    pub fn top_of(&self, id: &str) -> &'a str {
+        let mut cur = match self.node(id) {
+            Some(n) => n.id.as_str(),
+            None => return "",
+        };
+        let mut seen = HashSet::new();
+        while let Some(p) = self.node(cur).and_then(|n| n.parent.as_deref()) {
+            let Some(pn) = self.node(p) else { break };
+            if !seen.insert(cur) {
+                break;
+            }
+            cur = pn.id.as_str();
+        }
+        cur
+    }
+
+    /// Whether the view draws this edge as a line: not a parent link to a project root, and no edge whose end is a
+    /// project root's box that isn't drawn (aim-fal.46)
+    pub fn drawn_as_line(&self, from: &str, to: &str) -> bool {
+        !self.is_base(from) && !self.is_base(to)
+    }
+
     /// The full width and height of a node's outline as the view draws it, in layout units (aim-fal.25). A task,
     /// feature or epic is a box: its width by type, 10 more at the top of a tree with children, its height what the
     /// title needs on up to three lines (crate::boxes, web/src/boxes.ts), a tenth smaller when done. A decision is
@@ -259,6 +299,9 @@ pub struct NodeReport {
     /// The outline the view draws, centred on `x`, `y` ([`Shape::size`])
     pub width: f64,
     pub height: f64,
+    /// The root of a project (aim-fal.46): drawn as the base under its descendants, not as a box
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub base: bool,
 }
 
 /// A placed node near the asked ones: what a placement could collide with
@@ -363,6 +406,20 @@ pub struct Checks {
     /// Asked nodes without a stored position
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unplaced: Vec<String>,
+    /// Asked nodes on or too close to the base of another project (aim-fal.46)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bases: Vec<OnBase>,
+}
+
+/// A node too close to a base it isn't on
+#[derive(Debug, Serialize)]
+pub struct OnBase {
+    pub id: String,
+    /// The root of the project whose base it is
+    pub base: String,
+    /// The space between the node's outline and the base's edge; 0 where it is on the base
+    pub gap: f64,
+    pub needed: f64,
 }
 
 #[derive(Debug, Serialize)]
@@ -483,6 +540,7 @@ pub fn read(shape: &Shape, layout: &Layout, ids: &[String], margin: Option<f64>)
                 pinned: p.is_some_and(|p| p.pinned),
                 width: shape.size(&n.id).0,
                 height: shape.size(&n.id).1,
+                base: shape.is_base(&n.id),
             }
         })
         .collect();
@@ -572,13 +630,16 @@ pub fn checks(shape: &Shape, layout: &Layout, ids: &[String]) -> Checks {
     }
     let mut seen_pairs = HashSet::new();
     for &a in &focus {
+        if shape.is_base(a) {
+            continue;
+        }
         let Some(pa) = pos(a) else { continue };
         let ha = shape.half(a);
         let (cx, cy) = cell(&pa);
         for dx in -1..=1 {
             for dy in -1..=1 {
                 for &(b, pb) in grid.get(&(cx + dx, cy + dy)).into_iter().flatten() {
-                    if a == b {
+                    if a == b || shape.is_base(b) {
                         continue;
                     }
                     let pair = if a < b { (a, b) } else { (b, a) };
@@ -605,10 +666,83 @@ pub fn checks(shape: &Shape, layout: &Layout, ids: &[String]) -> Checks {
         }
     }
 
+    // Nodes on other projects' bases: each project near an asked node, by the bounds of its nodes first
+    let projects = crate::bases::projects(shape);
+    for (root, members) in &projects {
+        let rects = crate::bases::member_rects(shape, layout, root, members);
+        let Some(reach) = rects
+            .iter()
+            .map(|r| Region {
+                x0: r.cx - r.hw,
+                y0: r.cy - r.hh,
+                x1: r.cx + r.hw,
+                y1: r.cy + r.hh,
+            })
+            .reduce(|a, b| Region {
+                x0: a.x0.min(b.x0),
+                y0: a.y0.min(b.y0),
+                x1: a.x1.max(b.x1),
+                y1: a.y1.max(b.y1),
+            })
+            .map(|r| r.grow(crate::bases::MARGIN + crate::bases::GAP + 4.0))
+        else {
+            continue;
+        };
+        let mut ring = None;
+        for &a in &focus {
+            if shape.is_base(a) || shape.top_of(a) == root.as_str() {
+                continue;
+            }
+            let Some(pa) = pos(a) else { continue };
+            let (hw, hh) = shape.half(a);
+            if pa.x + hw < reach.x0
+                || pa.x - hw > reach.x1
+                || pa.y + hh < reach.y0
+                || pa.y - hh > reach.y1
+            {
+                continue;
+            }
+            let ring = ring.get_or_insert_with(|| crate::bases::outline(&rects));
+            use crate::bases::Pt;
+            let me = [
+                Pt {
+                    x: pa.x - hw,
+                    y: pa.y - hh,
+                },
+                Pt {
+                    x: pa.x + hw,
+                    y: pa.y - hh,
+                },
+                Pt {
+                    x: pa.x + hw,
+                    y: pa.y + hh,
+                },
+                Pt {
+                    x: pa.x - hw,
+                    y: pa.y + hh,
+                },
+            ];
+            let d = crate::bases::distance(&me, &ring.coarse);
+            if d < crate::bases::GAP {
+                out.bases.push(OnBase {
+                    id: a.to_string(),
+                    base: root.clone(),
+                    gap: round(d),
+                    needed: crate::bases::GAP,
+                });
+            }
+        }
+    }
+
     // Crossings: each placed edge once, undirected, parent links included once. Edges that share a node are compared
     // too: two straight lines from one node never cross properly, routed ones can.
     let mut segments: BTreeMap<(&str, &str), Vec<Position>> = BTreeMap::new();
-    for e in shape.graph.edges.iter().filter(|e| drawn_always(&e.kind)) {
+    for e in shape
+        .graph
+        .edges
+        .iter()
+        .filter(|e| drawn_always(&e.kind) && shape.drawn_as_line(&e.from, &e.to))
+    {
         let Some(path) = edge_path(shape, layout, &e.from, &e.to) else {
             continue;
         };
@@ -662,6 +796,7 @@ pub fn metrics(shape: &Shape, layout: &Layout, ids: &[String]) -> String {
     let mut s = String::new();
     let placed: Vec<(&str, Position)> = ids
         .iter()
+        .filter(|id| !shape.is_base(id))
         .filter_map(|id| pos(id).map(|p| (id.as_str(), p)))
         .collect();
     let _ = write!(s, "nodes {}", ids.len());
@@ -700,9 +835,21 @@ pub fn metrics(shape: &Shape, layout: &Layout, ids: &[String]) -> String {
         let _ = write!(s, "\n  {}-{} x {}-{}", x.a[0], x.a[1], x.b[0], x.b[1]);
     }
     more(&mut s, c.crossings.len());
+    if !c.bases.is_empty() {
+        let _ = write!(s, "\non other bases {}", c.bases.len());
+        for b in c.bases.iter().take(LIST) {
+            let _ = write!(
+                s,
+                "\n  {} on {}: {} apart, needs {}",
+                b.id, b.base, b.gap, b.needed
+            );
+        }
+        more(&mut s, c.bases.len());
+    }
     // Space around each node: the nearest placed node and the gap between their outlines
     let others: Vec<(&str, Position)> = shape
         .ids()
+        .filter(|id| !shape.is_base(id))
         .filter_map(|id| pos(id).map(|p| (id, p)))
         .collect();
     let mut gaps: Vec<(f64, &str, &str)> = placed
@@ -730,7 +877,7 @@ pub fn metrics(shape: &Shape, layout: &Layout, ids: &[String]) -> String {
     let mut lens: Vec<(f64, &str, &str, &str)> = shape
         .edges()
         .iter()
-        .filter(|e| drawn_always(&e.kind))
+        .filter(|e| drawn_always(&e.kind) && shape.drawn_as_line(&e.from, &e.to))
         .filter(|e| asked.contains(e.from.as_str()) || asked.contains(e.to.as_str()))
         .filter_map(|e| {
             Some((
