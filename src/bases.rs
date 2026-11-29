@@ -136,6 +136,10 @@ pub fn outline(rects: &[Rect]) -> Arc<Outline> {
 const BLEND: f64 = 1.7;
 /// Half the width of a neck between groups of nodes too far apart to blend
 const NECK: f64 = 24.0;
+/// How far a neck bows to the side, as a share of its length, and at most; and how much narrower it gets in its middle
+const BEND: f64 = 0.12;
+const MAX_BEND: f64 = 90.0;
+const WAIST: f64 = 0.3;
 /// The finest grid cell, and the most cells along a side
 const CELL: f64 = 4.0;
 const MAX_SIDE: f64 = 700.0;
@@ -202,20 +206,55 @@ fn compute_outline(rects: &[Rect]) -> Outline {
             label[j * nx + i]
         };
         let groups: Vec<i32> = rects.iter().map(group).collect();
-        for (p, q) in spanning_links(rects, &groups) {
-            let (a, b) = (rects[p], rects[q]);
-            let (ax, ay, bx, by) = (a.cx, a.cy, b.cx, b.cy);
+        for (k, (p, q)) in spanning_links(rects, &groups).into_iter().enumerate() {
+            // A neck curves a little to one side (alternating), and narrows towards its middle before widening
+            // again (Anders, 2026-11-29): a quadratic curve between the two nodes, its half width NECK at the ends
+            // and NECK * (1 - WAIST) in the middle
+            let (a, b) = (
+                Pt {
+                    x: rects[p].cx,
+                    y: rects[p].cy,
+                },
+                Pt {
+                    x: rects[q].cx,
+                    y: rects[q].cy,
+                },
+            );
+            let len = dist2(a, b).sqrt().max(1.0);
+            let bend = (BEND * len).min(MAX_BEND) * if k % 2 == 0 { 1.0 } else { -1.0 };
+            let c = Pt {
+                x: (a.x + b.x) / 2.0 - (b.y - a.y) / len * bend,
+                y: (a.y + b.y) / 2.0 + (b.x - a.x) / len * bend,
+            };
+            let n = ((len / 6.0).ceil() as usize).max(8);
+            let samples: Vec<(Pt, f64)> = (0..=n)
+                .map(|s| {
+                    let t = s as f64 / n as f64;
+                    let u = 1.0 - t;
+                    let pt = Pt {
+                        x: u * u * a.x + 2.0 * u * t * c.x + t * t * b.x,
+                        y: u * u * a.y + 2.0 * u * t * c.y + t * t * b.y,
+                    };
+                    let half = NECK * (1.0 - WAIST * (std::f64::consts::PI * t).sin());
+                    (pt, half * half)
+                })
+                .collect();
             let reach = BLEND * NECK;
-            let (i0, i1) = span(ax.min(bx) - reach, ax.max(bx) + reach, nx, ox);
-            let (j0, j1) = span(ay.min(by) - reach, ay.max(by) + reach, ny, oy);
+            let (lx, hx) = (a.x.min(b.x).min(c.x), a.x.max(b.x).max(c.x));
+            let (ly, hy) = (a.y.min(b.y).min(c.y), a.y.max(b.y).max(c.y));
+            let (i0, i1) = span(lx - reach, hx + reach, nx, ox);
+            let (j0, j1) = span(ly - reach, hy + reach, ny, oy);
             for j in j0..=j1 {
                 for i in i0..=i1 {
                     let pt = Pt {
                         x: ox + i as f64 * cell,
                         y: oy + j as f64 * cell,
                     };
-                    let d2 = seg_dist2(pt, Pt { x: ax, y: ay }, Pt { x: bx, y: by });
-                    field[j * nx + i] += kernel(d2 / (NECK * NECK));
+                    let r2 = samples
+                        .iter()
+                        .map(|(sp, h2)| dist2(pt, *sp) / h2)
+                        .fold(f64::INFINITY, f64::min);
+                    field[j * nx + i] += kernel(r2);
                 }
             }
         }
@@ -1084,7 +1123,12 @@ mod tests {
             },
         ];
         let o = outline(&rects);
-        assert!(inside(Pt { x: 1500.0, y: 0.0 }, &o.drawn));
+        // one outline holds both, joined by a neck that bows to one side
+        assert!(inside(Pt { x: 0.0, y: 0.0 }, &o.drawn));
+        assert!(inside(Pt { x: 3000.0, y: 0.0 }, &o.drawn));
+        assert!(
+            !inside(Pt { x: 1500.0, y: 0.0 }, &o.drawn) || o.drawn.iter().any(|p| p.y.abs() > 40.0)
+        );
     }
 
     #[test]
@@ -1135,7 +1179,8 @@ mod tests {
             &base(&done, "a", &["a.1", "a.2"]),
             &base(&done, "b", &["b.1"]),
         );
-        assert!((GAP..GAP + 4.0).contains(&d), "{d}");
+        // the pushed base, worked out again at its new place, lies on a shifted grid: a few tenths either way
+        assert!((GAP - 0.5..GAP + 4.0).contains(&d), "{d}");
     }
 
     #[test]

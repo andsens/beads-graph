@@ -155,7 +155,9 @@ without children stays a box. The core works the outline out from the positions 
 a blended field round the placed descendants (the root's own box while none is placed), with no straight runs
 (Anders, 2026-11-29): each node adds an elliptical blob, its box grown by 30 units, reaching 1.7 times that far, so a
 lone node gets 30 units all round, near nodes blend into one shape that bulges round each and dips between them, and
-groups too far apart to blend are joined by necks about 48 units wide along the shortest links between them. The
+groups too far apart to blend are joined by necks along the shortest links between them: each bows a little to one side
+(12 % of its length, at most 90 units, alternating) and narrows from about 48 units wide at its ends to about 34 in
+its middle (Anders, 2026-11-29). The
 outline is its outer contour at even spacing (about 5 units), lightly smoothed; the push tests a coarser copy of the
 same line (about 12 units). `GET /api/bases` serves the outlines; the view
 fetches them again shortly after every `event: graph` and `event: layout`. The root keeps its stored position: it
