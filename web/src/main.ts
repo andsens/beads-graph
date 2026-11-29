@@ -631,21 +631,15 @@ canvas.addEventListener("dblclick", (e) => {
   else if (scene.model?.nodes.get(id)?.node.ready) host.startSession(id); // sends only with start-session
 });
 
-/** Of the sessions on a node, the one that most needs a look: waiting, running, idle, then the rest; within a
- *  state the latest updatedAt, and where that's missing on either, the later in the host's list. */
+/** Of the sessions on a node, the most recent, whatever its state (Anders, on aim-fal.4): the latest updatedAt,
+ *  and where that's missing on either, the later in the host's list. */
 function sessionToOpen(nodeId: string): Session | undefined {
-  const rank = (st: string) => ({ waiting: 0, running: 1, idle: 2 })[st] ?? 3;
   const time = (s: Session) => (s.updatedAt ? Date.parse(s.updatedAt) : NaN);
   let best: Session | undefined;
   for (const s of sessions) {
     if (s.nodeId !== nodeId) continue;
-    if (!best || rank(s.state) < rank(best.state)) {
-      best = s;
-      continue;
-    }
-    if (rank(s.state) > rank(best.state)) continue;
-    const a = time(s), b = time(best);
-    if (Number.isNaN(a) || Number.isNaN(b) ? true : a >= b) best = s;
+    const a = time(s), b = best ? time(best) : NaN;
+    if (!best || Number.isNaN(a) || Number.isNaN(b) || a >= b) best = s;
   }
   return best;
 }
