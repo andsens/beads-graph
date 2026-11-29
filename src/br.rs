@@ -22,7 +22,7 @@ use beads_rust::storage::{
     EventAttribution, IssueUpdate, ListFilters, ReadyFilters, ReadySortPolicy, SqliteStorage,
 };
 
-use crate::tracker::{Comment, Edge, Graph, NewIssue, Node, OPEN_DECISION, Tracker};
+use crate::tracker::{Comment, Edge, Graph, NewIssue, Node, DECISION_ANSWER_PREFIX, OPEN_DECISION, Tracker};
 
 /// How to find br's database and who writes.
 #[derive(Debug, Clone)]
@@ -425,6 +425,9 @@ impl Tracker for BrTracker {
             if text.is_empty() {
                 bail!("an answer needs text");
             }
+            // The comment is filed as the configured actor, so the prefix says who answered (Anders, on aim-fal.53).
+            let text = format!("{DECISION_ANSWER_PREFIX}{text}");
+            let text = text.as_str();
             self.mutate(|res, actor, _| {
                 let storage = &mut res.storage;
                 require_issue(storage, id)?;

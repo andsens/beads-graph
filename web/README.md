@@ -45,7 +45,8 @@ back in along the path of Van Wijk and Nuij ("Smooth and efficient zooming and p
 for how far out it goes, and takes 250 ms plus 450 ms per unit of path length, between 350 and 1600 ms, eased
 with a sine at both ends. Loading a view and the minimap still jump. A move to a node opens it on the way, as a search
 pick does: selected, with its side panel open, and a pulse when the camera gets there, grown out of the selection
-outline in its shape and colour. A deep link on page load has nowhere to fly from: the camera starts four times
+outline in its shape, in the colour and style of the border of the node: its status ring where it has one (dashed
+while running), else its own border (dashed when deferred). A deep link on page load has nowhere to fly from: the camera starts four times
 farther out round the node (`FLY_APPROACH`) and zooms in. The band on the canvas edge
 towards a node with a moving ring out of view takes clicks 22 px deep (`BAND_HIT`); under the pointer it gets
 brighter and 2.2 times as deep, and a click flies to its node.
@@ -60,7 +61,9 @@ Edge ends (aim-fal.51): at the hovered or selected node, each of its edges (pare
 that show there) gets a knob, a dot of radius 3.5 px in the edge colour with a rim of the background, 14 px out along
 the edge from the outline, past an arrow head. One knob per node at the other end; none on a box under 6 px half
 height (zoomed out). Under the pointer (9 px) the knob grows to 6 px in the selection colour and names the far node
-beside it ("→ title"); its node stays hovered, so its edges stay. A click flies to the far node and opens it.
+beside it ("→ title"); its node stays hovered, so its edges stay. A click flies to the far node and opens it. The
+card of the node keeps clear of the knobs: on a side with knobs it starts 2 px past their hit areas instead of 12 px
+from the node, so it never covers one (Anders: "It's too close to the node, so it overlays on the edges").
 
 The address is the deep link (`history.replaceState`): `scope`, `repo`, `id` and `focus` follow as you click
 nodes, open a system ("Its system alone" in the details) or go back to "Everything".

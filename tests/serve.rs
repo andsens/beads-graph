@@ -1183,7 +1183,8 @@ async fn open_decisions_answered_through_br() {
     let (status, body) = post_json(&app, "/api/decisions/answer", serde_json::json!({"id": open, "text": answer})).await;
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
     let c: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!((c["text"].as_str(), c["author"].as_str()), (Some(answer), Some("test")));
+    let filed = format!("User: {answer}");
+    assert_eq!((c["text"].as_str(), c["author"].as_str()), (Some(filed.as_str()), Some("test")));
     assert!(c.get("steering").is_none());
 
     let g = t.graph().unwrap();
@@ -1192,7 +1193,7 @@ async fn open_decisions_answered_through_br() {
     assert_eq!(node.status, "open", "an answer doesn't close the decision");
     let comments = t.comments(&open).unwrap();
     assert_eq!(comments.len(), 1);
-    assert_eq!(comments[0].text, answer);
+    assert_eq!(comments[0].text, filed);
 
     // answered once: no longer open
     let again = post_json(&app, "/api/decisions/answer", serde_json::json!({"id": open, "text": "x"})).await.0;

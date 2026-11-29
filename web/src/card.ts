@@ -3,7 +3,7 @@
 import type { Camera } from "./camera";
 import { el, keepFocus } from "./dom";
 import type { Model } from "./model";
-import { hasBigLabel, labelRow, nodeRadius, screenBox } from "./render";
+import { edgeEnds, hasBigLabel, KNOB_HIT, labelRow, nodeRadius, screenBox } from "./render";
 import type { Scene } from "./scene";
 import type { SessionControls } from "./session-controls";
 import type { Session } from "./types";
@@ -13,6 +13,8 @@ const SUMMARY_MAX = 160;
 /** Gap between the node's rim and the card, and the card and the canvas edge, in CSS pixels. */
 const GAP = 12;
 const MARGIN = 8;
+/** Space between the card and the hit area of an edge-end knob (aim-fal.51). */
+const KNOB_CLEAR = 2;
 /** Space between the card and the node's label row. */
 const LABEL_CLEAR = 2;
 
@@ -75,6 +77,8 @@ export class Card {
       const parts = [
         this.asks(id, sessions),
         summary ? el("p", { class: "summary" }, summary) : null,
+        // An open decision takes its answer here too, in a box as small as a session message box (aim-fal.53).
+        this.controls.decisionBlock(id, m.openDecision && m.node.status !== "closed", true),
         // More than two sessions: one line each, so the card stays short (it never scrolls).
         this.controls.block(id, m.node.ready, !!m.node.blocked, sessions, sessions.length > 2),
         this.controls.notice(id),
@@ -137,9 +141,16 @@ export class Card {
     const out = p.x + r < 0 || p.x - r > cam.width || p.y + r < 0 || p.y - r > cam.height;
     this.root.style.visibility = out ? "hidden" : "";
     if (out) return;
-    let left = p.x + r + GAP;
-    const flip = left + w > cam.width - MARGIN && p.x - r - GAP - w >= MARGIN;
-    if (flip) left = p.x - r - GAP - w;
+    // Clear of the knobs of the node (aim-fal.51; Anders: "It's too close to the node, so it overlays on the edges"):
+    // on a side with knobs the card starts past their hit areas, so a click on a knob reaches it.
+    let rightGap = GAP, leftGap = GAP;
+    for (const k of edgeEnds(scene, cam, this.id)) {
+      rightGap = Math.max(rightGap, k.at.x + KNOB_HIT + KNOB_CLEAR - (p.x + r));
+      leftGap = Math.max(leftGap, p.x - r - (k.at.x - KNOB_HIT - KNOB_CLEAR));
+    }
+    let left = p.x + r + rightGap;
+    const flip = left + w > cam.width - MARGIN && p.x - r - leftGap - w >= MARGIN;
+    if (flip) left = p.x - r - leftGap - w;
     left = Math.max(MARGIN, Math.min(left, cam.width - w - MARGIN));
     const row = nb?.lines ? { top: nb.hh + LABEL_CLEAR, bottom: nb.hh + 14 } : labelRow(nb ? nb.hh : r, hasBigLabel(m));
     let top = p.y + row.top - LABEL_CLEAR - h;

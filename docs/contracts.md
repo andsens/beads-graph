@@ -93,7 +93,7 @@ bridge that starts it can read the URL.
 | `PUT /api/camera?view=<view>` | the same shape; stores it for that view, leaving the other views' cameras as they are |
 | `GET /api/comments?id=<id>` | `{"comments": [{"author": "anders", "text": "…", "createdAt": "<RFC 3339>", "steering": true}]}`, the issue's comments oldest first; 404 for an unknown issue |
 | `POST /api/comments` | `{"id": "<id>", "text": "…", "steering": false}`; files the comment through the tracker as the configured actor and answers it in the shape above; 400 without text, 404 for an unknown issue |
-| `POST /api/decisions/answer` | `{"id": "<id>", "text": "…"}`; answers an open decision (Anders, on aim-fal.53): files the text as a comment through the tracker, verbatim apart from surrounding whitespace, then takes the `open-decision` label off, and answers the comment in the shape above. The issue stays open: whoever picks it up acts on the answer. 400 without text, 404 for an unknown issue, 409 for an issue that isn't a decision with the `open-decision` label |
+| `POST /api/decisions/answer` | `{"id": "<id>", "text": "…"}`; answers an open decision (Anders, on aim-fal.53): files the text as a comment through the tracker, prefixed with `User: ` (Anders: "Prefix it with User:"; the comment carries the configured actor as its author) and verbatim apart from surrounding whitespace, then takes the `open-decision` label off, and answers the comment in the shape above. The issue stays open: whoever picks it up acts on the answer. 400 without text, 404 for an unknown issue, 409 for an issue that isn't a decision with the `open-decision` label |
 
 Positions are the view's state, not the tracker's: the core keeps them in its own file under
 `$XDG_STATE_HOME/beads-graph/` (default `~/.local/state/beads-graph/`), one file per graph, keyed by issue ID.
@@ -319,8 +319,9 @@ options to pick (several for a multiple choice) and a text field where a typed a
 answer the prompt shows as sent for 10 s; it leaves with the next `sessions` that no longer lists it, and can be
 answered again if it doesn't.
 
-An open decision (a decision with the label `open-decision`) gets an answer box in the side panel, with or without
-a host: the typed answer goes to `POST /api/decisions/answer` (section 2).
+An open decision (a decision with the label `open-decision`) gets an answer box in the side panel and a smaller one
+on its card (two rows, the size of a session message box; one draft for both), with or without a host: the typed
+answer goes to `POST /api/decisions/answer` (section 2).
 
 Status rings (Anders, on aim-fal.36, 2026-11-29): the ring round a node says its status, and no badge or corner
 marker does; the inside of the node is left for other things. In order of precedence: waiting (orange), a session

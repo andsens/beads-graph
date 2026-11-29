@@ -689,16 +689,26 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
     if (t < 1) fast = true;
     if (t >= 0 && t < 1 && p && m) {
       const c = cam.toScreen(p);
-      // Its colour is the outline's too (Anders, on aim-fal.50: "It should"): the selection colour.
-      ctx.strokeStyle = pal.selection;
+      // In the colour and style of the border of the node (Anders, on aim-fal.50: "unless there's an active outline,
+      // the highlighter should use the border color and style of the node. So purple or blue, or dashed white"):
+      // its status ring where it has one (dashed while running), else its own border (dashed when deferred).
+      const box = screenBox(m, cam);
+      const ring = nodeRing(m, st.sessions.get(st.pulse.id), st.quiet);
+      const look = nodeLook(m, pal, !box);
+      const [color, dash, width] = ring
+        ? [ringColor(pal, ring.state), ring.state === "running" ? (box ? [10, 8] : [5, 4]) : undefined, 2]
+        : [m.openDecision && !box ? pal.me : look.stroke ?? pal.selection, look.dash, look.width];
+      ctx.strokeStyle = color;
       ctx.globalAlpha = 1 - t;
       ctx.lineWidth = 3;
+      // The dash keeps its proportions at the width of the pulse.
+      if (dash) ctx.setLineDash(dash.map((d) => (d * 3) / width));
       // It grows out of the selection outline the node has and keeps its shape (Anders, on aim-fal.50: "should match
       // whatever border there is already"): a box keeps the corners of that outline, a diamond stays a diamond.
-      const box = screenBox(m, cam);
       const from = box ? BOX_SELECTION : 4;
       outlinePath(ctx, c, screenRadius(m, cam), box, from + t * 40, 4 + BOX_SELECTION);
       ctx.stroke();
+      ctx.setLineDash([]);
       ctx.globalAlpha = 1;
     }
   }
@@ -1053,29 +1063,17 @@ function withAlpha(hex: string, a: number): string {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a.toFixed(3)})`;
 }
 
-function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: number, pal: Palette, box?: Box): void {
-  const decision = !box;
-  const shape = (rad: number) => {
-    ctx.beginPath();
-    if (box) {
-      boxPath(ctx, c.x, c.y, box, rad - r);
-    } else {
-      const d = rad * 1.25;
-      ctx.moveTo(c.x, c.y - d);
-      ctx.lineTo(c.x + d, c.y);
-      ctx.lineTo(c.x, c.y + d);
-      ctx.lineTo(c.x - d, c.y);
-      ctx.closePath();
-    }
-  };
-  // A ring in the background colour first, so nodes that touch or overlap stay apart (aim-fal.19).
-  shape(r);
-  ctx.strokeStyle = pal.bg;
-  ctx.lineWidth = 4;
-  ctx.lineJoin = "round";
-  ctx.stroke();
-  // Then the fill and a border, both by state; every grey state has its own look and a border that stands out
-  // from the background.
+/** A node's fill and border by state; every grey state has its own look and a border that stands out from the
+ *  background. */
+interface NodeLook {
+  fill?: string;
+  stroke?: string;
+  width: number;
+  dash?: number[];
+  alpha: number;
+}
+
+function nodeLook(m: ModelNode, pal: Palette, decision: boolean): NodeLook {
   let fill: string | undefined, stroke: string | undefined, width = 1.5, dash: number[] | undefined, alpha = 1;
   if (decision) {
     if (m.openDecision) [fill, stroke] = [pal.me, pal.bg];
@@ -1102,6 +1100,32 @@ function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: numb
         break;
     }
   }
+  return { fill, stroke, width, dash, alpha };
+}
+
+function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: number, pal: Palette, box?: Box): void {
+  const decision = !box;
+  const shape = (rad: number) => {
+    ctx.beginPath();
+    if (box) {
+      boxPath(ctx, c.x, c.y, box, rad - r);
+    } else {
+      const d = rad * 1.25;
+      ctx.moveTo(c.x, c.y - d);
+      ctx.lineTo(c.x + d, c.y);
+      ctx.lineTo(c.x, c.y + d);
+      ctx.lineTo(c.x - d, c.y);
+      ctx.closePath();
+    }
+  };
+  // A ring in the background colour first, so nodes that touch or overlap stay apart (aim-fal.19).
+  shape(r);
+  ctx.strokeStyle = pal.bg;
+  ctx.lineWidth = 4;
+  ctx.lineJoin = "round";
+  ctx.stroke();
+  // Then the fill and a border, both by state.
+  const { fill, stroke, width, dash, alpha } = nodeLook(m, pal, decision);
   ctx.save();
   ctx.globalAlpha *= alpha;
   shape(r);

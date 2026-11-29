@@ -1,6 +1,6 @@
 // The session controls of a node, shared by the card and the side panel: its sessions with open and steering, and
 // start on a ready node. Steering on a node blocked in br files the message as a comment instead (aim-fal.29).
-import { postComment } from "./api";
+import { answerDecision, postComment } from "./api";
 import { el } from "./dom";
 import type { Host } from "./host";
 import type { Answer, Prompt, PromptQuestion, Session } from "./types";
@@ -53,6 +53,10 @@ export class SessionControls {
   private drafts = new Map<string, string>();
   /** What happened to the last steering message, per node: held back as a comment, or why that failed. */
   private notices = new Map<string, string>();
+  /** Drafts of answers to open decisions, per issue, what came of the last one sent, and those on their way. */
+  private decisionDrafts = new Map<string, string>();
+  private decisionNotices = new Map<string, string>();
+  private answering = new Set<string>();
 
   /** `changed` runs after a held-back message was filed (or failed): the views showing the node render again. */
   constructor(private host: Host, private changed: (nodeId: string) => void) {}
@@ -282,6 +286,61 @@ export class SessionControls {
   }
 
   /** What happened to the last steering message on the node, or null. */
+  /** The answer box of an open decision (Anders, on aim-fal.53), in the side panel and, `compact`, on the card
+   *  ("Might make sense in the card"), sharing one draft: the text goes onto the issue as a comment and the
+   *  open-decision label comes off, through the core; whoever picks the issue up acts on it. With what came of the
+   *  last answer sent below it, which stays after the decision is no longer `open`. Null when there is neither. */
+  decisionBlock(id: string, open: boolean, compact: boolean): HTMLElement | null {
+    const text = this.decisionNotices.get(id);
+    const notice = text ? el("p", { class: "notice small" }, text) : null;
+    if (!open) return notice;
+    const key = `decision\u0000${id}`;
+    const placeholder = compact ? "Your answer, as a comment (Ctrl+Enter)" : "Your answer: it goes on the issue as a comment (Ctrl+Enter)";
+    const ta = el("textarea", { rows: compact ? "2" : "3", placeholder, "data-session": key });
+    ta.value = this.decisionDrafts.get(id) ?? "";
+    ta.addEventListener("input", () => this.decisionDrafts.set(id, ta.value));
+    const busy = this.answering.has(id);
+    const send = el("button", { title: "File the answer as a comment and take the open-decision label off" }, busy ? "Answering…" : "Answer");
+    if (busy) {
+      send.setAttribute("disabled", "");
+      ta.setAttribute("disabled", "");
+    }
+    const submit = () => {
+      const text = ta.value;
+      if (!text.trim() || this.answering.has(id)) return;
+      this.answering.add(id);
+      this.decisionNotices.delete(id);
+      this.changed(id);
+      answerDecision(id, text)
+        .then(() => {
+          this.decisionDrafts.delete(id);
+          this.decisionNotices.set(id, "Your answer is on the issue as a comment, and the open-decision label came off.");
+        })
+        .catch((e: unknown) => {
+          this.decisionNotices.set(id, `The answer couldn't be filed: ${e instanceof Error ? e.message : String(e)}`);
+        })
+        .finally(() => {
+          this.answering.delete(id);
+          this.changed(id);
+        });
+    };
+    send.addEventListener("click", submit);
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        submit();
+      }
+      e.stopPropagation();
+    });
+    return el(
+      "section",
+      { class: "decision-answer" },
+      compact ? null : el("h3", {}, "Your answer"),
+      el("div", { class: "send" }, ta, send),
+      notice,
+    );
+  }
+
   notice(nodeId: string): HTMLElement | null {
     const text = this.notices.get(nodeId);
     return text ? el("p", { class: "notice small" }, text) : null;

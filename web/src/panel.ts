@@ -1,5 +1,5 @@
 // Details of the selected node, and the session controls the host announced. Text goes in as text only.
-import { answerDecision, fetchComments } from "./api";
+import { fetchComments } from "./api";
 import { type Child, el, keepFocus } from "./dom";
 import type { Host } from "./host";
 import type { Model } from "./model";
@@ -69,10 +69,6 @@ export class Panel {
   /** Held-back comments sent to a session from this panel, so the button says so. */
   private sentOn = new Set<string>();
   private last: [Model, string, Session[], string] | undefined;
-  /** Drafts of answers to open decisions, per issue, and what came of the last one sent. */
-  private decisionDrafts = new Map<string, string>();
-  private decisionNotices = new Map<string, string>();
-  private answering = new Set<string>();
 
   constructor(private root: HTMLElement, private host: Host, private controls: SessionControls, private actions: PanelActions) {}
 
@@ -154,8 +150,7 @@ export class Panel {
     const sessBlock = this.controls.block(id, m.node.ready, !!m.node.blocked, sessions, false, true);
     const notice = this.controls.notice(id);
     const commentBlock = this.commentBlock(id, sessions);
-    const decisionBlock = m.openDecision && n.status !== "closed" ? this.decisionBlock(id) : null;
-    const decisionNotice = this.decisionNotices.get(id);
+    const decisionBlock = this.controls.decisionBlock(id, m.openDecision && n.status !== "closed", false);
 
     let system: HTMLElement | null = null;
     if (!this.actions.isSun(id) && !m.satelliteOf) {
@@ -170,7 +165,6 @@ export class Panel {
       n.parent ? el("p", { class: "muted" }, "Parent: ", link(n.parent)) : null,
       m.satelliteOf && m.satelliteOf !== n.parent ? el("p", { class: "muted" }, "Governs: ", link(m.satelliteOf)) : null,
       decisionBlock,
-      decisionNotice ? el("p", { class: "notice small" }, decisionNotice) : null,
       sessBlock,
       notice,
       n.description ? el("section", {}, el("h3", {}, "Description"), el("div", { class: "text" }, n.description)) : null,
@@ -189,50 +183,6 @@ export class Panel {
     ];
     this.root.replaceChildren(...parts.filter((c): c is Node | string => !!c));
     this.root.hidden = false;
-  }
-
-  /** The answer box of an open decision (Anders, on aim-fal.53): the text goes onto the issue as a comment, verbatim,
-   *  and the open-decision label comes off, through the core; whoever picks the issue up acts on it. */
-  private decisionBlock(id: string): HTMLElement {
-    const key = `decision\u0000${id}`;
-    const ta = el("textarea", { rows: "3", placeholder: "Your answer: it goes on the issue as a comment (Ctrl+Enter)", "data-session": key });
-    ta.value = this.decisionDrafts.get(id) ?? "";
-    ta.addEventListener("input", () => this.decisionDrafts.set(id, ta.value));
-    const busy = this.answering.has(id);
-    const send = el("button", { title: "File the answer as a comment and take the open-decision label off" }, busy ? "Answering…" : "Answer");
-    if (busy) {
-      send.setAttribute("disabled", "");
-      ta.setAttribute("disabled", "");
-    }
-    const submit = () => {
-      const text = ta.value;
-      if (!text.trim() || this.answering.has(id)) return;
-      this.answering.add(id);
-      this.decisionNotices.delete(id);
-      this.rerender();
-      answerDecision(id, text)
-        .then(() => {
-          this.decisionDrafts.delete(id);
-          this.decisionNotices.set(id, "Your answer is on the issue as a comment, and the open-decision label came off.");
-          this.commentsChanged(id);
-        })
-        .catch((e: unknown) => {
-          this.decisionNotices.set(id, `The answer couldn't be filed: ${e instanceof Error ? e.message : String(e)}`);
-        })
-        .finally(() => {
-          this.answering.delete(id);
-          this.rerender();
-        });
-    };
-    send.addEventListener("click", submit);
-    ta.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-        e.preventDefault();
-        submit();
-      }
-      e.stopPropagation();
-    });
-    return el("section", { class: "decision-answer" }, el("h3", {}, "Your answer"), el("div", { class: "send" }, ta, send));
   }
 
   /** The node's comments, oldest first. A held-back steering message has a button that sends it to the session after
