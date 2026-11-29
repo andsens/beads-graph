@@ -283,7 +283,9 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
     // A ring around the node, the breathing halo of aim-fal.12 (the node itself is on the scene).
     const b = 0.5 + 0.5 * Math.sin((now / 4000) * Math.PI * 2);
     const w = 4 + 3 * b;
-    ctx.globalAlpha = (scene.alpha.get(id) ?? 1) * (m.faded ? FADED : 1) * (0.14 + 0.18 * b);
+    // How strong per theme: purple on the light background needs about twice what it needs on the dark one.
+    const [lo, amp] = pal.breathe;
+    ctx.globalAlpha = (scene.alpha.get(id) ?? 1) * (m.faded ? FADED : 1) * (lo + amp * b);
     ctx.strokeStyle = pal.active;
     ctx.lineWidth = w;
     ctx.beginPath();
