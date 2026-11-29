@@ -89,10 +89,8 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
 #zoom-pips { display: flex; align-items: center; gap: 2px; height: 22px; padding: 0 3px; cursor: pointer; touch-action: none; }
 #zoom-pips .pip { width: 2px; height: 6px; border-radius: 1px; background: var(--border); transition: background 120ms ease, height 120ms ease; }
 #zoom-pips .pip.on { background: color-mix(in srgb, var(--muted) 70%, transparent); }
-#zoom-pips .pip.one { height: 10px; }
 #zoom-pips .pip.here { background: var(--accent); height: 12px; }
 #zoom-pips:hover .pip { height: 8px; }
-#zoom-pips:hover .pip.one { height: 12px; }
 #zoom-pips:hover .pip.here { height: 14px; }
 /* The search box (aim-fal.48) and its dropdown of matches. */
 /* On its own in the upper left since aim-fal.54. */

@@ -1,7 +1,7 @@
 // The zoom bar in the lower left (aim-fal.54): − and +, a pip for every zoom step between them, Fit and the legend
 // toggle. The pips run from the farthest zoom out to the closest in, one per step of the zoom keys and buttons (0.8),
-// counted from 100%; those up to the current zoom are filled, the one nearest it stands out, and the 100% pip is
-// taller. A click on the pips zooms there, centred where the view is, with the fly-to animation; a drag along them
+// counted from 100%; those up to the current zoom are filled, the one nearest it stands out (no 100% marker:
+// Anders, it isn't the actual size of anything). A click on the pips zooms there, centred where the view is, with the fly-to animation; a drag along them
 // zooms as it goes.
 import { ZOOM_MAX, ZOOM_MIN, type Camera } from "./camera";
 
@@ -23,7 +23,7 @@ export class ZoomBar {
   constructor(private track: HTMLElement, private cam: Camera, private onMove: () => void) {
     for (let n = FIRST; n <= LAST; n++) {
       const pip = document.createElement("span");
-      pip.className = n === 0 ? "pip one" : "pip";
+      pip.className = "pip";
       this.pips.push(pip);
       track.append(pip);
     }
