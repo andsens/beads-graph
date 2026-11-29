@@ -226,14 +226,24 @@ A session object:
   "state": "running",
   "harness": "paseo",
   "where": "desktop",
-  "updatedAt": "2026-11-28T18:35:12.345Z"
+  "updatedAt": "2026-11-28T18:35:12.345Z",
+  "questions": ["Allow Bash: nix flake check"],
+  "error": "…"
 }
 ```
 
 `state`: `running`, `waiting` (needs input or a permission), `idle`, `failed`, `done` (finished; in Paseo an archived
 or closed agent). The host reports done sessions too, so a node keeps the sessions that worked it. `where` is a human-readable
 place (a machine name); the view only displays it. `updatedAt` is the session's last update in the harness, as RFC
-3339; the view uses it to pick the most recently updated of several sessions on a node.
+3339; the view uses it to pick the most recently updated of several sessions on a node. `questions` (optional, with
+`waiting`): what the session asks, one plain-text entry per pending question or permission. `error` (optional, with
+`failed`): the error the harness reports. The view shows both short on the node card and in full in the side panel.
+
+Status rings (Anders, on aim-fal.36, 2026-11-29): the ring round a node says what its sessions do, and no badge
+does. Running: two arcs turning round it. Waiting (any session): a solid orange ring all round that pulses
+slightly. Failed (any, none waiting): a solid red ring that pulses until the node's card or panel has been opened,
+then stands still; the view remembers that per session and error, and forgets it when the session leaves `failed`.
+Idle and done: no ring.
 
 ### View → host
 

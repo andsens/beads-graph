@@ -24,7 +24,7 @@ const overlay = document.getElementById("overlay") as HTMLCanvasElement;
 const octx = overlay.getContext("2d")!;
 const cam = new Camera();
 const scene = new Scene();
-const state: RenderState = { sessions: new Map(), attention: new Attention() };
+const state: RenderState = { sessions: new Map(), attention: new Attention(), quiet: (s) => quietFailures.has(failureKey(s)) };
 let sessions: Session[] = [];
 let dirty = true;
 let frameRequested = false;
@@ -63,6 +63,7 @@ const host = new Host({
     // but the data (updatedAt), so the panel isn't rebuilt and nothing redraws.
     const shown = visibleSessions(list);
     sessions = list;
+    forgetRecovered(list);
     if (shown === lastShown) return;
     lastShown = shown;
     state.sessions = new Map();
@@ -147,6 +148,8 @@ function refreshPanel(): void {
     return;
   }
   const list = sessions.filter((s) => s.nodeId === state.selected);
+  // The card (or the panel) is open on the node: its failed rings stop pulsing (aim-fal.36).
+  quieten(list);
   if (panelOpen) {
     card.hide();
     panel.show(scene.model, state.selected, list, params.me);
@@ -511,10 +514,55 @@ function sessionToOpen(nodeId: string): Session | undefined {
   return best;
 }
 
-/** What of a sessions list shows on screen (badges, activity, the panel): everything but updatedAt. */
+/** What of a sessions list shows on screen (status rings, the card, the panel): everything but updatedAt. */
 let lastShown = "";
 function visibleSessions(list: Session[]): string {
-  return JSON.stringify(list.map((s) => [s.id, s.nodeId, s.title, s.state, s.harness, s.where]));
+  return JSON.stringify(list.map((s) => [s.id, s.nodeId, s.title, s.state, s.harness, s.where, s.questions, s.error]));
+}
+
+// Failed sessions whose ring stopped pulsing because their node's card or panel was opened (aim-fal.36): per session
+// and failure (its error text), kept in localStorage so a reload doesn't start them again. A session that leaves the
+// failed state is forgotten, so failing again pulses again.
+const QUIET_KEY = "beads-graph:quiet-failures";
+const quietFailures = new Set<string>(readQuiet());
+function failureKey(s: Session): string {
+  return `${s.id}\n${s.error ?? ""}`;
+}
+function readQuiet(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(QUIET_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+function saveQuiet(): void {
+  try {
+    localStorage.setItem(QUIET_KEY, JSON.stringify([...quietFailures]));
+  } catch {
+    // Storage full or blocked: the rings pulse again after a reload, nothing worse.
+  }
+}
+function quieten(list: Session[]): void {
+  let changed = false;
+  for (const s of list) {
+    if (s.state !== "failed" || quietFailures.has(failureKey(s))) continue;
+    quietFailures.add(failureKey(s));
+    changed = true;
+  }
+  if (!changed) return;
+  saveQuiet();
+  invalidate();
+}
+function forgetRecovered(list: Session[]): void {
+  const failing = new Set(list.filter((s) => s.state === "failed").map(failureKey));
+  let changed = false;
+  for (const k of quietFailures) {
+    if (failing.has(k)) continue;
+    quietFailures.delete(k);
+    changed = true;
+  }
+  if (changed) saveQuiet();
 }
 canvas.addEventListener("pointercancel", endPointer);
 canvas.addEventListener("pointerleave", () => {

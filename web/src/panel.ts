@@ -147,7 +147,7 @@ export class Panel {
       ...(n.labels ?? []).map((l) => el("span", { class: "chip label" }, l)),
     );
 
-    const sessBlock = this.controls.block(id, m.node.ready, !!m.node.blocked, sessions);
+    const sessBlock = this.controls.block(id, m.node.ready, !!m.node.blocked, sessions, false, true);
     const notice = this.controls.notice(id);
     const commentBlock = this.commentBlock(id, sessions);
 

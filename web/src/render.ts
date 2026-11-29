@@ -25,9 +25,9 @@ export interface RenderState {
   moving?: boolean;
   /** Where placers look (aim-fal.34). */
   attention?: Attention;
+  /** Failed sessions whose ring no longer pulses: their node's card or panel was opened (aim-fal.36). */
+  quiet?: (s: Session) => boolean;
 }
-
-const SESSION_URGENCY = ["waiting", "failed", "running", "idle", "done"];
 
 /** Radius in layout units. */
 export function nodeRadius(m: ModelNode): number {
@@ -86,15 +86,6 @@ export function hitTest(scene: Scene, cam: Camera, sx: number, sy: number): stri
   return best;
 }
 
-export function topSession(list: Session[] | undefined): Session | undefined {
-  if (!list?.length) return undefined;
-  return [...list].sort((a, b) => urgency(a.state) - urgency(b.state))[0];
-}
-
-function urgency(s: string): number {
-  const i = SESSION_URGENCY.indexOf(s);
-  return i < 0 ? SESSION_URGENCY.length : i;
-}
 
 /** Below this screen radius a node is drawn as a plain square, batched by colour (level of detail). */
 const TINY = 2.6;
@@ -267,7 +258,6 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     // Markers at the upper corners: of the box, or on the circle.
     const [ox, oy] = box ? [box.hw - 3, box.hh - 3] : [r * 0.75, r * 0.75];
     if (m.waitsOnMe) drawMeMarker(ctx, c, ox, oy, pal);
-    if (sess?.length) drawSessionBadge(ctx, c, ox, oy, sess, pal);
     if (st.selected === id || st.hovered === id) {
       ctx.strokeStyle = pal.selection;
       ctx.lineWidth = st.selected === id ? 2 : 1;
@@ -432,15 +422,16 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
   ctx.globalAlpha = 1;
 
   for (const [id, list] of st.sessions) {
-    const act = activity(list);
+    const ring = statusRing(list, st.quiet);
     const m = model.nodes.get(id);
     const p = scene.pos.get(id);
-    if (!act || !m || m.dim || !p) continue;
-    fast = true;
+    if (!ring || !m || m.dim || !p) continue;
+    // A quiet failed ring stands still: it is drawn with every overlay frame but keeps none going.
+    if (ring.moving) fast = true;
     const c = cam.toScreen(p);
     const r = screenRadius(m, cam);
     const box = screenBox(m, cam);
-    if (inView(c, (box ? box.hw : r) + 30)) drawActivity(ctx, c, r, box, act, pal, now);
+    if (inView(c, (box ? box.hw : r) + 30)) drawActivity(ctx, c, r, box, ring, pal, now);
   }
   drawEdgePulses(ctx, scene, cam, pal, st, now);
   if (st.attention && !st.attention.idle) {
@@ -511,66 +502,53 @@ function drawNotes(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal
   ctx.restore();
 }
 
-/** The activity on a node: waiting if any session waits for you, else running if any runs; idle, failed, done: none. */
-export function activity(list: Session[] | undefined): "running" | "waiting" | undefined {
-  if (list?.some((s) => s.state === "waiting")) return "waiting";
-  if (list?.some((s) => s.state === "running")) return "running";
+/** The status ring of a node (aim-fal.36), from its sessions: waiting if any session waits for you, else failed if
+ *  any failed, else running if any runs; idle and done: none. `moving`: it animates (running turns; waiting pulses
+ *  slightly; failed pulses until its card has been opened, `quiet`). */
+export type Ring = { state: "running" | "waiting" | "failed"; moving: boolean };
+export function statusRing(list: Session[] | undefined, quiet?: (s: Session) => boolean): Ring | undefined {
+  if (list?.some((s) => s.state === "waiting")) return { state: "waiting", moving: true };
+  const failed = list?.filter((s) => s.state === "failed") ?? [];
+  if (failed.length) return { state: "failed", moving: failed.some((s) => !quiet?.(s)) };
+  if (list?.some((s) => s.state === "running")) return { state: "running", moving: true };
   return undefined;
 }
 
-/** A session works here: running turns an arc around the node, waiting (it needs you) sends out stronger rings. */
-function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, box: Box | undefined, state: "running" | "waiting", pal: Palette, now: number): void {
-  const color = pal.session[state]!;
+/** The status ring (aim-fal.36). Running: two arcs turning round the node (dashes along a box border). Waiting: a
+ *  solid ring all round that pulses slightly. Failed: a solid ring that pulses more, and stands still once quiet. */
+function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, box: Box | undefined, ring: Ring, pal: Palette, now: number): void {
+  const { state } = ring;
   ctx.save();
-  ctx.strokeStyle = color;
-  if (box) {
-    // Round a box: running sends dashes along its border, waiting sends out rings as for a circle.
+  ctx.strokeStyle = pal.session[state]!;
+  if (state === "running") {
     ctx.lineWidth = 2;
-    ctx.globalAlpha *= state === "running" ? 0.85 : 0.9;
-    if (state === "running") {
+    ctx.globalAlpha *= 0.85;
+    if (box) {
       ctx.setLineDash([10, 8]);
       ctx.lineDashOffset = -(now / 40);
-    }
-    outlinePath(ctx, c, r, box, 6);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    if (state === "waiting") {
-      for (const phase of [0, 0.5]) {
-        const t = ((now / 1300 + phase) % 1 + 1) % 1;
-        ctx.globalAlpha = 0.75 * (1 - t);
-        ctx.lineWidth = 2.5 * (1 - t) + 0.5;
-        outlinePath(ctx, c, r, box, 6 + t * 22);
+      outlinePath(ctx, c, r, box, 6);
+      ctx.stroke();
+    } else {
+      const a = (now / 2400) * Math.PI * 2;
+      ctx.lineCap = "round";
+      for (const off of [0, Math.PI]) {
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, r + 6, a + off, a + off + Math.PI * 0.55);
         ctx.stroke();
       }
     }
     ctx.restore();
     return;
   }
-  if (state === "running") {
-    const a = (now / 2400) * Math.PI * 2;
-    ctx.lineWidth = 2;
-    ctx.lineCap = "round";
-    ctx.globalAlpha *= 0.85;
-    for (const off of [0, Math.PI]) {
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, r + 6, a + off, a + off + Math.PI * 0.55);
-      ctx.stroke();
-    }
-  } else {
-    ctx.lineWidth = 2;
-    ctx.globalAlpha *= 0.9;
-    ctx.beginPath();
-    ctx.arc(c.x, c.y, r + 5, 0, Math.PI * 2);
-    ctx.stroke();
-    for (const phase of [0, 0.5]) {
-      const t = ((now / 1300 + phase) % 1 + 1) % 1;
-      ctx.globalAlpha = 0.75 * (1 - t);
-      ctx.lineWidth = 2.5 * (1 - t) + 0.5;
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, r + 5 + t * 22, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-  }
+  // 0 to 1 and back: waiting slowly and a little, failed faster and more.
+  const waiting = state === "waiting";
+  const b = ring.moving ? 0.5 - 0.5 * Math.cos((now / (waiting ? 1800 : 1100)) * Math.PI * 2) : 1;
+  const [w0, w1, a0] = waiting ? [2, 3, 0.75] : [2, 3.6, 0.55];
+  // A quiet failed ring stands still, a little thinner than the peak of its pulse.
+  ctx.lineWidth = ring.moving ? w0 + (w1 - w0) * b : 2.6;
+  ctx.globalAlpha *= a0 + (1 - a0) * b;
+  outlinePath(ctx, c, r, box, box ? 6 : 5);
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -580,14 +558,17 @@ function drawEdgePulses(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera
   const { width: w, height: h } = cam;
   for (const [id, list] of st.sessions) {
     const m = model.nodes.get(id);
-    const act = activity(list);
+    const ring = statusRing(list, st.quiet);
     const p = scene.pos.get(id);
-    if (!m || m.dim || !act || !p) continue;
+    // A quiet failed ring is no news: no band for it.
+    if (!m || m.dim || !ring?.moving || !p) continue;
+    const act = ring.state;
     const s = cam.toScreen(p);
     const margin = screenRadius(m, cam) + 8;
     if (s.x >= -margin && s.x <= w + margin && s.y >= -margin && s.y <= h + margin) continue;
     const u = perimeterAt(w, h, s);
-    const waiting = act === "waiting";
+    // Waiting and failed need you: a stronger band than running.
+    const waiting = act !== "running";
     const phase = (Math.sin((now / (waiting ? 520 : 900)) * Math.PI) + 1) / 2;
     drawEdgeBand(ctx, w, h, u, pal.session[act]!, {
       alpha: (waiting ? 0.5 : 0.28) + (waiting ? 0.35 : 0.2) * phase,
@@ -776,53 +757,6 @@ function drawMeMarker(ctx: CanvasRenderingContext2D, c: Point, ox: number, oy: n
   ctx.arc(x, y, 4.5, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-}
-
-function drawSessionBadge(ctx: CanvasRenderingContext2D, c: Point, ox: number, oy: number, sessions: Session[], pal: Palette): void {
-  const top = topSession(sessions)!;
-  const color = pal.session[top.state] ?? pal.session.idle!;
-  const x = c.x + ox + 5, y = c.y - oy - 5;
-  const label = sessions.length > 1 ? String(sessions.length) : "";
-  ctx.font = "600 9px system-ui, sans-serif";
-  const w = Math.max(12, label ? ctx.measureText(label).width + 8 : 12);
-  ctx.fillStyle = color;
-  ctx.strokeStyle = pal.bg;
-  ctx.lineWidth = 1.5;
-  roundRect(ctx, x - w / 2, y - 6, w, 12, 6);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = pal.bg;
-  if (label) {
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(label, x, y + 0.5);
-  } else if (top.state === "done") {
-    // A check mark: the session finished (teal, apart from idle grey, ready blue and the cyan of attention).
-    ctx.strokeStyle = pal.bg;
-    ctx.lineWidth = 1.6;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(x - 3, y);
-    ctx.lineTo(x - 0.8, y + 2.3);
-    ctx.lineTo(x + 3, y - 2.5);
-    ctx.stroke();
-    ctx.lineCap = "butt";
-    ctx.lineJoin = "miter";
-  } else {
-    // A play mark: a session works here.
-    ctx.beginPath();
-    ctx.moveTo(x - 2, y - 3);
-    ctx.lineTo(x + 3, y);
-    ctx.lineTo(x - 2, y + 3);
-    ctx.closePath();
-    ctx.fill();
-  }
-}
-
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, r);
 }
 
 /** The wrapped title inside a box (aim-fal.25), in the colours of a label: muted for done and deferred unless

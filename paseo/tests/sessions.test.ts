@@ -67,6 +67,22 @@ describe("toSession", () => {
     });
   });
 
+  it("carries the questions of a waiting session", () => {
+    const ask = { kind: "question", name: "AskUserQuestion", input: { questions: [{ question: "Deploy now?" }, { question: " Which branch? " }] } };
+    const tool = { kind: "tool", name: "Bash", title: "Run nix flake check", description: "Run nix flake check" };
+    const s = toSession(agent({ status: "running", pendingPermissions: [ask, tool] }), "d");
+    expect(s?.state).toBe("waiting");
+    expect(s?.questions).toEqual(["Deploy now?", "Which branch?", "Run nix flake check"]);
+    expect(s?.error).toBeUndefined();
+  });
+
+  it("carries the error of a failed session, and nothing for other states", () => {
+    expect(toSession(agent({ status: "error", lastError: " 529 Overloaded " }), "d")?.error).toBe("529 Overloaded");
+    const running = toSession(agent({ status: "running", lastError: "old" }), "d");
+    expect(running?.error).toBeUndefined();
+    expect(running?.questions).toBeUndefined();
+  });
+
   it("falls back to the node ID as title, and is null for agents on no node", () => {
     expect(toSession(agent({ title: null }), "d")?.title).toBe("aim-fal.4");
     expect(toSession(agent({ labels: {} }), "d")).toBeNull();

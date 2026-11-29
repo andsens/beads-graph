@@ -81,7 +81,10 @@ function send(type, fields = {}) {
   log("→", m);
 }
 const caps = () => [...document.querySelectorAll(".cap:checked")].map((c) => c.value);
-const sendSessions = () => send("sessions", { sessions });
+// Fake texts for the card (aim-fal.36): what a waiting session asks, why a failed one stopped.
+const QUESTIONS = ["Run the migration against the production database now, or wait for the backup at 02:00?", "Allow Bash: nix flake check --max-jobs 4 --cores 4"];
+const ERROR = "Provider error: the model returned 529 Overloaded three times; the turn was abandoned after 2 min.";
+const sendSessions = () => send("sessions", { sessions: sessions.map((s) => ({ ...s, ...(s.state === "waiting" ? { questions: QUESTIONS } : {}), ...(s.state === "failed" ? { error: ERROR } : {}) })) });
 
 function renderSessions() {
   const t = $("#sessions");

@@ -40,7 +40,7 @@ export class SessionControls {
   /** The sessions on a node and the start control, or null when there is nothing to show. `compact`: one line per
    *  session (state, Open, Message), the steering box only for the rows whose Message was pressed, so many sessions
    *  stay short instead of scrolling. */
-  block(nodeId: string, ready: boolean, blocked: boolean, sessions: Session[], compact = false): HTMLElement | null {
+  block(nodeId: string, ready: boolean, blocked: boolean, sessions: Session[], compact = false, details = false): HTMLElement | null {
     if (!this.host.embedded || !this.host.name) return null;
     const items = sessions.map((s) => {
       const open = this.host.can("open-session") ? el("button", { class: "secondary" }, "Open") : null;
@@ -99,6 +99,8 @@ export class SessionControls {
         { class: "session" },
         el("div", { class: "session-head" }, el("span", { class: `dot s-${s.state}` }), el("span", { class: "session-title" }, s.title || s.id), open),
         el("div", { class: "muted small" }, `${state} · ${s.harness} · ${s.where}`),
+        // The side panel: in full what the card shows short (aim-fal.36).
+        details ? this.asks(s) : null,
         form,
       );
     });
@@ -111,6 +113,13 @@ export class SessionControls {
     }
     if (!items.length && !start) return null;
     return el("section", { class: "sessions" }, el("h3", {}, "Sessions"), items.length ? el("ul", {}, ...items) : null, start);
+  }
+
+  /** The questions of a waiting session or the error of a failed one, in full; null without either. */
+  private asks(s: Session): HTMLElement | null {
+    const texts = s.state === "waiting" ? s.questions ?? [] : s.state === "failed" && s.error ? [s.error] : [];
+    if (!texts.length) return null;
+    return el("ul", { class: "asks" }, ...texts.map((t) => el("li", { class: `ask ${s.state}` }, t)));
   }
 
   /** What happened to the last steering message on the node, or null. */

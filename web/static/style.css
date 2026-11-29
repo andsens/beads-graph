@@ -166,6 +166,16 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
 }
 #card[hidden] { display: none; }
 #card .summary { margin: 0 0 6px; overflow-wrap: anywhere; }
+/* What waits on you or failed (aim-fal.36): short on the card with a Details link, in full in the panel. */
+.asks { list-style: none; margin: 0 0 8px; padding: 0; }
+.asks ul { list-style: none; margin: 0; padding: 0; }
+.ask { border-left: 3px solid var(--s-waiting); padding: 1px 8px; margin: 0 0 4px; overflow-wrap: anywhere; white-space: pre-wrap; }
+#card .ask { white-space: normal; }
+.ask.failed { border-left-color: var(--s-failed); }
+.ask.more { color: var(--muted); font-size: 12px; }
+#card .asks .details { font-size: 12px; color: var(--muted); }
+#card .asks .details:hover { color: var(--text, inherit); }
+#panel .asks { margin: 6px 0 4px; }
 #card h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 8px 0 4px; }
 #card ul { margin: 0; padding: 0; list-style: none; }
 #card footer { margin-top: 8px; display: flex; justify-content: flex-end; }

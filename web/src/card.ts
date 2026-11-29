@@ -31,6 +31,19 @@ export function summaryOf(description: string | undefined, title = ""): string {
   return `${(space > SUMMARY_MAX / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.–-]+$/, "")}…`;
 }
 
+/** Longest question or error on the card; the side panel has the full text. At most ASKS_MAX questions show. */
+const ASK_MAX = 140;
+const ASKS_MAX = 2;
+
+/** Whitespace folded, cut at a word to at most `max` characters. */
+export function shorten(text: string, max: number): string {
+  const t = text.replace(/\s+/g, " ").trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.–-]+$/, "")}…`;
+}
+
 export interface CardActions {
   /** Open the side panel on this node. */
   more(id: string): void;
@@ -60,6 +73,7 @@ export class Card {
       const more = el("button", { class: "secondary", title: "The full description, comments and links in the side panel" }, "More");
       more.addEventListener("click", () => this.actions.more(id));
       const parts = [
+        this.asks(id, sessions),
         summary ? el("p", { class: "summary" }, summary) : null,
         // More than two sessions: one line each, so the card stays short (it never scrolls).
         this.controls.block(id, m.node.ready, !!m.node.blocked, sessions, sessions.length > 2),
@@ -69,6 +83,29 @@ export class Card {
       this.root.replaceChildren(...parts);
     });
     this.root.hidden = false;
+  }
+
+  /** What waits on you, or what failed, short, with a link to the side panel for the full text (aim-fal.36): the
+   *  questions of waiting sessions, the errors of failed ones. Null when there is neither. */
+  private asks(id: string, sessions: Session[]): HTMLElement | null {
+    const questions = sessions.filter((s) => s.state === "waiting").flatMap((s) => s.questions ?? []);
+    const errors = sessions.filter((s) => s.state === "failed" && s.error).map((s) => s.error!);
+    const waiting = sessions.some((s) => s.state === "waiting");
+    const failed = sessions.some((s) => s.state === "failed");
+    if (!waiting && !failed) return null;
+    const items: HTMLElement[] = [];
+    for (const q of questions.slice(0, ASKS_MAX)) items.push(el("li", { class: "ask waiting" }, shorten(q, ASK_MAX)));
+    if (questions.length > ASKS_MAX) items.push(el("li", { class: "ask waiting more" }, `${questions.length - ASKS_MAX} more`));
+    if (waiting && !questions.length) items.push(el("li", { class: "ask waiting" }, "A session waits for you."));
+    for (const e of errors.slice(0, 1)) items.push(el("li", { class: "ask failed" }, shorten(e, ASK_MAX)));
+    if (errors.length > 1) items.push(el("li", { class: "ask failed more" }, `${errors.length - 1} more failed`));
+    if (failed && !errors.length) items.push(el("li", { class: "ask failed" }, "A session failed."));
+    const details = el("a", { href: "#", class: "details", title: "The full text in the side panel" }, "Details");
+    details.addEventListener("click", (e) => {
+      e.preventDefault();
+      this.actions.more(id);
+    });
+    return el("section", { class: "asks" }, el("ul", {}, ...items), details);
   }
 
   /** Beside the node, on its right unless that runs past the canvas edge, then on its left, and above the row of the

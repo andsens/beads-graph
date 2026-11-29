@@ -76,6 +76,10 @@ export interface Session {
   where: string;
   /** Last update in the harness, RFC 3339. */
   updatedAt?: string;
+  /** While waiting: what the session asks, one entry per pending question or permission, plain text. */
+  questions?: string[];
+  /** When failed: the error the harness reports. */
+  error?: string;
 }
 
 export type Capability = "open-session" | "start-session" | "send-message" | "sessions" | "reorder";

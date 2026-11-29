@@ -10,11 +10,42 @@ export interface AgentLike {
   updatedAt: string;
   status: "initializing" | "idle" | "running" | "error" | "closed";
   labels?: Record<string, string>;
-  pendingPermissions: readonly unknown[];
+  pendingPermissions: readonly PermissionLike[];
+  lastError?: string;
   requiresAttention?: boolean;
   attentionReason?: "finished" | "error" | "permission" | null;
   archivedAt?: string | null;
   backgroundWork?: { runningCount?: number; count?: number };
+}
+
+/** The fields of a pending permission (AgentPermissionRequestPayload in @getpaseo/protocol 0.18.0) the mapping reads. */
+export interface PermissionLike {
+  name?: string;
+  kind?: string;
+  title?: string;
+  description?: string;
+  input?: Record<string, unknown>;
+}
+
+/**
+ * What a pending permission asks, as plain text (aim-fal.36): the questions of a question prompt
+ * (`input.questions[].question`, as Claude's AskUserQuestion sends them, or `input.question`),
+ * else its title and description, as Paseo's own notification builds them, else its tool name.
+ */
+export function permissionTexts(p: PermissionLike): string[] {
+  const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const questions = Array.isArray(p.input?.questions)
+    ? (p.input.questions as unknown[]).map((q) => text((q as { question?: unknown } | null)?.question)).filter(Boolean)
+    : [];
+  if (questions.length) return questions;
+  const one = text(p.input?.question);
+  if (one) return [one];
+  const title = text(p.title);
+  const description = text(p.description);
+  const joined = [title, description && description !== title ? description : ""].filter(Boolean).join(": ");
+  if (joined) return [joined];
+  const name = text(p.name);
+  return name ? [name] : [];
 }
 
 /** The node an agent works on, from its label; null for an agent on no node. */
@@ -50,15 +81,24 @@ export function sessionState(agent: AgentLike): SessionState {
 export function toSession(agent: AgentLike, where: string): Session | null {
   const nodeId = nodeIdOf(agent);
   if (nodeId === null) return null;
-  return {
+  const state = sessionState(agent);
+  const session: Session = {
     id: agent.id,
     nodeId,
     title: agent.title ?? nodeId,
-    state: sessionState(agent),
+    state,
     harness: "paseo",
     where,
     updatedAt: agent.updatedAt,
   };
+  // What the node card shows (aim-fal.36): the questions of a waiting session, the error of a failed one.
+  if (state === "waiting") {
+    const questions = agent.pendingPermissions.flatMap(permissionTexts);
+    if (questions.length) session.questions = questions;
+  }
+  const error = agent.lastError?.trim();
+  if (state === "failed" && error) session.error = error;
+  return session;
 }
 
 /**

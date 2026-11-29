@@ -31,6 +31,10 @@ export const SessionSchema = z.object({
   where: z.string(),
   /** The agent's last update in Paseo, RFC 3339. */
   updatedAt: z.string(),
+  /** While waiting: what the session asks, one entry per pending question or permission. */
+  questions: z.array(z.string()).optional(),
+  /** When failed: the error Paseo reports (the agent's lastError). */
+  error: z.string().optional(),
 });
 export type Session = z.infer<typeof SessionSchema>;
 
