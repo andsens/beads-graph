@@ -15,6 +15,8 @@ pub const SATELLITE_CLEARANCE: f64 = 8.0;
 pub const NEARBY_MARGIN: f64 = 150.0;
 /// The most nodes one `read` reports in full; past that the agent narrows the question
 pub const MAX_NODES: usize = 400;
+/// The same for `metrics`, whose answer stays a few lines however many nodes it covers
+pub const MAX_METRICS_NODES: usize = 5000;
 
 /// What the reader knows about the graph's shape: who is whose parent, who has children
 pub struct Shape<'a> {
@@ -296,6 +298,10 @@ pub struct Crossing {
 pub struct Query {
     pub ids: Vec<String>,
     pub around: Option<(String, usize)>,
+    /// A node and its descendants (through `parent`): the idea scope
+    pub subtree: Option<String>,
+    /// The part of the graph that belongs to a repository (`owner/name`), as `GET /api/graph?repo=` has it
+    pub repo: Option<String>,
     pub region: Option<Region>,
     pub margin: Option<f64>,
 }
@@ -306,6 +312,7 @@ pub fn select(shape: &Shape, layout: &Layout, q: &Query) -> Result<Vec<String>, 
         .ids
         .iter()
         .chain(q.around.as_ref().map(|(id, _)| id))
+        .chain(q.subtree.as_ref())
         .filter(|id| !shape.contains(id))
         .cloned()
         .collect();
@@ -326,6 +333,16 @@ pub fn select(shape: &Shape, layout: &Layout, q: &Query) -> Result<Vec<String>, 
     if let Some((id, depth)) = &q.around {
         for id in shape.around(id, *depth) {
             add(id, &mut out);
+        }
+    }
+    if let Some(id) = &q.subtree {
+        for id in shape.subtree(id) {
+            add(id, &mut out);
+        }
+    }
+    if let Some(repo) = &q.repo {
+        for n in shape.graph.for_repo(repo).nodes {
+            add(n.id, &mut out);
         }
     }
     if let Some(r) = &q.region {

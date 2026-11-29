@@ -67,14 +67,17 @@ fn tools() -> Value {
     The layout around some nodes: their positions, radii and parents, the edges at them, where those edges lead \
     (`outside`), the other placed nodes nearby (`nearby`, what a placement could collide with), and the checks \
     (overlaps, crossings, nodes without a position). Name the nodes by `ids`, by `around` (a node and everything within \
-    `depth` edges of it, parent links included), by `region` (every placed node inside a rectangle), or a mix. Before \
-    placing a new node, read around its parent; before reordering a group, read around its top node with a depth that \
-    covers it.",
+    `depth` edges of it, parent links included), by `subtree` (a node and its descendants), by `repo` (the nodes \
+    that belong to a repository, `owner/name`), by `region` (every placed node inside a rectangle), or a mix. At most \
+    400 nodes at once. Before placing a new node, read around its parent; before reordering a group, read its \
+    subtree.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "ids": {"type": "array", "items": {"type": "string"}, "description": "Issue IDs"},
                     "around": {"type": "string", "description": "An issue ID: it and its neighbours"},
+                    "subtree": {"type": "string", "description": "An issue ID: it and its descendants (an idea's scope)"},
+                    "repo": {"type": "string", "description": "owner/name: the nodes that belong to that repository"},
                     "depth": {"type": "integer", "minimum": 0, "maximum": 6, "description": "How many edges out from `around` (default 1)"},
                     "region": {
                         "type": "object",
@@ -147,6 +150,8 @@ fn tools() -> Value {
                 "properties": {
                     "ids": {"type": "array", "items": {"type": "string"}, "description": "Issue IDs"},
                     "around": {"type": "string", "description": "An issue ID: it and its neighbours"},
+                    "subtree": {"type": "string", "description": "An issue ID: it and its descendants (an idea's scope)"},
+                    "repo": {"type": "string", "description": "owner/name: the nodes that belong to that repository"},
                     "depth": {"type": "integer", "minimum": 0, "maximum": 6, "description": "How many edges out from `around` (default 1)"},
                     "region": {
                         "type": "object",
@@ -175,6 +180,8 @@ fn tools() -> Value {
                 "properties": {
                     "ids": {"type": "array", "items": {"type": "string"}, "description": "Issue IDs"},
                     "around": {"type": "string", "description": "An issue ID: it and its neighbours"},
+                    "subtree": {"type": "string", "description": "An issue ID: it and its descendants (an idea's scope)"},
+                    "repo": {"type": "string", "description": "owner/name: the nodes that belong to that repository"},
                     "depth": {"type": "integer", "minimum": 0, "maximum": 6, "description": "How many edges out from `around` (default 1)"},
                     "region": {
                         "type": "object",
@@ -374,6 +381,8 @@ struct ReadArgs {
     ids: Vec<String>,
     around: Option<String>,
     depth: Option<usize>,
+    subtree: Option<String>,
+    repo: Option<String>,
     region: Option<RegionArg>,
     margin: Option<f64>,
 }
@@ -417,6 +426,7 @@ async fn selection<T>(
     s: &AppState<T>,
     shape: &Shape<'_>,
     a: ReadArgs,
+    max: usize,
 ) -> Result<
     (
         Vec<String>,
@@ -432,9 +442,14 @@ async fn selection<T>(
         x1: r.x0.max(r.x1),
         y1: r.y0.max(r.y1),
     });
-    if a.ids.is_empty() && a.around.is_none() && region.is_none() {
+    if a.ids.is_empty()
+        && a.around.is_none()
+        && a.subtree.is_none()
+        && a.repo.is_none()
+        && region.is_none()
+    {
         return Err(Failure::Tool(
-            "name the nodes: ids, around or region".into(),
+            "name the nodes: ids, around, subtree, repo or region".into(),
         ));
     }
     if a.depth.is_some_and(|d| d > 6) {
@@ -444,16 +459,17 @@ async fn selection<T>(
     let q = Query {
         ids: a.ids,
         around: a.around.map(|id| (id, a.depth.unwrap_or(1))),
+        subtree: a.subtree,
+        repo: a.repo.filter(|r| !r.is_empty()),
         region,
         margin,
     };
     let layout = s.layout.load().await?;
     let ids = placement::select(shape, &layout, &q).map_err(|u| unknown(&u))?;
-    if ids.len() > placement::MAX_NODES {
+    if ids.len() > max {
         return Err(Failure::Tool(format!(
-            "{} nodes; at most {} at once: a smaller depth or region",
+            "{} nodes; at most {max} at once: a smaller depth, subtree or region",
             ids.len(),
-            placement::MAX_NODES
         )));
     }
     Ok((ids, region, margin, layout))
@@ -467,7 +483,8 @@ where
     let shape = Shape::new(&graph);
     match name {
         "layout_read" => {
-            let (ids, _, margin, layout) = selection(s, &shape, args(raw)?).await?;
+            let (ids, _, margin, layout) =
+                selection(s, &shape, args(raw)?, placement::MAX_NODES).await?;
             let report = placement::read(&shape, &layout, &ids, margin);
             Ok(Answer::Json(
                 serde_json::to_value(report).expect("report serialises"),
@@ -494,7 +511,8 @@ where
             Ok(Answer::Json(json!({"unplaced": nodes})))
         }
         "layout_metrics" => {
-            let (ids, _, _, layout) = selection(s, &shape, args(raw)?).await?;
+            let (ids, _, _, layout) =
+                selection(s, &shape, args(raw)?, placement::MAX_METRICS_NODES).await?;
             Ok(Answer::Text(placement::metrics(&shape, &layout, &ids)))
         }
         "layout_render" => {
@@ -515,7 +533,8 @@ where
                         ))
                     })? as u32,
             };
-            let (ids, region, margin, layout) = selection(s, &shape, args(raw)?).await?;
+            let (ids, region, margin, layout) =
+                selection(s, &shape, args(raw)?, placement::MAX_NODES).await?;
             let positions: Vec<Position> = ids
                 .iter()
                 .filter_map(|id| layout.positions.get(id).filter(|p| p.is_valid()).copied())

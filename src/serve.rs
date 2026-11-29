@@ -74,6 +74,8 @@ impl Camera {
 pub struct LayoutStore {
     path: PathBuf,
     lock: Mutex<()>,
+    /// The directory of the graph's workspace (the one holding `.beads`), where a placer runs
+    workspace: Option<PathBuf>,
 }
 
 impl LayoutStore {
@@ -81,6 +83,7 @@ impl LayoutStore {
         Self {
             path,
             lock: Mutex::new(()),
+            workspace: None,
         }
     }
 
@@ -96,7 +99,10 @@ impl LayoutStore {
             .to_string_lossy()
             .replace('%', "%25")
             .replace('/', "%2F");
-        Ok(Self::new(dir.join(format!("{name}.json"))))
+        Ok(Self {
+            workspace: canonical.parent().map(Path::to_path_buf),
+            ..Self::new(dir.join(format!("{name}.json")))
+        })
     }
 
     pub fn path(&self) -> &Path {
@@ -661,7 +667,11 @@ async fn get_placement<T>(State(s): State<Arc<AppState<T>>>) -> Result<Response,
 where
     T: Tracker + Clone + Send + Sync + 'static,
 {
-    Ok(Json(serde_json::json!({ "unplaced": s.unplaced().await? })).into_response())
+    let mut body = serde_json::json!({ "unplaced": s.unplaced().await? });
+    if let Some(w) = &s.layout.workspace {
+        body["workspace"] = w.to_string_lossy().into();
+    }
+    Ok(Json(body).into_response())
 }
 
 #[derive(Deserialize)]

@@ -724,6 +724,23 @@ async fn mcp_places_moves_and_reads() {
     assert_eq!(ids.len(), 3, "{r}");
     assert_eq!(r["nodes"][0]["radius"], 20.0);
 
+    let (err, r) = tool(
+        &app,
+        "layout_read",
+        serde_json::json!({"subtree": a.clone()}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    assert_eq!(r["nodes"].as_array().unwrap().len(), 1, "{r}");
+    let (err, r) = tool(
+        &app,
+        "layout_read",
+        serde_json::json!({"subtree": epic.clone()}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    assert_eq!(r["nodes"].as_array().unwrap().len(), 3, "{r}");
+
     // the agent's mistakes come back as tool errors, and change nothing
     let (err, r) = tool(
         &app,
