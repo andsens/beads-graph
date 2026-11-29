@@ -71,7 +71,8 @@ export class Scene {
     for (const id of ids) {
       const m = model.nodes.get(id)!;
       // A node with a place of its own shows at once, on the first load too: only a newcomer fades in. A fade needs
-      // frames to finish, and a frame the host doesn't paint yet gets none, which left the whole graph invisible.
+      // frames to finish. One of two candidate causes of the graph showing blank in Paseo (aim-fal.21, not
+      // reproduced): a fade that got too few frames, or a canvas the browser lost (see the redraws in main.ts).
       let start = prev.get(id) ?? this.storedPoint(id);
       if (!start) {
         const anchor = m.satelliteOf ?? m.parent;
