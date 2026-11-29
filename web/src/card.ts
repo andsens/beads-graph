@@ -3,7 +3,7 @@
 import type { Camera } from "./camera";
 import { el, keepFocus } from "./dom";
 import type { Model } from "./model";
-import { hasBigLabel, labelRow, nodeRadius } from "./render";
+import { hasBigLabel, labelRow, nodeRadius, screenBox } from "./render";
 import type { Scene } from "./scene";
 import type { SessionControls } from "./session-controls";
 import type { Session } from "./types";
@@ -81,7 +81,9 @@ export class Card {
     const at = scene.pos.get(this.id);
     if (!m || !at) return;
     const p = cam.toScreen(at);
-    const r = Math.max(2, nodeRadius(m) * cam.k);
+    // A box (aim-fal.25): the card beside it, its bottom at the box bottom when the title is inside.
+    const nb = screenBox(m, cam);
+    const r = nb ? nb.hw : Math.max(2, nodeRadius(m) * cam.k);
     const w = this.root.offsetWidth;
     const h = this.root.offsetHeight;
     const out = p.x + r < 0 || p.x - r > cam.width || p.y + r < 0 || p.y - r > cam.height;
@@ -91,7 +93,7 @@ export class Card {
     const flip = left + w > cam.width - MARGIN && p.x - r - GAP - w >= MARGIN;
     if (flip) left = p.x - r - GAP - w;
     left = Math.max(MARGIN, Math.min(left, cam.width - w - MARGIN));
-    const row = labelRow(r, hasBigLabel(m));
+    const row = nb?.lines ? { top: nb.hh + LABEL_CLEAR, bottom: nb.hh + 14 } : labelRow(nb ? nb.hh : r, hasBigLabel(m));
     let top = p.y + row.top - LABEL_CLEAR - h;
     if (top < MARGIN) top = p.y + row.bottom + LABEL_CLEAR;
     top = Math.max(MARGIN, Math.min(top, cam.height - h - MARGIN));

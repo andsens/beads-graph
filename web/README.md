@@ -42,6 +42,11 @@ zoomed to fit, and `focus` in the URL wins. The selection comes back per view wi
 The address is the deep link (`history.replaceState`): `scope`, `repo`, `id` and `focus` follow as you click
 nodes, open a system ("Its system alone" in the details) or go back to "Everything".
 
+A test (aim-fal.25): `?nodes=box` draws tasks, features and epics as boxes of a fixed width per type
+(`src/boxes.ts`), with the title wrapped inside on up to three lines and cut after that; decisions stay diamonds.
+Zoomed out, a box drops its text and shrinks, and then gets a label below the way a round node does. The stored
+layout, the core, the MCP tools and the overlap checks stay on radii, so boxes may overlap.
+
 Controls: drag to pan (from a node too: nodes don't move), or move the mouse with the space bar held; wheel or pinch
 to zoom, `+` `-` `0` (fit), arrows, `Esc`; click a node for details, double click to open or start its session; the
 minimap pans. `related` edges (and other types but `blocks` and parent links)

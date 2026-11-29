@@ -7,6 +7,7 @@ import type { Palette } from "./theme";
 import type { Session } from "./types";
 import type { Attention } from "./attention";
 import type { Note } from "./dev";
+import { boxAt, boxFont, boxIsBig, boxPath, isBox, lineHeight, rimAlong, type Box } from "./boxes";
 
 export interface RenderState {
   selected?: string;
@@ -47,6 +48,18 @@ function screenRadius(m: ModelNode, cam: Camera): number {
   return Math.max(2, nodeRadius(m) * cam.k);
 }
 
+/** The box of a work node in box mode (aim-fal.25), else none. */
+export function screenBox(m: ModelNode, cam: Camera): Box | undefined {
+  return isBox(m) ? boxAt(m, cam.k) : undefined;
+}
+
+/** A node's outline, grown by `grow` pixels: its box, or the circle of radius `r`. Starts a new path. */
+function outlinePath(ctx: CanvasRenderingContext2D, c: Point, r: number, box: Box | undefined, grow: number): void {
+  ctx.beginPath();
+  if (box) boxPath(ctx, c.x, c.y, box, grow);
+  else ctx.arc(c.x, c.y, r + grow, 0, Math.PI * 2);
+}
+
 export function hitTest(scene: Scene, cam: Camera, sx: number, sy: number): string | undefined {
   const model = scene.model;
   if (!model) return undefined;
@@ -59,8 +72,12 @@ export function hitTest(scene: Scene, cam: Camera, sx: number, sy: number): stri
     if (!p) continue;
     const s = cam.toScreen(p);
     const d = Math.hypot(s.x - sx, s.y - sy);
-    const r = screenRadius(model.nodes.get(id)!, cam) + 4;
-    if (d <= r && d < bestD) {
+    const m = model.nodes.get(id)!;
+    const box = screenBox(m, cam);
+    const inside = box
+      ? Math.abs(s.x - sx) <= box.hw + 4 && Math.abs(s.y - sy) <= box.hh + 4
+      : d <= screenRadius(m, cam) + 4;
+    if (inside && d < bestD) {
       best = id;
       bestD = d;
     }
@@ -158,12 +175,14 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     // At rest a blocks edge weighs what a parent link does (the tree colour, 1px), told apart by its arrow (aim-fal.38).
     const al = Math.round(Math.min(alpha(e.from), alpha(e.to)) * (hot ? 1 : quiet ? 0.5 : blocks ? 1 : 0.6) * 20) / 20;
     if (al <= 0) continue;
-    const rb = screenRadius(from, cam);
-    const ra = screenRadius(to, cam);
     const dx = b.x - a.x, dy = b.y - a.y;
     const len = Math.hypot(dx, dy);
-    if (len < ra + rb + 2) continue;
+    if (len === 0) continue;
     const ux = dx / len, uy = dy / len;
+    const boxFrom = screenBox(from, cam), boxTo = screenBox(to, cam);
+    const rb = boxFrom ? rimAlong(boxFrom, ux, uy) : screenRadius(from, cam);
+    const ra = boxTo ? rimAlong(boxTo, ux, uy) : screenRadius(to, cam);
+    if (len < ra + rb + 2) continue;
     const sx = a.x + ux * ra, sy = a.y + uy * ra;
     const ex = b.x - ux * (rb + 2), ey = b.y - uy * (rb + 2);
     const key = `${blocks ? 1 : 0}|${hot ? 1 : 0}|${al}`;
@@ -207,26 +226,30 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const c = S(id);
     if (!onScreen(c, 50)) continue;
     const r = screenRadius(m, cam);
+    const box = screenBox(m, cam);
     const sess = st.sessions.get(id);
-    const plain = r < TINY && !sess?.length && !m.waitsOnMe && st.selected !== id && st.hovered !== id;
+    const plain = (box ? box.hh < TINY : r < TINY) && !sess?.length && !m.waitsOnMe && st.selected !== id && st.hovered !== id;
     if (plain) {
       // Tiny nodes keep their kind's shape (dots, diamonds for decisions), batched by shape and colour.
       const [color, a] = tinyStyle(m, pal);
-      const key = `${isDecision(m) ? "d" : "o"}|${color}|${Math.round(a * alpha(id) * 20) / 20}`;
+      const key = `${box ? "b" : isDecision(m) ? "d" : "o"}|${color}|${Math.round(a * alpha(id) * 20) / 20}`;
       let l = tiny.get(key);
       if (!l) tiny.set(key, (l = []));
-      l.push(c.x, c.y, r);
+      l.push(c.x, c.y, box ? box.hw : r, box ? box.hh : r);
       continue;
     }
     ctx.globalAlpha = alpha(id);
-    drawNode(ctx, m, c, r, pal);
-    if (m.waitsOnMe) drawMeMarker(ctx, c, r, pal);
-    if (sess?.length) drawSessionBadge(ctx, c, r, sess, pal);
+    drawNode(ctx, m, c, r, pal, box);
+    // The title inside the box, drawn with it so a box on top covers the text below; none out of the scope.
+    if (box?.lines && (!m.dim || st.selected === id)) drawBoxTitle(ctx, m, c, box, pal, st);
+    // Markers at the upper corners: of the box, or on the circle.
+    const [ox, oy] = box ? [box.hw - 3, box.hh - 3] : [r * 0.75, r * 0.75];
+    if (m.waitsOnMe) drawMeMarker(ctx, c, ox, oy, pal);
+    if (sess?.length) drawSessionBadge(ctx, c, ox, oy, sess, pal);
     if (st.selected === id || st.hovered === id) {
       ctx.strokeStyle = pal.selection;
       ctx.lineWidth = st.selected === id ? 2 : 1;
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, r + 4, 0, Math.PI * 2);
+      outlinePath(ctx, c, r, box, 4);
       ctx.stroke();
     }
   }
@@ -235,9 +258,11 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     ctx.globalAlpha = Number(a);
     ctx.fillStyle = color;
     ctx.beginPath();
-    for (let k = 0; k < l.length; k += 3) {
+    for (let k = 0; k < l.length; k += 4) {
       const x = l[k]!, y = l[k + 1]!, r = l[k + 2]!;
-      if (shape === "d") {
+      if (shape === "b") {
+        ctx.rect(x - r, y - l[k + 3]!, 2 * r, 2 * l[k + 3]!);
+      } else if (shape === "d") {
         const d = r * 1.25;
         ctx.moveTo(x, y - d);
         ctx.lineTo(x + d, y);
@@ -300,7 +325,8 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
     if (!p) continue;
     const c = cam.toScreen(p);
     const r = screenRadius(m, cam);
-    if (!inView(c, r + 12)) continue;
+    const box = screenBox(m, cam);
+    if (!inView(c, (box ? box.hw : r) + 12)) continue;
     breathing = true;
     // A ring around the node, the breathing halo of aim-fal.12 (the node itself is on the scene).
     const b = 0.5 + 0.5 * Math.sin((now / 4000) * Math.PI * 2);
@@ -310,8 +336,7 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
     ctx.globalAlpha = (scene.alpha.get(id) ?? 1) * (m.faded ? FADED : 1) * (lo + amp * b);
     ctx.strokeStyle = pal.active;
     ctx.lineWidth = w;
-    ctx.beginPath();
-    ctx.arc(c.x, c.y, r + w / 2, 0, Math.PI * 2);
+    outlinePath(ctx, c, r, box, w / 2);
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
@@ -324,7 +349,8 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
     fast = true;
     const c = cam.toScreen(p);
     const r = screenRadius(m, cam);
-    if (inView(c, r + 30)) drawActivity(ctx, c, r, act, pal, now);
+    const box = screenBox(m, cam);
+    if (inView(c, (box ? box.hw : r) + 30)) drawActivity(ctx, c, r, box, act, pal, now);
   }
   drawEdgePulses(ctx, scene, cam, pal, st, now);
   if (st.attention && !st.attention.idle) {
@@ -353,8 +379,7 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
       ctx.strokeStyle = pal.me;
       ctx.globalAlpha = 1 - t;
       ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, screenRadius(m, cam) + 6 + t * 40, 0, Math.PI * 2);
+      outlinePath(ctx, c, screenRadius(m, cam), screenBox(m, cam), 6 + t * 40);
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
@@ -404,10 +429,33 @@ export function activity(list: Session[] | undefined): "running" | "waiting" | u
 }
 
 /** A session works here: running turns an arc around the node, waiting (it needs you) sends out stronger rings. */
-function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, state: "running" | "waiting", pal: Palette, now: number): void {
+function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, box: Box | undefined, state: "running" | "waiting", pal: Palette, now: number): void {
   const color = pal.session[state]!;
   ctx.save();
   ctx.strokeStyle = color;
+  if (box) {
+    // Round a box: running sends dashes along its border, waiting sends out rings as for a circle.
+    ctx.lineWidth = 2;
+    ctx.globalAlpha *= state === "running" ? 0.85 : 0.9;
+    if (state === "running") {
+      ctx.setLineDash([10, 8]);
+      ctx.lineDashOffset = -(now / 40);
+    }
+    outlinePath(ctx, c, r, box, 6);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (state === "waiting") {
+      for (const phase of [0, 0.5]) {
+        const t = ((now / 1300 + phase) % 1 + 1) % 1;
+        ctx.globalAlpha = 0.75 * (1 - t);
+        ctx.lineWidth = 2.5 * (1 - t) + 0.5;
+        outlinePath(ctx, c, r, box, 6 + t * 22);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    return;
+  }
   if (state === "running") {
     const a = (now / 2400) * Math.PI * 2;
     ctx.lineWidth = 2;
@@ -542,11 +590,13 @@ function withAlpha(hex: string, a: number): string {
   return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a.toFixed(3)})`;
 }
 
-function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: number, pal: Palette): void {
+function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: number, pal: Palette, box?: Box): void {
   const decision = isDecision(m);
   const shape = (rad: number) => {
     ctx.beginPath();
-    if (decision) {
+    if (box) {
+      boxPath(ctx, c.x, c.y, box, rad - r);
+    } else if (decision) {
       const d = rad * 1.25;
       ctx.moveTo(c.x, c.y - d);
       ctx.lineTo(c.x + d, c.y);
@@ -578,8 +628,14 @@ function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: numb
       case "active":
         // The breathing halo of aim-fal.12 is on the overlay.
         fill = pal.active;
+        // A box holds its title: a tint of the colour with a border in it, so the text reads.
+        if (box) [fill, stroke] = [tint(pal.active, pal.bg, 0.28), pal.active];
         break;
       case "ready":
+        if (box) {
+          [fill, stroke] = [tint(pal.ready, pal.bg, 0.22), pal.ready];
+          break;
+        }
         ctx.fillStyle = pal.ready;
         ctx.save();
         ctx.globalAlpha *= 0.2;
@@ -613,9 +669,16 @@ function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: numb
   ctx.restore();
 }
 
-function drawMeMarker(ctx: CanvasRenderingContext2D, c: Point, r: number, pal: Palette): void {
+/** `hex` mixed into `bg` at `a`, as an opaque colour. */
+function tint(hex: string, bg: string, a: number): string {
+  const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [c, b] = [p(hex), p(bg)];
+  return `rgb(${c.map((v, i) => Math.round(v * a + b[i]! * (1 - a))).join(",")})`;
+}
+
+function drawMeMarker(ctx: CanvasRenderingContext2D, c: Point, ox: number, oy: number, pal: Palette): void {
   // A small flag at the upper left: this waits on you.
-  const x = c.x - r * 0.75 - 3, y = c.y - r * 0.75 - 3;
+  const x = c.x - ox - 3, y = c.y - oy - 3;
   ctx.fillStyle = pal.me;
   ctx.strokeStyle = pal.bg;
   ctx.lineWidth = 1.5;
@@ -625,10 +688,10 @@ function drawMeMarker(ctx: CanvasRenderingContext2D, c: Point, r: number, pal: P
   ctx.stroke();
 }
 
-function drawSessionBadge(ctx: CanvasRenderingContext2D, c: Point, r: number, sessions: Session[], pal: Palette): void {
+function drawSessionBadge(ctx: CanvasRenderingContext2D, c: Point, ox: number, oy: number, sessions: Session[], pal: Palette): void {
   const top = topSession(sessions)!;
   const color = pal.session[top.state] ?? pal.session.idle!;
-  const x = c.x + r * 0.75 + 5, y = c.y - r * 0.75 - 5;
+  const x = c.x + ox + 5, y = c.y - oy - 5;
   const label = sessions.length > 1 ? String(sessions.length) : "";
   ctx.font = "600 9px system-ui, sans-serif";
   const w = Math.max(12, label ? ctx.measureText(label).width + 8 : 12);
@@ -670,6 +733,24 @@ function drawSessionBadge(ctx: CanvasRenderingContext2D, c: Point, r: number, se
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
   ctx.beginPath();
   ctx.roundRect(x, y, w, h, r);
+}
+
+/** The wrapped title inside a box (aim-fal.25), in the colours of a label: muted for done and deferred unless
+ *  hovered; faded nodes fainter. */
+function drawBoxTitle(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, box: Box, pal: Palette, st: RenderState): void {
+  const lines = box.lines!;
+  const px = box.fontPx!;
+  const lh = lineHeight(px);
+  const muted = st.hovered !== m.node.id && (m.visual === "done" || m.visual === "deferred");
+  ctx.save();
+  if (m.faded && !isFocused(st, m.node.id)) ctx.globalAlpha *= 0.6;
+  ctx.font = boxFont(px, boxIsBig(m));
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = muted ? pal.textMuted : pal.text;
+  const y0 = c.y - ((lines.length - 1) * lh) / 2;
+  lines.forEach((t, i) => ctx.fillText(t, c.x, y0 + i * lh));
+  ctx.restore();
 }
 
 /** The order labels claim room in, and their style; the selected and hovered node go first whatever this says. */
@@ -714,6 +795,8 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
     if (m.dim && m.node.id !== st.selected) continue;
     const c = scr.get(id)!;
     if (c.x < -200 || c.y < -50 || c.x > cam.width + 200 || c.y > cam.height + 50) continue;
+    // A box with its title inside needs no label but its ID when focused; a shrunk one is labelled as a round node.
+    if (screenBox(m, cam)?.lines && !isFocused(st, id)) continue;
     const pri = labelPriority(m, st);
     const r = nodeRadius(m) * cam.k;
     // Level of detail: the closer you zoom, the more labels show.
@@ -735,17 +818,20 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
   ctx.lineJoin = "round";
   ctx.strokeStyle = pal.bg;
   for (const { m, pri, focus, c } of candidates) {
-    const r = screenRadius(m, cam);
+    const nb = screenBox(m, cam);
+    // A box with its title inside shows only its ID below; a shrunk one its label below as a round node does.
+    const r = nb ? nb.hh : screenRadius(m, cam);
     const big = pri === 1;
     const font = `${big ? "600 13px" : m.satelliteOf ? "10.5px" : "11.5px"} system-ui, sans-serif`;
     const max = big ? 40 : 32;
-    const text = m.node.title.length > max ? m.node.title.slice(0, max - 1).trimEnd() + "…" : m.node.title;
-    const w = textWidth(ctx, font, text);
+    const text = nb?.lines ? "" : m.node.title.length > max ? m.node.title.slice(0, max - 1).trimEnd() + "…" : m.node.title;
+    const w = text ? textWidth(ctx, font, text) : 0;
     // The selected or hovered node gets its ID to the right, as in the session tabs; the title stays put (aim-fal.35).
-    const suffix = focus ? ` (${m.node.id})` : "";
+    const suffix = focus ? (text ? ` (${m.node.id})` : m.node.id) : "";
     const sw = suffix ? textWidth(ctx, font, suffix) : 0;
     const row = labelRow(r, big);
-    const box: [number, number, number, number] = [c.x - w / 2 - 2, c.y + row.top, c.x + w / 2 + sw + 2, c.y + row.bottom];
+    const left = text ? c.x - w / 2 : c.x - sw / 2;
+    const box: [number, number, number, number] = [left - 2, c.y + row.top, left + w + sw + 2, c.y + row.bottom];
     const hit = (k: number) => grid.get(k)?.some((q) => box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1]);
     if (!focus && cells(box, hit)) continue;
     cells(box, (k) => {
@@ -759,14 +845,18 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
     const muted = st.hovered !== m.node.id && (m.visual === "done" || m.visual === "deferred");
     ctx.globalAlpha = (scene.alpha.get(m.node.id) ?? 1) * (muted ? 0.7 : 1) * (m.faded && !focus ? 0.45 : 1);
     ctx.textAlign = "center";
-    ctx.strokeText(text, c.x, box[1]);
-    ctx.fillStyle = muted ? pal.textMuted : pal.text;
-    ctx.fillText(text, c.x, box[1]);
+    if (text) {
+      ctx.strokeText(text, c.x, box[1]);
+      ctx.fillStyle = muted ? pal.textMuted : pal.text;
+      ctx.fillText(text, c.x, box[1]);
+    }
     if (suffix) {
+      // Beside the title; alone, centred below its box.
+      const sx = text ? c.x + w / 2 : c.x - sw / 2;
       ctx.textAlign = "left";
-      ctx.strokeText(suffix, c.x + w / 2, box[1]);
+      ctx.strokeText(suffix, sx, box[1]);
       ctx.fillStyle = pal.textMuted;
-      ctx.fillText(suffix, c.x + w / 2, box[1]);
+      ctx.fillText(suffix, sx, box[1]);
     }
   }
   ctx.globalAlpha = 1;
