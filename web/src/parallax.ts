@@ -7,7 +7,7 @@ import type { Point } from "./layout";
 
 /** How far behind the nodes the dot grid lies: it pans at 1 - PARALLAX of the speed of the nodes and zooms by the
  *  power 1 - PARALLAX of their zoom. */
-export const PARALLAX = 0.2;
+export const PARALLAX = 0.5; // Anders, after trying 0, 0.2 and 0.5: "At least .5"
 /** Where the project bases lie between the nodes (0) and the grid (1). They have to stay round their nodes (their
  *  rim is only 30 units out), so they lie just behind the nodes. */
 const BASE_DEPTH = 0.08;
