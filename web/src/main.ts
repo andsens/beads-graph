@@ -31,7 +31,13 @@ const octx = overlay.getContext("2d")!;
 const sprites = new Sprites(document.getElementById("moving")!);
 const cam = new Camera();
 const scene = new Scene();
-const state: RenderState = { sessions: new Map(), attention: new Attention(), quiet: (key) => quietRings.has(key) };
+const state: RenderState = {
+  sessions: new Map(),
+  attention: new Attention(),
+  quiet: (key) => quietRings.has(key),
+  elevation: params.elevation,
+  crossings: params.crossings,
+};
 let sessions: Session[] = [];
 let dirty = true;
 let frameRequested = false;

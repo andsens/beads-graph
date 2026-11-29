@@ -1,0 +1,365 @@
+// Depth that carries meaning, two trials (aim-fal.57, aim-fal.58; the camera parallax of aim-e2ux carried none).
+//
+// Elevation: nodes with a running or waiting session lift off the ground: a soft shadow under them, deeper for
+// waiting (it needs you) than for running. The shadows are blurred once per size into small canvases and stamped
+// with drawImage; a canvas shadow blur on every frame would cost the blur each time.
+//
+// Crossings: where two drawn edges cross, the one below breaks around the one above with a small gap, as in a knot
+// diagram; an edge that runs through a box it does not end at breaks around the box, so it passes under it. Which
+// segments may cross or run through a box is worked out in layout units once per layout (a grid over the segments
+// and the node boxes); each frame only checks those candidates on screen and cuts the gaps.
+import type { Point } from "./layout";
+import type { Box } from "./boxes";
+
+// --- Elevation ------------------------------------------------------------------------------------------------
+
+/** 0 flat, 1 running, 2 waiting. */
+export type Lift = 0 | 1 | 2;
+
+/** How a lifted node casts its shadow, in CSS pixels at a box of full size: the drop below the node, the blur, how much
+ *  wider than the node, and the opacity by theme. Smaller boxes (zoomed out) get a drop and blur in proportion to their half height. */
+const LIFT = {
+  1: { drop: 6, blur: 9, spread: 1, light: 0.3, dark: 0.75 },
+  2: { drop: 10, blur: 14, spread: 2, light: 0.4, dark: 0.9 },
+} as const;
+/** Drop and blur as a share of the half height of the box, at most the values above. */
+const LIFT_SHARE = { 1: 0.32, 2: 0.52 } as const;
+/** Below this half height (a box) or radius (a diamond) on screen, no shadow: too small to read as lifted. */
+const LIFT_MIN = 3;
+
+const shadowCache = new Map<string, { canvas: HTMLCanvasElement; pad: number }>();
+
+/** The shadow of the node outline (a box, or a diamond of half diagonal `d`) under a node lifted by `lift`, drawn
+ *  on `ctx` with `alpha`. */
+export function drawShadow(ctx: CanvasRenderingContext2D, c: Point, box: Box | undefined, d: number, lift: Lift, dark: boolean, alpha: number, dpr: number): void {
+  if (!lift || alpha <= 0.01) return;
+  const size = box ? box.hh : d * 0.8;
+  if (size < LIFT_MIN) return;
+  const spec = LIFT[lift];
+  const share = Math.min(1, (size * LIFT_SHARE[lift]) / spec.drop);
+  const drop = spec.drop * share;
+  const blur = Math.max(1, spec.blur * share);
+  // Quantised so a pan reuses the same sprite; a sprite per size and theme.
+  const q = (v: number) => Math.round(v * 2) / 2;
+  // A little wider than the node, so the shadow shows at its sides past the status ring.
+  const grow = spec.spread * share;
+  const hw = q((box ? box.hw : d) + grow), hh = q((box ? box.hh : d) + grow);
+  const key = `${box ? "b" : "d"}|${hw}|${hh}|${q(blur)}|${lift}|${dark ? 1 : 0}|${dpr}`;
+  let s = shadowCache.get(key);
+  if (!s) {
+    if (shadowCache.size > 300) shadowCache.clear();
+    const pad = Math.ceil(q(blur) * 2 + 2);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil((2 * hw + 2 * pad) * dpr);
+    canvas.height = Math.ceil((2 * hh + 2 * pad) * dpr);
+    const g = canvas.getContext("2d")!;
+    // The shape itself far off the canvas, its shadow thrown onto it: a blurred silhouette without the shape.
+    const off = 10000;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.shadowColor = `rgba(0,0,0,${dark ? spec.dark : spec.light})`;
+    g.shadowBlur = q(blur) * dpr;
+    g.shadowOffsetX = off * dpr;
+    g.fillStyle = "#000";
+    g.beginPath();
+    const cx = pad + hw - off, cy = pad + hh;
+    if (box) g.roundRect(cx - hw, cy - hh, 2 * hw, 2 * hh, Math.min(4, hh));
+    else {
+      g.moveTo(cx, cy - hh);
+      g.lineTo(cx + hw, cy);
+      g.lineTo(cx, cy + hh);
+      g.lineTo(cx - hw, cy);
+      g.closePath();
+    }
+    g.fill();
+    s = { canvas, pad };
+    shadowCache.set(key, s);
+  }
+  const prev = ctx.globalAlpha;
+  ctx.globalAlpha = prev * alpha;
+  ctx.drawImage(s.canvas, c.x - hw - s.pad, c.y - hh - s.pad + drop, s.canvas.width / dpr, s.canvas.height / dpr);
+  ctx.globalAlpha = prev;
+}
+
+// --- Crossings ------------------------------------------------------------------------------------------------
+
+/** An edge as drawn this frame: its polyline on screen (after the cuts at its ends), how it ranks for over and under,
+ *  its line width, and the nodes it joins. */
+export interface Stroke {
+  key: string;
+  line: Point[];
+  rank: number;
+  width: number;
+  a: string;
+  b: string;
+  /** Pixels at the end of the line that stay whole (the arrow head). */
+  keepEnd: number;
+}
+
+/** An edge in layout units, for the index: its key, the polyline in the order it is drawn, the nodes it joins. */
+export interface WorldEdge {
+  key: string;
+  pts: Point[];
+  a: string;
+  b: string;
+}
+
+/** A node shape for the index (layout units) or on screen (pixels): a box of half extents, or a diamond of half
+ *  diagonal `d`. */
+export interface Shape {
+  c: Point;
+  hw: number;
+  hh: number;
+  diamond: boolean;
+}
+
+/** Gap between an edge and what it passes under, in CSS pixels on either side. */
+const GAP = 2.5;
+/** Crossings flatter than this (sine of the angle, about 15°) get no gap: the gap would run long along the line. */
+const MIN_SIN = 0.26;
+
+interface Cand {
+  other: string;
+  i: number;
+  j: number;
+}
+
+export class CrossingIndex {
+  /** Per edge: the edges whose segments cross its segments in layout units (each pair stored on both). */
+  cross = new Map<string, Cand[]>();
+  /** Per edge: the nodes a segment runs through, by segment index. */
+  through = new Map<string, { i: number; node: string }[]>();
+  /** What it was built from. */
+  version = -1;
+  model?: object;
+  /** Time the last build took, in ms (for measuring). */
+  buildMs = 0;
+
+  build(edges: WorldEdge[], shapes: Map<string, Shape>): void {
+    const t0 = performance.now();
+    this.cross = new Map();
+    this.through = new Map();
+    // Segments into the grid cells they pass through; each new one tested against those already in its cells. Two
+    // segments that cross share the cell of their crossing, a segment through a box a cell of the box.
+    type Seg = { e: number; i: number; p: Point; q: Point };
+    const grid = new Map<number, Seg[]>();
+    edges.forEach((e, ei) => {
+      for (let i = 0; i + 1 < e.pts.length; i++) {
+        const p = e.pts[i]!, q = e.pts[i + 1]!;
+        const seg: Seg = { e: ei, i, p, q };
+        cellsAlong(p, q, (k) => {
+          let l = grid.get(k);
+          if (!l) grid.set(k, (l = []));
+          for (const o of l) {
+            if (o.e === ei) continue;
+            const x = intersect(o.p, o.q, p, q);
+            if (!x) continue;
+            // Counted once, in the cell where they cross (two segments share more cells than that one).
+            const at = { x: o.p.x + (o.q.x - o.p.x) * x[0], y: o.p.y + (o.q.y - o.p.y) * x[0] };
+            if (cellKey(Math.floor(at.x / CELL), Math.floor(at.y / CELL)) !== k) continue;
+            const f = edges[o.e]!;
+            // Where they meet at a node they share, or inside a node either ends at, is no crossing.
+            if (contains(shapes.get(e.a), at, 1) || contains(shapes.get(e.b), at, 1) || contains(shapes.get(f.a), at, 1) || contains(shapes.get(f.b), at, 1)) continue;
+            push(this.cross, e.key, { other: f.key, i, j: o.i });
+            push(this.cross, f.key, { other: e.key, i: o.i, j: i });
+          }
+          l.push(seg);
+        });
+      }
+    });
+    // Node boxes into a grid of their own, by the cells they cover; each segment checked against the boxes in the
+    // cells it passes through.
+    const nodes = new Map<number, [string, Shape][]>();
+    for (const [id, sh] of shapes) {
+      for (let cx = Math.floor((sh.c.x - sh.hw) / CELL); cx <= Math.floor((sh.c.x + sh.hw) / CELL); cx++)
+        for (let cy = Math.floor((sh.c.y - sh.hh) / CELL); cy <= Math.floor((sh.c.y + sh.hh) / CELL); cy++) {
+          const k = cellKey(cx, cy);
+          const l = nodes.get(k);
+          if (l) l.push([id, sh]);
+          else nodes.set(k, [[id, sh]]);
+        }
+    }
+    for (const e of edges) {
+      for (let i = 0; i + 1 < e.pts.length; i++) {
+        const p = e.pts[i]!, q = e.pts[i + 1]!;
+        const hit = new Set<string>();
+        cellsAlong(p, q, (k) => {
+          for (const [id, sh] of nodes.get(k) ?? []) {
+            if (id === e.a || id === e.b || hit.has(id)) continue;
+            hit.add(id);
+            if (clip(p, q, sh, 1)) push(this.through, e.key, { i, node: id });
+          }
+        });
+      }
+    }
+    this.buildMs = performance.now() - t0;
+  }
+
+  /** The strokes cut into pieces: each broken where a stroke above it crosses, and where it runs through a node
+   *  (`shapeOf` gives a node shape on screen). Which of two lies above goes by rank, then key (`above`). */
+  cut(strokes: Stroke[], shapeOf: (id: string) => Shape | undefined): Map<Stroke, Point[][]> {
+    const byKey = new Map<string, Stroke>();
+    for (const s of strokes) byKey.set(s.key, s);
+    const out = new Map<Stroke, Point[][]>();
+    for (const s of strokes) {
+      const gaps: [number, number][] = [];
+      const n = s.line.length;
+      // Arc length to the start of each segment.
+      const at: number[] = [0];
+      for (let i = 1; i < n; i++) at.push(at[i - 1]! + Math.hypot(s.line[i]!.x - s.line[i - 1]!.x, s.line[i]!.y - s.line[i - 1]!.y));
+      const len = at[n - 1]!;
+      for (const c of this.cross.get(s.key) ?? []) {
+        const o = byKey.get(c.other);
+        if (!o || !above(o, s) || c.i + 1 >= n || c.j + 1 >= o.line.length) continue;
+        const p = s.line[c.i]!, q = s.line[c.i + 1]!, u = o.line[c.j]!, v = o.line[c.j + 1]!;
+        const x = intersect(p, q, u, v);
+        if (!x) continue;
+        const pt = { x: p.x + (q.x - p.x) * x[0], y: p.y + (q.y - p.y) * x[0] };
+        if ([s.a, s.b, o.a, o.b].some((id) => contains(shapeOf(id), pt, 2))) continue;
+        const l1 = Math.hypot(q.x - p.x, q.y - p.y), l2 = Math.hypot(v.x - u.x, v.y - u.y);
+        const sin = Math.abs(((q.x - p.x) * (v.y - u.y) - (q.y - p.y) * (v.x - u.x)) / (l1 * l2 || 1));
+        if (sin < MIN_SIN) continue;
+        const half = (o.width / 2 + GAP) / sin;
+        const m = at[c.i]! + l1 * x[0];
+        gaps.push([m - half, m + half]);
+      }
+      for (const t of this.through.get(s.key) ?? []) {
+        if (t.i + 1 >= n) continue;
+        const sh = shapeOf(t.node);
+        if (!sh) continue;
+        const p = s.line[t.i]!, q = s.line[t.i + 1]!;
+        const r = clip(p, q, sh, GAP + s.width / 2);
+        if (!r) continue;
+        const l1 = at[t.i + 1]! - at[t.i]!;
+        gaps.push([at[t.i]! + l1 * r[0], at[t.i]! + l1 * r[1]]);
+      }
+      if (!gaps.length) {
+        out.set(s, [s.line]);
+        continue;
+      }
+      // Merged, and kept off the end that carries the arrow.
+      gaps.sort((g, h) => g[0] - h[0]);
+      const merged: [number, number][] = [];
+      for (const g of gaps) {
+        g[1] = Math.min(g[1], len - s.keepEnd);
+        if (g[1] <= g[0]) continue;
+        const last = merged[merged.length - 1];
+        if (last && g[0] <= last[1]) last[1] = Math.max(last[1], g[1]);
+        else merged.push([g[0], g[1]]);
+      }
+      out.set(s, pieces(s.line, at, merged));
+    }
+    return out;
+  }
+}
+
+/** Whether stroke `o` lies above stroke `s`: the higher rank, and between equals the smaller key. */
+function above(o: Stroke, s: Stroke): boolean {
+  return o.rank > s.rank || (o.rank === s.rank && o.key < s.key);
+}
+
+/** Grid cells for the index, in layout units (a task box is 60 wide). */
+const CELL = 100;
+
+function cellKey(cx: number, cy: number): number {
+  return (cx + 32768) * 65536 + (cy + 32768);
+}
+
+/** Calls `f` with the key of every grid cell segment pq passes through, in order (Amanatides and Woo). */
+function cellsAlong(p: Point, q: Point, f: (k: number) => void): void {
+  let cx = Math.floor(p.x / CELL), cy = Math.floor(p.y / CELL);
+  const ex = Math.floor(q.x / CELL), ey = Math.floor(q.y / CELL);
+  const dx = q.x - p.x, dy = q.y - p.y;
+  const sx = Math.sign(dx), sy = Math.sign(dy);
+  const tdx = sx ? CELL / Math.abs(dx) : Infinity, tdy = sy ? CELL / Math.abs(dy) : Infinity;
+  let tx = sx ? ((sx > 0 ? (cx + 1) * CELL : cx * CELL) - p.x) / dx : Infinity;
+  let ty = sy ? ((sy > 0 ? (cy + 1) * CELL : cy * CELL) - p.y) / dy : Infinity;
+  f(cellKey(cx, cy));
+  for (let guard = 0; (cx !== ex || cy !== ey) && guard < 100000; guard++) {
+    if (tx < ty) {
+      tx += tdx;
+      cx += sx;
+    } else {
+      ty += tdy;
+      cy += sy;
+    }
+    f(cellKey(cx, cy));
+  }
+}
+
+function push<T>(m: Map<string, T[]>, k: string, v: T): void {
+  const l = m.get(k);
+  if (l) l.push(v);
+  else m.set(k, [v]);
+}
+
+/** Where segments pq and uv cross, as fractions along each; undefined when they don't (or are parallel). */
+function intersect(p: Point, q: Point, u: Point, v: Point): [number, number] | undefined {
+  const rx = q.x - p.x, ry = q.y - p.y, sx = v.x - u.x, sy = v.y - u.y;
+  const den = rx * sy - ry * sx;
+  if (Math.abs(den) < 1e-9) return undefined;
+  const wx = u.x - p.x, wy = u.y - p.y;
+  const t = (wx * sy - wy * sx) / den;
+  const s = (wx * ry - wy * rx) / den;
+  return t > 0 && t < 1 && s > 0 && s < 1 ? [t, s] : undefined;
+}
+
+/** Whether point `p` lies inside the shape grown by `grow`. */
+function contains(sh: Shape | undefined, p: Point, grow: number): boolean {
+  if (!sh) return false;
+  const dx = Math.abs(p.x - sh.c.x), dy = Math.abs(p.y - sh.c.y);
+  if (sh.diamond) return dx + dy <= sh.hw + grow * Math.SQRT2;
+  return dx <= sh.hw + grow && dy <= sh.hh + grow;
+}
+
+/** The part of segment pq inside the shape grown by `grow`, as fractions [t0, t1] along it (Liang-Barsky; a diamond
+ *  in coordinates turned by 45°). Undefined when it misses. */
+function clip(p: Point, q: Point, sh: Shape, grow: number): [number, number] | undefined {
+  let ax = p.x - sh.c.x, ay = p.y - sh.c.y, dx = q.x - p.x, dy = q.y - p.y;
+  let hx: number, hy: number;
+  if (sh.diamond) {
+    [ax, ay, dx, dy] = [ax + ay, ax - ay, dx + dy, dx - dy];
+    hx = hy = sh.hw + grow * Math.SQRT2;
+  } else {
+    hx = sh.hw + grow;
+    hy = sh.hh + grow;
+  }
+  let t0 = 0, t1 = 1;
+  for (const [d, a, h] of [[dx, ax, hx], [dy, ay, hy]] as const) {
+    if (Math.abs(d) < 1e-12) {
+      if (Math.abs(a) > h) return undefined;
+      continue;
+    }
+    let lo = (-h - a) / d, hi = (h - a) / d;
+    if (lo > hi) [lo, hi] = [hi, lo];
+    t0 = Math.max(t0, lo);
+    t1 = Math.min(t1, hi);
+    if (t0 >= t1) return undefined;
+  }
+  return [t0, t1];
+}
+
+/** The polyline with the arc-length intervals `gaps` (sorted, disjoint) cut out. */
+function pieces(line: Point[], at: number[], gaps: [number, number][]): Point[][] {
+  const pointAt = (m: number): Point => {
+    let i = 1;
+    while (i < at.length - 1 && at[i]! < m) i++;
+    const l = at[i]! - at[i - 1]! || 1;
+    const t = Math.max(0, Math.min(1, (m - at[i - 1]!) / l));
+    const p = line[i - 1]!, q = line[i]!;
+    return { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t };
+  };
+  const out: Point[][] = [];
+  const len = at[at.length - 1]!;
+  let from = 0;
+  for (const [g0, g1] of [...gaps, [len + 1, len + 1] as [number, number]]) {
+    const to = Math.min(g0, len);
+    if (to - from > 0.5) {
+      const piece = [pointAt(from)];
+      for (let i = 1; i < line.length - 1; i++) if (at[i]! > from && at[i]! < to) piece.push(line[i]!);
+      piece.push(pointAt(to));
+      out.push(piece);
+    }
+    from = Math.max(from, g1);
+  }
+  return out;
+}

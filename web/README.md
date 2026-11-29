@@ -57,6 +57,21 @@ the bands on the canvas edge towards those out of view, is on small canvases of 
 each holds one period of its animation as frames under each other, played by a stepped transform animation that the
 compositor runs, 25 to 40 ms a frame. While the camera or the nodes move they are drawn live every frame, as before.
 
+Depth that carries meaning, two trials (`src/depth.ts`); each has a switch in the URL to compare:
+
+- Elevation (aim-fal.57, `?elevation=0` turns it off): a node with a running session casts a soft shadow, one with a
+  waiting session a deeper one (it needs you); everything else lies flat. The shadow drops 6 px with a 9 px blur
+  (running) or 10 px with 14 px (waiting) under a box of full size, less on smaller ones, none below 3 px half
+  height, and fades with the rings as the blobs come in. Each size is blurred once into a small canvas and stamped
+  with `drawImage`, so a frame pays no blur.
+- Crossings (aim-fal.58, `?crossings=0` turns it off): where two drawn edges cross, the one below breaks with a gap
+  of 2.5 px on either side of the one above, as in a knot diagram; crossings flatter than about 15° get none. Above:
+  an edge at the hovered or selected node, then one in the scope over a dim one, then blocks over parent links over
+  related; between equals the smaller edge key. An edge that runs through a box or diamond it doesn't end at breaks
+  2.5 px out from it, so it passes under. Routed edges included; the arrow head stays whole. Which segments cross or
+  run through a node is worked out in layout units once per layout change (a grid walk, about 6 ms on the real store);
+  each frame checks only those candidates on screen.
+
 Edge ends (aim-fal.51): at the hovered or selected node, each of its edges (parent links, blocks, and the related ones
 that show there) gets a knob, a dot of radius 3.5 px in the edge colour with a rim of the background, 14 px out along
 the edge from the outline, past an arrow head. One knob per node at the other end; none on a box under 6 px half

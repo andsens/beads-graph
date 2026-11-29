@@ -246,6 +246,8 @@ show the open notes as pins. Without `--dev` neither endpoint exists (404), and 
 | `focus` | an issue ID to fly to and open (below) | — |
 | `theme` | `light`, `dark` | the browser's `prefers-color-scheme` |
 | `me` | the name "waits on me" matches against `assignee` | `anders` |
+| `elevation` | `0` turns off the shadows under nodes with a running or waiting session (a trial, aim-fal.57) | on |
+| `crossings` | `0` turns off the gaps where an edge passes under another edge or under a box (a trial, aim-fal.58) | on |
 
 The view's URL is its deep link: the view keeps `scope`, `repo`, `id` and `focus` in its own address
 (`history.replaceState`) as you navigate, so a copied URL opens the same view on the same node. A host turns that into

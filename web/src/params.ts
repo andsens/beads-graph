@@ -11,6 +11,9 @@ export interface ViewParams {
   focus?: string;
   theme?: ThemeMode;
   me: string;
+  /** Trials of depth that carries meaning (aim-fal.57, aim-fal.58): `elevation=0`, `crossings=0` turn them off. */
+  elevation: boolean;
+  crossings: boolean;
 }
 
 export function readParams(search: string): ViewParams {
@@ -25,6 +28,8 @@ export function readParams(search: string): ViewParams {
     focus: q.get("focus") || undefined,
     theme: theme === "light" || theme === "dark" ? theme : undefined,
     me: q.get("me") || "anders",
+    elevation: q.get("elevation") !== "0",
+    crossings: q.get("crossings") !== "0",
   };
 }
 

@@ -11,6 +11,7 @@ import type { Attention } from "./attention";
 import type { Note } from "./dev";
 import type { Motion, Rect, Sprites } from "./sprites";
 import { boxAt, boxFont, boxIsBig, boxPath, isBox, lineHeight, rimAlong, type Box } from "./boxes";
+import { CrossingIndex, drawShadow, type Lift, type Shape, type Stroke, type WorldEdge } from "./depth";
 
 export interface RenderState {
   selected?: string;
@@ -35,6 +36,10 @@ export interface RenderState {
   hoveredFrame?: string;
   /** The edge end under the pointer (aim-fal.51): its knob at `node` grows and names `far`, where a click flies. */
   hoveredEnd?: { node: string; far: string };
+  /** Running and waiting nodes cast a shadow (aim-fal.57); `?elevation=0` turns it off. */
+  elevation?: boolean;
+  /** Edges break where one crosses under another or under a box (aim-fal.58); `?crossings=0` turns it off. */
+  crossings?: boolean;
 }
 
 /** Radius in layout units: of a decision, half the diagonal of its diamond over 1.25; of a box, a size for the
@@ -219,13 +224,13 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
 
   // Tree spokes: parent to child, faint, one path; those with an end outside the scope dim, in a second one. Spokes
   // at the hovered or selected node are emphasised (aim-fal.37): the solid edge colour, thicker, in passes of their own.
-  ctx.setLineDash([]);
+  // Gathered first and stroked after the graph edges are gathered too, so either can break where it passes under the
+  // other (aim-fal.58).
+  const spokeGroups: { hot: boolean; dim: boolean; strokes: Stroke[] }[] = [];
   for (const hot of [false, true]) {
-    ctx.strokeStyle = hot ? pal.edgeBlocks : pal.edgeTree;
-    ctx.lineWidth = hot ? HOT_WIDTH : 1;
     for (const dimPass of [false, true]) {
-      ctx.globalAlpha = (dimPass ? DIM : 1) * (hot ? HOT_SPOKE_ALPHA : 1);
-      ctx.beginPath();
+      const strokes: Stroke[] = [];
+      spokeGroups.push({ hot, dim: dimPass, strokes });
       for (const id of order) {
         const m = model.nodes.get(id)!;
         if (!m.parent || m.satelliteOf || m.faded || scene.baseIds.has(m.parent)) continue;
@@ -234,11 +239,12 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
         const a = S(m.parent);
         const b = S(id);
         // A parent link is the edge child -> parent in graph JSON: its route runs from the child.
-        const via = scene.routes.get(routeKey(id, m.parent));
+        const key = routeKey(id, m.parent);
+        const via = scene.routes.get(key);
+        const stroke = { key: `p|${key}`, rank: edgeRank(hot, dimPass, 2), width: hot ? HOT_WIDTH : 1, a: m.parent, b: id, keepEnd: 0 };
         if (!via) {
           if (!segVisible(a, b)) continue;
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
+          strokes.push({ ...stroke, line: [a, b] });
           continue;
         }
         const pts = polyline(a, via.map((p) => cam.toScreen(p)).reverse(), b);
@@ -247,19 +253,16 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
         const n = pts.length;
         pts[0] = attach(a, screenBox(model.nodes.get(m.parent)!, cam), pts[1]!).at;
         pts[n - 1] = attach(b, screenBox(m, cam), pts[n - 2]!).at;
-        trace(ctx, pts);
+        strokes.push({ ...stroke, line: pts });
       }
-      ctx.stroke();
     }
   }
-  ctx.globalAlpha = 1;
-  ctx.lineWidth = 1;
 
   // Graph edges: blocks solid with an arrow towards the dependent (work flows outwards), the rest dashed and only at
   // the selected or hovered node (aim-fal.22: they carry the least structure and made most of the clutter).
   // Those at the hovered or selected node are emphasised (aim-fal.37): fully opaque (within their fade or dimming)
   // and thicker. Batched into one path per style and opacity.
-  const groups = new Map<string, { blocks: boolean; hot: boolean; alpha: number; lines: Point[][]; arrows: number[] }>();
+  const groups = new Map<string, { blocks: boolean; hot: boolean; alpha: number; lines: Stroke[]; arrows: number[] }>();
   for (const e of model.edges) {
     if (e.type === "parent-child") continue;
     if (e.type !== "blocks" && !isFocused(st, e.from) && !isFocused(st, e.to)) continue;
@@ -309,7 +312,16 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const key = `${blocks ? 1 : 0}|${hot ? 1 : 0}|${al}`;
     let g = groups.get(key);
     if (!g) groups.set(key, (g = { blocks, hot, alpha: al, lines: [], arrows: [] }));
-    g.lines.push(line);
+    const dimmed = !!(from.dim || to.dim);
+    g.lines.push({
+      key: `${e.type}|${routeKey(e.from, e.to)}`,
+      line,
+      rank: edgeRank(hot, dimmed, blocks ? 3 : 1),
+      width: hot ? (blocks ? HOT_WIDTH + 0.4 : HOT_WIDTH) : 1,
+      a: e.to,
+      b: e.from,
+      keepEnd: blocks ? 10 : 0,
+    });
     const end = line[line.length - 1]!, prev = line[line.length - 2]!;
     const dx = end.x - prev.x, dy = end.y - prev.y;
     const len = Math.hypot(dx, dy);
@@ -319,6 +331,24 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
       g.arrows.push(ex, ey, ex - ux * 8 - uy * 4, ey - uy * 8 + ux * 4, ex - ux * 8 + uy * 4, ey - uy * 8 - ux * 4);
     }
   }
+  // Where edges cross, the lower breaks around the upper; an edge breaks around a box it runs through (aim-fal.58).
+  const all = [...spokeGroups.flatMap((g) => g.strokes), ...[...groups.values()].flatMap((g) => g.lines)];
+  const cut = st.crossings ? crossingsFor(scene).cut(all, (id) => screenShape(model.nodes.get(id), S(id), cam, scene)) : undefined;
+  const traceAll = (strokes: Stroke[]) => {
+    for (const s of strokes) for (const piece of cut?.get(s) ?? [s.line]) trace(ctx, piece);
+  };
+  ctx.setLineDash([]);
+  for (const g of spokeGroups) {
+    if (!g.strokes.length) continue;
+    ctx.strokeStyle = g.hot ? pal.edgeBlocks : pal.edgeTree;
+    ctx.lineWidth = g.hot ? HOT_WIDTH : 1;
+    ctx.globalAlpha = (g.dim ? DIM : 1) * (g.hot ? HOT_SPOKE_ALPHA : 1);
+    ctx.beginPath();
+    traceAll(g.strokes);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = 1;
   for (const g of groups.values()) {
     ctx.globalAlpha = g.alpha;
     const quietBlocks = g.blocks && !g.hot;
@@ -326,7 +356,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     ctx.lineWidth = g.hot ? (g.blocks ? HOT_WIDTH + 0.4 : HOT_WIDTH) : 1;
     ctx.setLineDash(g.blocks || st.moving ? [] : [4, 4]);
     ctx.beginPath();
-    for (const line of g.lines) trace(ctx, line);
+    traceAll(g.lines);
     ctx.stroke();
     if (g.arrows.length) {
       ctx.setLineDash([]);
@@ -343,6 +373,22 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   }
   ctx.setLineDash([]);
   ctx.globalAlpha = 1;
+
+  // Shadows under the nodes with a running or waiting session (aim-fal.57), fading out with the rings as the blobs
+  // come in. Under every node, so a lifted node casts no shadow over its neighbours' boxes.
+  if (st.elevation && ringMix > 0.01) {
+    const dpr = window.devicePixelRatio || 1;
+    const dark = pal === palettes.dark;
+    for (const [id, list] of st.sessions) {
+      const m = model.nodes.get(id);
+      const lift = liftOf(list);
+      if (!m || !lift || scene.baseIds.has(id) || !scr.has(id)) continue;
+      const c = S(id);
+      const box = screenBox(m, cam);
+      if (!onScreen(c, 50 + (box ? box.hw : 20))) continue;
+      drawShadow(ctx, c, box, screenRadius(m, cam) * 1.25, lift, dark, alpha(id) * ringMix, dpr);
+    }
+  }
 
   // Nodes. Tiny ones (zoomed out) as squares batched by colour; the rest drawn in full.
   const tiny = new Map<string, number[]>();
@@ -425,6 +471,78 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
 
 /** The blob layer and its cache. */
 const blobs = new Blobs(document.getElementById("blobs")!);
+
+/** How far a node lifts by its sessions (aim-fal.57): waiting (it needs you) above running; anything else flat. */
+export function liftOf(list: Session[] | undefined): Lift {
+  if (list?.some((s) => s.state === "waiting")) return 2;
+  if (list?.some((s) => s.state === "running")) return 1;
+  return 0;
+}
+
+/** Which of two crossing edges lies above (aim-fal.58): an emphasised edge (at the hovered or selected node) above
+ *  the rest, then one inside the scope above a dim one, then by kind: blocks above parent links above related. Ties
+ *  go by edge key (Stroke.key), so the choice is stable. */
+function edgeRank(hot: boolean, dim: boolean, kind: 1 | 2 | 3): number {
+  return (hot ? 100 : 0) + (dim ? 0 : 10) + kind;
+}
+
+/** A node shape on screen, for the gaps of edges that pass under it; none for a project root (drawn as its base). */
+function screenShape(m: ModelNode | undefined, c: Point | undefined, cam: Camera, scene: Scene): Shape | undefined {
+  if (!m || !c || scene.baseIds.has(m.node.id)) return undefined;
+  const box = screenBox(m, cam);
+  if (box) return { c, hw: box.hw, hh: box.hh, diamond: false };
+  const d = screenRadius(m, cam) * 1.25;
+  return { c, hw: d, hh: d, diamond: true };
+}
+
+const crossings = new CrossingIndex();
+
+/** The crossing index for the layout drawn now, built again when the graph or the layout changed. While nodes
+ *  move (a reflow) the last one stays: every candidate is checked on screen again, so a stale index can only miss a
+ *  gap, never cut a wrong one. */
+function crossingsFor(scene: Scene): CrossingIndex {
+  const model = scene.model!;
+  if (crossings.model === model && (crossings.version === scene.version || scene.busy)) return crossings;
+  const shapes = new Map<string, Shape>();
+  for (const [id, m] of model.nodes) {
+    const p = scene.pos.get(id);
+    if (!p || scene.baseIds.has(id)) continue;
+    const { hw, hh } = worldHalfSize(m);
+    shapes.set(id, { c: p, hw, hh, diamond: !isBox(m) });
+  }
+  const edges: WorldEdge[] = [];
+  const worldAnchor = (id: string, toward: Point): Point | undefined => {
+    const b = scene.bases.find((x) => x.id === id);
+    let best: Point | undefined, bestD = Infinity;
+    for (const [x, y] of b?.outline ?? []) {
+      const d = (x - toward.x) ** 2 + (y - toward.y) ** 2;
+      if (d < bestD) [best, bestD] = [{ x, y }, d];
+    }
+    return best;
+  };
+  const add = (key: string, from: string, to: string) => {
+    const a = scene.pos.get(to), b = scene.pos.get(from);
+    if (!a || !b) return;
+    const pts = polyline(a, scene.routes.get(routeKey(from, to))?.slice().reverse(), b);
+    if (scene.baseIds.has(to)) pts[0] = worldAnchor(to, pts[1]!) ?? pts[0]!;
+    if (scene.baseIds.has(from)) pts[pts.length - 1] = worldAnchor(from, pts[pts.length - 2]!) ?? pts[pts.length - 1]!;
+    edges.push({ key, pts, a: to, b: from });
+  };
+  // The same edges the scene may draw, whatever the focus: parent links and graph edges, in the order drawn.
+  for (const [id, m] of model.nodes) {
+    if (m.parent && !m.satelliteOf && !scene.baseIds.has(m.parent)) add(`p|${routeKey(id, m.parent)}`, id, m.parent);
+  }
+  for (const e of model.edges) {
+    if (e.type === "parent-child") continue;
+    const from = model.nodes.get(e.from), to = model.nodes.get(e.to);
+    if (!from || !to || onOwnBase(scene, e.from, to) || onOwnBase(scene, e.to, from)) continue;
+    add(`${e.type}|${routeKey(e.from, e.to)}`, e.from, e.to);
+  }
+  crossings.build(edges, shapes);
+  crossings.model = model;
+  crossings.version = scene.version;
+  return crossings;
+}
 
 /** How strong a base's icon shows, and the font of its title on the top edge. */
 const ICON_ALPHA = 0.2;
