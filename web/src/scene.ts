@@ -199,35 +199,32 @@ export class Scene {
     return { positions: Object.fromEntries(this.stored) };
   }
 
+  /** Bounds of the nodes in scope (of `ids`, else all); all of them when none is in scope. */
   bounds(ids?: Iterable<string>): [number, number, number, number] | undefined {
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const id of ids ?? this.pos.keys()) {
-      const p = this.pos.get(id);
-      if (!p || this.model?.nodes.get(id)?.hidden) continue;
-      x0 = Math.min(x0, p.x);
-      y0 = Math.min(y0, p.y);
-      x1 = Math.max(x1, p.x);
-      y1 = Math.max(y1, p.y);
-    }
-    return Number.isFinite(x0) ? [x0, y0, x1, y1] : undefined;
+    return boxOf(this.pos, ids, this.model) ?? boxOf(this.pos, ids);
   }
 
-  /** Bounds of where everything is headed, for framing before the reflow ends. */
+  /** Bounds of where the nodes in scope are headed, for framing before the reflow ends; all when none is in scope. */
   targetBounds(ids?: Iterable<string>): [number, number, number, number] | undefined {
     if (!this.model) return undefined;
     const pts = new Map<string, Point>();
     for (const id of this.drawOrder()) pts.set(id, this.target(id));
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const id of ids ?? pts.keys()) {
-      const p = pts.get(id);
-      if (!p || this.model.nodes.get(id)?.hidden) continue;
-      x0 = Math.min(x0, p.x);
-      y0 = Math.min(y0, p.y);
-      x1 = Math.max(x1, p.x);
-      y1 = Math.max(y1, p.y);
-    }
-    return Number.isFinite(x0) ? [x0, y0, x1, y1] : undefined;
+    return boxOf(pts, ids, this.model) ?? boxOf(pts, ids);
   }
+}
+
+/** The box around `points` (of `ids`, else all); with `model`, the nodes in scope only. */
+function boxOf(points: Map<string, Point>, ids?: Iterable<string>, model?: Model): [number, number, number, number] | undefined {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const id of ids ?? points.keys()) {
+    const p = points.get(id);
+    if (!p || model?.nodes.get(id)?.dim) continue;
+    x0 = Math.min(x0, p.x);
+    y0 = Math.min(y0, p.y);
+    x1 = Math.max(x1, p.x);
+    y1 = Math.max(y1, p.y);
+  }
+  return Number.isFinite(x0) ? [x0, y0, x1, y1] : undefined;
 }
 
 function round(v: number): number {

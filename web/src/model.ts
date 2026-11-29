@@ -20,8 +20,8 @@ export interface ModelNode {
   openDecision: boolean;
   /** Outside the system the view is about (scope=idea): context, drawn faded. Set by applyView. */
   faded: boolean;
-  /** Not in the current scope: laid out like the rest, not drawn. Set by applyView. */
-  hidden: boolean;
+  /** Outside the current scope: drawn very dim, still clickable (aim-fal.28). Set by applyView. */
+  dim: boolean;
 }
 
 export interface Model {
@@ -53,7 +53,7 @@ export function buildModel(g: Graph, me: string): Model {
       waitsOnMe: node.assignee === me && node.status !== "closed",
       openDecision: (node.labels ?? []).includes("open-decision"),
       faded: false,
-      hidden: false,
+      dim: false,
     });
   });
 

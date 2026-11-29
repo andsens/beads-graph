@@ -47,7 +47,7 @@ export function hitTest(scene: Scene, cam: Camera, sx: number, sy: number): stri
   for (let i = order.length - 1; i >= 0; i--) {
     const id = order[i]!;
     const p = scene.pos.get(id);
-    if (!p || model.nodes.get(id)!.hidden) continue;
+    if (!p) continue;
     const s = cam.toScreen(p);
     const d = Math.hypot(s.x - sx, s.y - sy);
     const r = screenRadius(model.nodes.get(id)!, cam) + 4;
@@ -72,6 +72,8 @@ function urgency(s: string): number {
 /** Below this screen radius a node is drawn as a plain square, batched by colour (level of detail). */
 const TINY = 2.6;
 const FADED = 0.3;
+/** Outside the scope (aim-fal.28): there for orientation, out of the way. */
+const DIM = 0.12;
 
 /** The scene: everything that stands still. Drawn only when something changed (camera, graph, positions,
  *  selection, sessions, theme); breathing and activity go on the overlay (renderOverlay). */
@@ -87,7 +89,10 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   const scr = new Map<string, Point>();
   for (const id of order) scr.set(id, cam.toScreen(scene.pos.get(id) ?? { x: 0, y: 0 }));
   const S = (id: string) => scr.get(id)!;
-  const alpha = (id: string) => (scene.alpha.get(id) ?? 1) * (model.nodes.get(id)?.faded ? FADED : 1);
+  const alpha = (id: string) => {
+    const m = model.nodes.get(id);
+    return (scene.alpha.get(id) ?? 1) * (m?.faded ? FADED : 1) * (m?.dim ? DIM : 1);
+  };
   const M = 60;
   const onScreen = (p: Point, pad = M) => p.x >= -pad && p.y >= -pad && p.x <= width + pad && p.y <= height + pad;
   const segVisible = (a: Point, b: Point) =>
@@ -95,20 +100,25 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
 
   ctx.lineWidth = 1;
 
-  // Tree spokes: parent to child, faint, one path.
+  // Tree spokes: parent to child, faint, one path; those with an end outside the scope dim, in a second one.
   ctx.strokeStyle = pal.edgeTree;
   ctx.setLineDash([]);
-  ctx.beginPath();
-  for (const id of order) {
-    const m = model.nodes.get(id)!;
-    if (!m.parent || m.satelliteOf || m.faded || m.hidden || model.nodes.get(m.parent)!.hidden) continue;
-    const a = S(m.parent);
-    const b = S(id);
-    if (!segVisible(a, b)) continue;
-    ctx.moveTo(a.x, a.y);
-    ctx.lineTo(b.x, b.y);
+  for (const dimPass of [false, true]) {
+    ctx.globalAlpha = dimPass ? DIM : 1;
+    ctx.beginPath();
+    for (const id of order) {
+      const m = model.nodes.get(id)!;
+      if (!m.parent || m.satelliteOf || m.faded) continue;
+      if ((m.dim || model.nodes.get(m.parent)!.dim) !== dimPass) continue;
+      const a = S(m.parent);
+      const b = S(id);
+      if (!segVisible(a, b)) continue;
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+    }
+    ctx.stroke();
   }
-  ctx.stroke();
+  ctx.globalAlpha = 1;
 
   // Graph edges: blocks solid with an arrow towards the dependent (work flows outwards), the rest dashed.
   // Batched into one path per style and opacity.
@@ -117,7 +127,6 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     if (e.type === "parent-child") continue;
     const from = model.nodes.get(e.from)!;
     const to = model.nodes.get(e.to)!;
-    if (from.hidden || to.hidden) continue;
     const a = S(e.to);
     const b = S(e.from);
     if (!segVisible(a, b)) continue;
@@ -170,7 +179,6 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   const tiny = new Map<string, number[]>();
   for (const id of order) {
     const m = model.nodes.get(id)!;
-    if (m.hidden) continue;
     const c = S(id);
     if (!onScreen(c, 50)) continue;
     const r = screenRadius(m, cam);
@@ -222,7 +230,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
 
   drawLabels(ctx, scene, cam, pal, st, scr);
   if (st.notes?.length) {
-    const shown = st.notes.filter((n) => (n.nodeId ? model.nodes.has(n.nodeId) && !model.nodes.get(n.nodeId)!.hidden : st.everything));
+    const shown = st.notes.filter((n) => (n.nodeId ? model.nodes.has(n.nodeId) && !model.nodes.get(n.nodeId)!.dim : st.everything));
     if (shown.length) drawNotes(ctx, scene, cam, pal, shown);
   }
 }
@@ -262,7 +270,7 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
 
   for (const id of scene.activeIds()) {
     const m = model.nodes.get(id)!;
-    if (m.hidden) continue;
+    if (m.dim) continue;
     const p = scene.pos.get(id);
     if (!p) continue;
     const c = cam.toScreen(p);
@@ -285,7 +293,7 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
     const act = activity(list);
     const m = model.nodes.get(id);
     const p = scene.pos.get(id);
-    if (!act || !m || m.hidden || !p) continue;
+    if (!act || !m || m.dim || !p) continue;
     fast = true;
     const c = cam.toScreen(p);
     const r = screenRadius(m, cam);
@@ -395,7 +403,7 @@ function drawEdgePulses(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera
     const m = model.nodes.get(id);
     const act = activity(list);
     const p = scene.pos.get(id);
-    if (!m || m.hidden || !act || !p) continue;
+    if (!m || m.dim || !act || !p) continue;
     const s = cam.toScreen(p);
     const margin = screenRadius(m, cam) + 8;
     if (s.x >= -margin && s.x <= w + margin && s.y >= -margin && s.y <= h + margin) continue;
@@ -640,7 +648,8 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
   const candidates: { m: ModelNode; pri: number; c: Point }[] = [];
   for (const id of scene.drawOrder()) {
     const m = model.nodes.get(id)!;
-    if (m.hidden) continue;
+    // Out of scope: no label, unless it is the selected node
+    if (m.dim && m.node.id !== st.selected) continue;
     const c = scr.get(id)!;
     if (c.x < -200 || c.y < -50 || c.x > cam.width + 200 || c.y > cam.height + 50) continue;
     const pri = labelPriority(m, st);

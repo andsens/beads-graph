@@ -71,7 +71,6 @@ const host = new Host({
     invalidate();
   },
   focus(nodeId) {
-    if (isHidden(nodeId)) return setView({ scope: "everything", focus: nodeId });
     focusOn(nodeId);
     params.focus = nodeId;
     writeParams(params);
@@ -84,7 +83,6 @@ const host = new Host({
 
 const panel = new Panel(document.getElementById("panel")!, host, {
   select(id) {
-    if (isHidden(id)) return setView({ scope: "everything", focus: id });
     select(id);
     centreOn(id);
   },
@@ -100,11 +98,6 @@ const panel = new Panel(document.getElementById("panel")!, host, {
 });
 
 const minimap = new Minimap(document.getElementById("minimap") as HTMLCanvasElement, cam, () => invalidate());
-
-/** In the graph but outside the current scope. */
-function isHidden(id: string): boolean {
-  return scene.model?.nodes.get(id)?.hidden ?? false;
-}
 
 function select(id: string | undefined): void {
   // The second click of a double click lands here too: selecting what is selected changes nothing.
@@ -261,17 +254,16 @@ let fallback: string | undefined;
 /** Why the repo scope of `repo` would show nothing useful: no issue belongs to it, or it is the repository that holds
  *  the issue store itself, whose scope is the whole graph. Undefined when it shows its part. */
 async function repoFallback(repo: string): Promise<string | undefined> {
-  const [ws, text] = await Promise.all([fetchWorkspace(), fetchGraphText(repo)]);
-  if (ws.repo === repo) return `${repo} holds the issue store`;
-  if ((JSON.parse(text) as Graph).nodes.length === 0) return `${repo} has no issues`;
-  return undefined;
+  const ws = await fetchWorkspace();
+  return ws.repo === repo ? `${repo} holds the issue store` : undefined;
 }
 
 async function load(first: boolean): Promise<void> {
   try {
     if (params.scope === "repo" && !params.repo) throw new Error("scope=repo needs a repo parameter (owner/name).");
     if (first && params.scope === "repo") {
-      // Opened as everything instead, the address following, so the camera and a reload are everything's too.
+      // The store's own repo opens as everything, the address following, so the camera and a reload are
+      // everything's too. A repo without issues stays: every node shows dim (aim-fal.28), the status line says why.
       fallback = await repoFallback(params.repo!);
       if (fallback) {
         params.scope = "everything";
@@ -299,21 +291,22 @@ async function load(first: boolean): Promise<void> {
     const model = buildModel(graph, params.me);
     if (params.scope === "idea") {
       const v = ideaView(model, params.id!);
-      applyView(model, v.visible, v.faded);
+      applyView(model, v.inScope, v.faded);
     } else if (repoPart) {
       applyView(model, new Set(repoPart.nodes.map((n) => n.id)));
+      if (repoPart.nodes.length === 0) fallback = `${params.repo} has no issues`;
     }
     scene.setModel(model, false);
     const resume = initial ? takeResume() : undefined;
     if (resume) {
       // Back from a dev-mode reload: the same camera and selection; scope and focus came back through the URL.
       cam.moveTo(resume.x, resume.y, resume.k, true);
-      if (resume.selected && model.nodes.has(resume.selected) && !model.nodes.get(resume.selected)!.hidden) state.selected = resume.selected;
+      if (resume.selected && model.nodes.has(resume.selected)) state.selected = resume.selected;
       initial = false;
     } else if (first) {
       // Where to look (aim-fal.15): focus in the URL, else where this view was left, else (the idea scope) its
       // sun, else everything fitted.
-      const shown = (id: string | undefined) => (id && model.nodes.has(id) && !model.nodes.get(id)!.hidden ? id : undefined);
+      const shown = (id: string | undefined) => (id && model.nodes.has(id) ? id : undefined);
       const focus = shown(params.focus);
       if (focus) focusOn(focus, initial);
       else if (stored) cam.moveTo(stored.x, stored.y, stored.zoom, initial);
@@ -326,7 +319,7 @@ async function load(first: boolean): Promise<void> {
     }
     cameraReady = true;
     writeParams(params);
-    if (state.selected && (!scene.model!.nodes.has(state.selected) || scene.model!.nodes.get(state.selected)!.hidden)) state.selected = undefined;
+    if (state.selected && !scene.model!.nodes.has(state.selected)) state.selected = undefined;
     refreshPanel();
     status();
     showError(undefined);
@@ -345,9 +338,11 @@ function showError(msg: string | undefined): void {
 function status(): void {
   const m = scene.model;
   const parts: string[] = [];
-  parts.push(params.scope === "repo" ? `repo ${params.repo ?? "?"}` : params.scope === "idea" ? `idea ${params.id ?? "?"}` : fallback ? `everything (${fallback})` : "everything");
+  const scope = params.scope === "repo" ? `repo ${params.repo ?? "?"}` : params.scope === "idea" ? `idea ${params.id ?? "?"}` : "everything";
+  parts.push(fallback ? `${scope} (${fallback})` : scope);
   state.everything = params.scope === "everything";
-  if (m) parts.push(`${[...m.nodes.values()].filter((n) => !n.hidden).length} issues`);
+  // The issues in scope; the rest are drawn dim (aim-fal.28)
+  if (m) parts.push(`${[...m.nodes.values()].filter((n) => !n.dim).length} issues`);
   parts.push(host.embedded ? (host.name ? `host: ${host.name}` : "host: waiting…") : "read-only");
   if (reorderNote && performance.now() < reorderNote.until) parts.push(reorderNote.text);
   document.getElementById("status")!.textContent = parts.join(" · ");

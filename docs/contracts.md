@@ -136,9 +136,9 @@ show the open notes as pins. Without `--dev` neither endpoint exists (404), and 
 
 | Parameter | Values | Default |
 |---|---|---|
-| `scope` | `everything`, `repo`, `idea` | `everything` |
+| `scope` | `everything`, `repo`, `idea`; a scope highlights its nodes and draws every other node very dim (Anders, aim-fal.28), and the status line counts the issues in scope. `repo` naming the repo of the issue store (`GET /api/workspace`) opens as `everything`; a repo without issues shows everything dim. The status line says which | `everything` |
 | `repo` | `<owner>/<name>`, with `scope=repo` | — |
-| `id` | an issue ID, with `scope=idea`: that issue's system alone (it as the sun, its descendants, and the nodes they share edges with, drawn faded) | — |
+| `id` | an issue ID, with `scope=idea`: that issue's system (it, its descendants, and the nodes they share edges with, faded); the rest dim | — |
 | `focus` | an issue ID to centre on | — |
 | `theme` | `light`, `dark` | the browser's `prefers-color-scheme` |
 | `me` | the name "waits on me" matches against `assignee` | `anders` |

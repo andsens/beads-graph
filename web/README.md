@@ -24,9 +24,12 @@ its URL), camera and selection (from sessionStorage), and positions (written bef
 
 - The view draws the stored layout and computes none of its own: agents place nodes through the core's MCP server
   (contract section 6), Anders drags them. One global layout (aim-y1f0): every scope shares the stored positions;
-  a scope only picks what shows and where the camera looks. `scope=idea&id=X` shows X, its descendants and their
-  decisions, plus every node that shares an edge with them, faded, and centres on X. `scope=repo` shows what
-  `GET /api/graph?repo=` returns.
+  a scope picks what is highlighted and where the camera looks, never what is drawn (aim-fal.28): every node shows,
+  those outside the scope very dim and without labels, still clickable. `scope=idea&id=X` highlights X, its
+  descendants and their decisions, with every node that shares an edge with them faded, and centres on X.
+  `scope=repo` highlights what `GET /api/graph?repo=` returns. The status line counts the issues in scope. The repo
+  that holds the issue store (`GET /api/workspace`) opens as everything; a repo without issues shows everything dim;
+  the status line says which.
 - A new node gets a spot beside its parent from the core within moments (`auto`, contract section 2). Until then the
   view draws it beside its parent, or the node it governs, at an angle from a hash of its ID, and never stores that.
 - Every change animates from where nodes were. The view sends only what it changed, with `PATCH /api/layout`, and

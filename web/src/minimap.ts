@@ -90,10 +90,10 @@ export class Minimap {
     const ty = (y: number) => (y - this.box[1]) * this.scale + this.oy;
     for (const [id, p] of scene.pos) {
       const m = model.nodes.get(id);
-      if (!m || m.hidden) continue;
+      if (!m) continue;
       ctx.fillStyle =
         m.visual === "active" ? pal.active : m.visual === "ready" ? pal.ready : m.visual === "done" ? pal.done : pal.waiting;
-      ctx.globalAlpha = (m.visual === "deferred" ? 0.4 : m.satelliteOf ? 0.5 : 0.9) * (m.faded ? 0.35 : 1);
+      ctx.globalAlpha = (m.visual === "deferred" ? 0.4 : m.satelliteOf ? 0.5 : 0.9) * (m.faded ? 0.35 : 1) * (m.dim ? 0.18 : 1);
       const r = !m.parent && m.children.length ? 2.5 : m.satelliteOf ? 0.8 : 1.4;
       ctx.fillRect(tx(p.x) - r, ty(p.y) - r, r * 2, r * 2);
     }
