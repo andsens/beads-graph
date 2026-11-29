@@ -217,6 +217,12 @@ describe("startSession", () => {
     expect(firstPrompt("aim-fal.4")).toContain("br show aim-fal.4");
   });
 
+  it("titles the agent with the issue title and the ID", async () => {
+    const fake = fakePaseo([[]]);
+    await startSession(fake.paseo, settings, { nodeId: "aim-fal.34", title: "Show where a placer is looking", workspaceId: "w1" });
+    expect(fake.workspaceCreate).toHaveBeenCalledWith(expect.objectContaining({ title: "Show where a placer is looking (aim-fal.34)" }));
+  });
+
   it("starts in the workspace of a directory, opened rather than made anew, with the mode", async () => {
     const fake = fakePaseo([[]]);
     await startSession(fake.paseo, { ...settings, modeId: "bypassPermissions" }, {

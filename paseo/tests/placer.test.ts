@@ -22,8 +22,11 @@ describe("placer prompts", () => {
     expect(placerPrompt({ kind: "reorder", scope: "repo:o/x" })).toContain(`{"repo": "o/x"}`);
     expect(placerPrompt({ kind: "reorder", scope: "everything" })).toContain(`{"all": true}`);
     expect(placerPrompt({ kind: "reorder", scope: "everything" })).toContain("layout_unplaced");
-    expect(placerTitle({ kind: "placement", ids: ["aim-1"] })).toBe("Place aim-1 in the graph");
-    expect(placerTitle({ kind: "placement", ids: ["a", "b"] })).toBe("Place 2 new nodes in the graph");
+    expect(placerTitle({ kind: "placement", ids: ["aim-1"] })).toBe("Placer (aim-1)");
+    expect(placerTitle({ kind: "placement", ids: ["a", "b", "c"] })).toBe("Placer (3 new nodes)");
+    expect(placerTitle({ kind: "reorder", scope: "idea:aim-fal" })).toBe("Placer (aim-fal)");
+    expect(placerTitle({ kind: "reorder", scope: "repo:o/x" })).toBe("Placer (o/x)");
+    expect(placerTitle({ kind: "reorder", scope: "everything" })).toBe("Placer (whole graph)");
     expect(jobKey({ kind: "reorder", scope: "everything" })).toBe("reorder:everything");
   });
 });

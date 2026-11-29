@@ -5,6 +5,7 @@ import {
   type Session,
 } from "../shared/contracts";
 import { type AgentLike, SessionIndex } from "./sessions";
+import { withId } from "./titles";
 
 /** The daemon's maximum page size for agent lists. */
 const PAGE_LIMIT = 200;
@@ -131,6 +132,8 @@ export function firstPrompt(nodeId: string): string {
 
 export interface StartInput {
   nodeId: string;
+  /** The issue title, for the agent title `<title> (<id>)`; without it the title is the bare ID. */
+  title?: string;
   workspaceId?: string;
   cwd?: string;
 }
@@ -159,7 +162,7 @@ export async function startSession(
 ): Promise<string> {
   const options = {
     config: agentConfig(settings),
-    title: input.nodeId,
+    title: withId(input.nodeId, input.title),
     prompt: firstPrompt(input.nodeId),
     labels: { [NODE_LABEL]: input.nodeId },
   };

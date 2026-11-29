@@ -11,6 +11,7 @@ import { DEFAULT_BINARY } from "./server/default-binary";
 import { Placers, followPlacement } from "./server/placer";
 import { repoFromRemote } from "./server/repo";
 import { skillInstructions } from "./server/skill";
+import { type TitleOf, issueTitles } from "./server/titles";
 import { ViewServer } from "./server/view-server";
 import {
   MCP_SERVER,
@@ -52,7 +53,8 @@ export default function contribute(server: PluginServerContext) {
     const paseo = (latest = context.paseo);
     const state = await settings.read();
     if (state.status !== "ready") throw new Error(`beads-graph settings: ${state.error}`);
-    return { sessionId: await startSession(paseo, state.values, input) };
+    const title = (await titles())(input.nodeId);
+    return { sessionId: await startSession(paseo, state.values, { ...input, title }) };
   });
 
   server.handle(sendMessageRpc, async ({ sessionId, text }, { paseo }) => {
@@ -84,6 +86,15 @@ export default function contribute(server: PluginServerContext) {
     }
     void syncPlacementMode(base, state.values.autoPlace);
     return url;
+  };
+
+  // Issue titles from the core, for naming the sessions the plugin starts on nodes. Without a core, none.
+  const titles = async (): Promise<TitleOf> => {
+    try {
+      return await issueTitles(new URL("./", await coreBase()).toString());
+    } catch {
+      return () => undefined;
+    }
   };
 
   // The core keeps the mode (contract section 2): where it puts new nodes follows the setting.

@@ -18,6 +18,7 @@ exists.
 | `shared/view.ts` | The view RPCs (base URL, repository of a directory), screen and panel IDs |
 | `server/view-server.ts` | Starting `beads-graph serve` once, reading its `listening` line, stopping it with the plugin |
 | `server/repo.ts` | `owner/name` from a git remote |
+| `server/titles.ts` | Issue titles from the core (`api/graph`), for agent titles `<issue title> (<id>)` |
 | `server/skill.ts`, `shared/filing-skill.ts` | The skill for filing issues (`skills/filing-issues/SKILL.md`, copied by `npm run skill`) as system prompt instructions |
 | `client/view-url.ts` | The iframe URL from the base URL, the view parameters and the theme; screen titles |
 | `client/graph-view.tsx` | The view in a frame with the host bridge, for the screen and the panel |

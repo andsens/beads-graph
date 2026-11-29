@@ -31,13 +31,16 @@ export function jobKey(job: PlacerJob): string {
   return job.kind === "placement" ? "placement" : `reorder:${job.scope}`;
 }
 
+/**
+ * The title of a placer agent: `Placer` and what it places, so tabs and lists that cut titles
+ * short still tell placers apart from sessions on nodes: `Placer (aim-fal)`, `Placer (owner/name)`,
+ * `Placer (whole graph)`, `Placer (3 new nodes)`.
+ */
 export function placerTitle(job: PlacerJob): string {
-  if (job.kind === "placement") {
-    return `Place ${job.ids.length === 1 ? job.ids[0] : `${job.ids.length} new nodes`} in the graph`;
-  }
+  if (job.kind === "placement") return `Placer (${job.ids.length === 1 ? job.ids[0] : `${job.ids.length} new nodes`})`;
   const scope = parseScope(job.scope);
-  const what = !scope || scope.kind === "everything" ? "the whole graph" : scope.kind === "repo" ? scope.repo : scope.id;
-  return `Reorder the layout of ${what}`;
+  const what = !scope || scope.kind === "everything" ? "whole graph" : scope.kind === "repo" ? scope.repo : scope.id;
+  return `Placer (${what})`;
 }
 
 /** The first prompt of a placer. The how is in the beads-graph MCP server's instructions. */
