@@ -54,6 +54,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 html { background: radial-gradient(ellipse farthest-corner at center, transparent 45%, var(--vignette) 100%) fixed, var(--bg); }
 body { background: transparent; }
 #grid { position: fixed; pointer-events: none; will-change: transform; }
+/* The zoom-out blobs (aim-fal.36, blobs.ts): a small canvas scaled into place by a transform, under the scene. */
+#blobs { position: fixed; left: 0; top: 0; display: none; pointer-events: none; transform-origin: 0 0; will-change: transform; }
 button {
   font: inherit; color: var(--accent-text); background: var(--accent); border: 0; border-radius: 6px;
   padding: 4px 10px; cursor: pointer;

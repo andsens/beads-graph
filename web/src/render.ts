@@ -4,7 +4,8 @@ import type { Point } from "./layout";
 import { polyline, routeKey, trace, trim, visible as routeVisible } from "./route";
 import type { ModelNode } from "./model";
 import type { Scene } from "./scene";
-import type { Palette } from "./theme";
+import { palettes, type Palette } from "./theme";
+import { blobMix, blobState, Blobs } from "./blobs";
 import type { Session } from "./types";
 import type { Attention } from "./attention";
 import type { Note } from "./dev";
@@ -113,7 +114,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   // (background.ts, aim-fal.30); a full-canvas fill costs about as much as the rest of a frame at 1300 nodes.
   ctx.clearRect(0, 0, width, height);
   const model = scene.model;
-  if (!model) return;
+  if (!model) return blobs.hide();
 
   const order = scene.drawOrder();
   // Screen positions once per frame.
@@ -130,6 +131,20 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     !((a.x < -M && b.x < -M) || (a.y < -M && b.y < -M) || (a.x > width + M && b.x > width + M) || (a.y > height + M && b.y > height + M));
 
   ctx.lineWidth = 1;
+
+  // Zoomed out, blobs under everything in place of the rings (aim-fal.36); the rings fade out as the blobs come in.
+  const mix = blobMix(cam.k);
+  const ringMix = 1 - mix;
+  if (mix > 0.005) {
+    const states = new Map<string, number>();
+    for (const id of order) {
+      const m = model.nodes.get(id)!;
+      if (m.dim) continue;
+      const s = blobState(m, nodeRing(m, st.sessions.get(id), st.quiet)?.state);
+      if (s >= 0) states.set(id, s);
+    }
+    blobs.show(scene, cam, pal, pal === palettes.dark, states, mix, !!st.moving);
+  } else blobs.hide();
 
   if (SECTION_FRAMES && scene.sections.length) drawSections(ctx, scene, cam, pal, scr);
 
@@ -256,11 +271,11 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const plain = (box ? box.hh < TINY : r < TINY) && !sess?.length && !m.openDecision && st.selected !== id && st.hovered !== id;
     // A ring that stands still goes with the scene, batched by colour; the moving ones are on the overlay.
     const ring = nodeRing(m, sess, st.quiet);
-    if (ring && !ring.moving) {
+    if (ring && !ring.moving && ringMix > 0.01) {
       const color = pal.session[ring.state] ?? pal.finished;
-      if (box || isDecision(m)) shapeRings.push({ c, r, box, color, a: alpha(id) });
+      if (box || isDecision(m)) shapeRings.push({ c, r, box, color, a: alpha(id) * ringMix });
       else {
-        const k = `${color}|${r < 4 ? 1 : 2}|${Math.round(alpha(id) * 20) / 20}`;
+        const k = `${color}|${r < 4 ? 1 : 2}|${Math.round(alpha(id) * ringMix * 20) / 20}`;
         let l = staticRings.get(k);
         if (!l) staticRings.set(k, (l = []));
         l.push(c.x, c.y, r + ringGrow(r));
@@ -339,6 +354,9 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     if (shown.length) drawNotes(ctx, scene, cam, pal, shown);
   }
 }
+
+/** The blob layer and its cache. */
+const blobs = new Blobs(document.getElementById("blobs") as HTMLCanvasElement);
 
 /** Whether section frames are drawn. Off while they are on hold (aim-fal.44); the code stays to switch back on. */
 const SECTION_FRAMES = false;
@@ -441,6 +459,8 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
   if (!model) return { live: false };
   let fast = false;
   const inView = (p: Point, pad: number) => p.x >= -pad && p.y >= -pad && p.x <= cam.width + pad && p.y <= cam.height + pad;
+  // Moving rings fade with the still ones as the blobs come in (aim-fal.36); faded out, they cost no frames.
+  const ringMix = 1 - blobMix(cam.k);
 
   for (const id of ringCandidates(model, st)) {
     const m = model.nodes.get(id);
@@ -448,11 +468,18 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
     const p = scene.pos.get(id);
     // Rings that stand still are on the scene.
     if (!ring?.moving || !m || m.dim || !p) continue;
-    fast = true;
     const c = cam.toScreen(p);
     const r = screenRadius(m, cam);
     const box = screenBox(m, cam);
-    if (inView(c, (box ? box.hw : r) + 30)) drawActivity(ctx, c, r, box, ring, pal, now, isDecision(m));
+    const seen = inView(c, (box ? box.hw : r) + 30);
+    // In view and faded out: nothing to draw. Out of view: its band on the edge pulses.
+    if (seen && ringMix <= 0.01) continue;
+    fast = true;
+    if (seen) {
+      ctx.globalAlpha = ringMix;
+      drawActivity(ctx, c, r, box, ring, pal, now, isDecision(m));
+      ctx.globalAlpha = 1;
+    }
   }
   drawEdgePulses(ctx, scene, cam, pal, st, now);
   if (st.attention && !st.attention.idle) {
