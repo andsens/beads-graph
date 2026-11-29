@@ -5,5 +5,6 @@ pub mod br;
 pub mod dev;
 pub mod mcp;
 pub mod placement;
+pub mod render;
 pub mod serve;
 pub mod tracker;

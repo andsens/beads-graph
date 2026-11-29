@@ -633,7 +633,16 @@ async fn mcp_handshake() {
         .iter()
         .map(|t| t["name"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(names, ["layout_read", "layout_place", "layout_move"]);
+    assert_eq!(
+        names,
+        [
+            "layout_read",
+            "layout_place",
+            "layout_move",
+            "layout_metrics",
+            "layout_render"
+        ]
+    );
     let v = mcp(&app, "nope", serde_json::json!({})).await;
     assert_eq!(v["error"]["code"], -32601);
 
@@ -725,4 +734,47 @@ async fn mcp_places_moves_and_reads() {
     assert!(r["error"].as_str().unwrap().contains("t-nope"), "{r}");
     let (err, _) = tool(&app, "layout_read", serde_json::json!({})).await;
     assert!(err);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_metrics_and_render() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let epic = create(t, "plan", |i| i.kind = Some("epic".into()));
+    let a = create(t, "a", |i| i.parent = Some(epic.clone()));
+    let b = create(t, "b", |i| i.parent = Some(epic.clone()));
+    let app = app(&ws);
+    tool(
+        &app,
+        "layout_place",
+        serde_json::json!({"positions": {epic.clone(): {"x": 0, "y": 0}, a.clone(): {"x": 100, "y": 0}, b.clone(): {"x": 105, "y": 0}}}),
+    )
+    .await;
+
+    let v = mcp(
+        &app,
+        "tools/call",
+        serde_json::json!({"name": "layout_metrics", "arguments": {"around": epic.clone()}}),
+    )
+    .await;
+    let text = v["result"]["content"][0]["text"].as_str().unwrap();
+    assert!(text.starts_with("nodes 3\n"), "{text}");
+    assert!(text.contains("overlaps 1\n"), "{text}");
+    assert!(text.contains("crossings 0\n"), "{text}");
+
+    let v = mcp(&app, "tools/call", serde_json::json!({"name": "layout_render", "arguments": {"around": epic.clone(), "size": 300}})).await;
+    let content = &v["result"]["content"];
+    assert_eq!(content[0]["type"], "image", "{v}");
+    assert_eq!(content[0]["mimeType"], "image/png");
+    let data = content[0]["data"].as_str().unwrap();
+    // PNG signature, base64: iVBORw0KGgo
+    assert!(
+        data.starts_with("iVBORw0KGgo"),
+        "{}",
+        &data[..20.min(data.len())]
+    );
+    assert!(content[1]["text"].as_str().unwrap().contains("1 overlaps"));
+
+    let v = mcp(&app, "tools/call", serde_json::json!({"name": "layout_render", "arguments": {"around": epic.clone(), "size": 5000}})).await;
+    assert_eq!(v["result"]["isError"], true, "{v}");
 }

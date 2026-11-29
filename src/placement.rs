@@ -67,6 +67,22 @@ impl<'a> Shape<'a> {
         self.index.contains_key(id)
     }
 
+    /// Every node's ID, in graph order
+    pub fn ids(&self) -> impl Iterator<Item = &'a str> + '_ {
+        self.graph.nodes.iter().map(|n| n.id.as_str())
+    }
+
+    pub fn edges(&self) -> &'a [crate::tracker::Edge] {
+        &self.graph.edges
+    }
+
+    /// A node's type and status; empty for an unknown ID
+    pub fn kind_status(&self, id: &str) -> (&'a str, &'a str) {
+        self.node(id)
+            .map(|n| (n.kind.as_str(), n.status.as_str()))
+            .unwrap_or(("", ""))
+    }
+
     fn node(&self, id: &str) -> Option<&'a crate::tracker::Node> {
         self.index.get(id).map(|&i| &self.graph.nodes[i])
     }
@@ -158,7 +174,7 @@ impl Region {
         p.x >= self.x0 && p.x <= self.x1 && p.y >= self.y0 && p.y <= self.y1
     }
 
-    fn grow(self, by: f64) -> Self {
+    pub fn grow(self, by: f64) -> Self {
         Self {
             x0: self.x0 - by,
             y0: self.y0 - by,
@@ -185,6 +201,11 @@ impl Region {
             })
         })
     }
+}
+
+/// The bounds of some positions
+pub fn bounds(points: &[Position]) -> Option<Region> {
+    Region::bounds(points)
 }
 
 /// One node as `read` reports it
@@ -487,6 +508,111 @@ pub fn checks(shape: &Shape, layout: &Layout, ids: &[String]) -> Checks {
         }
     }
     out
+}
+
+/// The checks and distances for `ids` as a few lines of text: cheaper for an agent to read than JSON or an image
+pub fn metrics(shape: &Shape, layout: &Layout, ids: &[String]) -> String {
+    use std::fmt::Write as _;
+    let pos = |id: &str| layout.positions.get(id).filter(|p| p.is_valid()).copied();
+    let c = checks(shape, layout, ids);
+    let mut s = String::new();
+    let placed: Vec<(&str, Position)> = ids
+        .iter()
+        .filter_map(|id| pos(id).map(|p| (id.as_str(), p)))
+        .collect();
+    let _ = write!(s, "nodes {}", ids.len());
+    if !c.unplaced.is_empty() {
+        let _ = write!(
+            s,
+            ", unplaced {}: {}",
+            c.unplaced.len(),
+            c.unplaced.join(" ")
+        );
+    }
+    if let Some(b) = Region::bounds(placed.iter().map(|(_, p)| p)) {
+        let _ = write!(
+            s,
+            "\nbounds x {:.0}..{:.0} y {:.0}..{:.0}",
+            b.x0, b.x1, b.y0, b.y1
+        );
+    }
+    const LIST: usize = 12;
+    let more = |s: &mut String, n: usize| {
+        if n > LIST {
+            let _ = write!(s, "\n  ... {} more", n - LIST);
+        }
+    };
+    let _ = write!(s, "\noverlaps {}", c.overlaps.len());
+    for o in c.overlaps.iter().take(LIST) {
+        let _ = write!(
+            s,
+            "\n  {} {}: {} apart, needs {}",
+            o.a, o.b, o.distance, o.needed
+        );
+    }
+    more(&mut s, c.overlaps.len());
+    let _ = write!(s, "\ncrossings {}", c.crossings.len());
+    for x in c.crossings.iter().take(LIST) {
+        let _ = write!(s, "\n  {}-{} x {}-{}", x.a[0], x.a[1], x.b[0], x.b[1]);
+    }
+    more(&mut s, c.crossings.len());
+    // Space around each node: the nearest placed node and the gap between their rims
+    let others: Vec<(&str, Position)> = shape
+        .ids()
+        .filter_map(|id| pos(id).map(|p| (id, p)))
+        .collect();
+    let mut gaps: Vec<(f64, &str, &str)> = placed
+        .iter()
+        .filter_map(|&(a, pa)| {
+            others
+                .iter()
+                .filter(|(b, _)| *b != a)
+                .map(|&(b, pb)| {
+                    (
+                        (pa.x - pb.x).hypot(pa.y - pb.y) - shape.radius(a) - shape.radius(b),
+                        a,
+                        b,
+                    )
+                })
+                .min_by(|x, y| x.0.total_cmp(&y.0))
+        })
+        .collect();
+    gaps.sort_by(|x, y| x.0.total_cmp(&y.0));
+    // a pair that are each other's nearest shows once
+    let mut seen = HashSet::new();
+    gaps.retain(|(_, a, b)| seen.insert(if a < b { (*a, *b) } else { (*b, *a) }));
+    if !gaps.is_empty() {
+        let _ = write!(s, "\ntightest gaps (rim to rim, nearest node)");
+        for (g, a, b) in gaps.iter().take(8) {
+            let _ = write!(s, "\n  {a} {b}: {g:.0}");
+        }
+    }
+    // Long edges pull the eye across the graph: the longest at the asked nodes
+    let asked: HashSet<&str> = ids.iter().map(String::as_str).collect();
+    let mut lens: Vec<(f64, &str, &str, &str)> = shape
+        .edges()
+        .iter()
+        .filter(|e| asked.contains(e.from.as_str()) || asked.contains(e.to.as_str()))
+        .filter_map(|e| {
+            let (a, b) = (pos(&e.from)?, pos(&e.to)?);
+            Some((
+                (a.x - b.x).hypot(a.y - b.y),
+                e.from.as_str(),
+                e.to.as_str(),
+                e.kind.as_str(),
+            ))
+        })
+        .collect();
+    lens.sort_by(|x, y| y.0.total_cmp(&x.0));
+    if !lens.is_empty() {
+        let mean = lens.iter().map(|l| l.0).sum::<f64>() / lens.len() as f64;
+        let _ = write!(s, "\nedges {}, mean length {mean:.0}; longest", lens.len());
+        for (l, a, b, k) in lens.iter().take(5) {
+            let _ = write!(s, "\n  {a} -> {b} ({k}): {l:.0}");
+        }
+    }
+    s.push('\n');
+    s
 }
 
 /// Whether segments ab and cd cross properly (touching at an end doesn't count)

@@ -85,11 +85,12 @@
             fileset = nixpkgs.lib.fileset.unions [
               ./Cargo.toml
               ./Cargo.lock
+              ./assets
               ./src
               ./tests
             ];
           };
-          cargoHash = "sha256-jbKe1hpqxbCJqtn21ZvAdKk1wiVpN79EK4exLNH2tBs=";
+          cargoHash = "sha256-hjlJlrqb7BTqxdnKDPXl7jx4Yw2hixlzS7A8Rip+6rU=";
           # rust-embed reads web/dist at compile time
           preBuild = ''
             mkdir -p web

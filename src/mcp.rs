@@ -15,6 +15,9 @@ use crate::placement::{self, Query, Region, Shape};
 use crate::serve::{AppState, Position, read_graph};
 use crate::tracker::Tracker;
 
+/// Space around the asked nodes in a render, in layout units, unless the agent gives a margin or a region
+const RENDER_MARGIN: f64 = 60.0;
+
 /// The protocol versions this server speaks, newest first. It answers `initialize` with the client's version when it
 /// is one of these, else the newest.
 const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -50,7 +53,8 @@ the width of a small group (about 150 units).
 
 The checks: `overlaps` lists node pairs closer than rule 4 allows, `crossings` the edge pairs whose straight lines \
 cross. Every place and move answers with the checks for the nodes it touched. Aim for no overlaps; crossings \
-that remain should be the ones you couldn't avoid.";
+that remain should be the ones you couldn't avoid. To check a group as a whole, layout_metrics gives the numbers \
+as text; layout_render draws a small picture, for when the numbers don't tell you enough.";
 
 fn tools() -> Value {
     json!([
@@ -127,6 +131,63 @@ fn tools() -> Value {
                 "required": ["ids", "dx", "dy"]
             },
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+        },
+        {
+            "name": "layout_metrics",
+            "title": "Measure the layout",
+            "description": "\
+    The layout's numbers for some nodes, as a few lines of text: how many are placed, their bounds, the overlaps and \
+    edge crossings at them, the tightest gaps between rims, and the longest edges. The cheapest way to check your work: \
+    use it after placing or moving, and render only when the numbers don't tell you enough. Name the nodes as for \
+    layout_read.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "ids": {"type": "array", "items": {"type": "string"}, "description": "Issue IDs"},
+                    "around": {"type": "string", "description": "An issue ID: it and its neighbours"},
+                    "depth": {"type": "integer", "minimum": 0, "maximum": 6, "description": "How many edges out from `around` (default 1)"},
+                    "region": {
+                        "type": "object",
+                        "properties": {
+                            "x0": {"type": "number"}, "y0": {"type": "number"},
+                            "x1": {"type": "number"}, "y1": {"type": "number"}
+                        },
+                        "required": ["x0", "y0", "x1", "y1"],
+                        "description": "A rectangle in layout units"
+                    }
+                }
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "layout_render",
+            "title": "Render a region",
+            "description": "\
+    A small schematic picture of a region, as PNG: node IDs, shapes and edges, nothing else. The nodes you name are \
+    drawn in full, other placed nodes in the region lighter, overlapping nodes ringed red; the region's coordinates are \
+    in the bottom corner. Without `region` it crops to the named nodes plus `margin` (default 60). An image costs about \
+    one token per 28 x 28 pixels, so keep `size` small (default 560 px on the long edge) and prefer layout_metrics \
+    when numbers will do.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "ids": {"type": "array", "items": {"type": "string"}, "description": "Issue IDs"},
+                    "around": {"type": "string", "description": "An issue ID: it and its neighbours"},
+                    "depth": {"type": "integer", "minimum": 0, "maximum": 6, "description": "How many edges out from `around` (default 1)"},
+                    "region": {
+                        "type": "object",
+                        "properties": {
+                            "x0": {"type": "number"}, "y0": {"type": "number"},
+                            "x1": {"type": "number"}, "y1": {"type": "number"}
+                        },
+                        "required": ["x0", "y0", "x1", "y1"],
+                        "description": "A rectangle in layout units"
+                    },
+                    "margin": {"type": "number", "minimum": 0, "description": "Space around the named nodes, in layout units (default 60)"},
+                    "size": {"type": "integer", "minimum": 200, "maximum": 1200, "description": "Long edge in pixels (default 560)"}
+                }
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }
     ])
 }
@@ -237,8 +298,20 @@ where
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
             match name {
-                "layout_read" | "layout_place" | "layout_move" => match call(s, name, args).await {
-                    Ok(v) => ok(id, text_result(&v, false)),
+                "layout_read" | "layout_place" | "layout_move" | "layout_metrics"
+                | "layout_render" => match call(s, name, args).await {
+                    Ok(Answer::Json(v)) => ok(id, text_result(&v, false)),
+                    Ok(Answer::Text(t)) => ok(
+                        id,
+                        json!({"content": [{"type": "text", "text": t}], "isError": false}),
+                    ),
+                    Ok(Answer::Image(png, caption)) => ok(
+                        id,
+                        json!({"content": [
+                            {"type": "image", "data": crate::render::base64(&png), "mimeType": "image/png"},
+                            {"type": "text", "text": caption}
+                        ], "isError": false}),
+                    ),
                     Err(Failure::Tool(m)) => ok(id, text_result(&json!({"error": m}), true)),
                     Err(Failure::Internal(e)) => {
                         eprintln!("beads-graph: mcp {name}: {e:#}");
@@ -255,6 +328,14 @@ where
 fn text_result(v: &Value, is_error: bool) -> Value {
     let text = serde_json::to_string_pretty(v).expect("JSON serialises");
     json!({"content": [{"type": "text", "text": text}], "structuredContent": v, "isError": is_error})
+}
+
+enum Answer {
+    Json(Value),
+    /// Plain text, no structured copy: the cheapest to read
+    Text(String),
+    /// A PNG and a line about it
+    Image(Vec<u8>, String),
 }
 
 enum Failure {
@@ -318,7 +399,54 @@ fn unknown(ids: &[String]) -> Failure {
     Failure::Tool(format!("not in the graph: {}", ids.join(", ")))
 }
 
-async fn call<T>(s: &AppState<T>, name: &str, raw: Value) -> Result<Value, Failure>
+/// The nodes a read, metrics or render names, checked, with the layout they were picked from
+async fn selection<T>(
+    s: &AppState<T>,
+    shape: &Shape<'_>,
+    a: ReadArgs,
+) -> Result<
+    (
+        Vec<String>,
+        Option<Region>,
+        Option<f64>,
+        crate::serve::Layout,
+    ),
+    Failure,
+> {
+    let region = a.region.map(|r| Region {
+        x0: r.x0.min(r.x1),
+        y0: r.y0.min(r.y1),
+        x1: r.x0.max(r.x1),
+        y1: r.y0.max(r.y1),
+    });
+    if a.ids.is_empty() && a.around.is_none() && region.is_none() {
+        return Err(Failure::Tool(
+            "name the nodes: ids, around or region".into(),
+        ));
+    }
+    if a.depth.is_some_and(|d| d > 6) {
+        return Err(Failure::Tool("depth: at most 6".into()));
+    }
+    let margin = a.margin.filter(|m| m.is_finite() && *m >= 0.0);
+    let q = Query {
+        ids: a.ids,
+        around: a.around.map(|id| (id, a.depth.unwrap_or(1))),
+        region,
+        margin,
+    };
+    let layout = s.layout.load().await?;
+    let ids = placement::select(shape, &layout, &q).map_err(|u| unknown(&u))?;
+    if ids.len() > placement::MAX_NODES {
+        return Err(Failure::Tool(format!(
+            "{} nodes; at most {} at once: a smaller depth or region",
+            ids.len(),
+            placement::MAX_NODES
+        )));
+    }
+    Ok((ids, region, margin, layout))
+}
+
+async fn call<T>(s: &AppState<T>, name: &str, raw: Value) -> Result<Answer, Failure>
 where
     T: Tracker + Clone + Send + Sync + 'static,
 {
@@ -326,43 +454,72 @@ where
     let shape = Shape::new(&graph);
     match name {
         "layout_read" => {
-            let a: ReadArgs = args(raw)?;
-            let region = a.region.map(|r| Region {
-                x0: r.x0.min(r.x1),
-                y0: r.y0.min(r.y1),
-                x1: r.x0.max(r.x1),
-                y1: r.y0.max(r.y1),
-            });
-            if a.ids.is_empty() && a.around.is_none() && region.is_none() {
-                return Err(Failure::Tool(
-                    "name the nodes: ids, around or region".into(),
-                ));
-            }
-            if a.depth.is_some_and(|d| d > 6) {
-                return Err(Failure::Tool("depth: at most 6".into()));
-            }
-            let q = Query {
-                ids: a.ids,
-                around: a.around.map(|id| (id, a.depth.unwrap_or(1))),
-                region,
-                margin: a.margin,
+            let (ids, _, margin, layout) = selection(s, &shape, args(raw)?).await?;
+            let report = placement::read(&shape, &layout, &ids, margin);
+            Ok(Answer::Json(
+                serde_json::to_value(report).expect("report serialises"),
+            ))
+        }
+        "layout_metrics" => {
+            let (ids, _, _, layout) = selection(s, &shape, args(raw)?).await?;
+            Ok(Answer::Text(placement::metrics(&shape, &layout, &ids)))
+        }
+        "layout_render" => {
+            let mut raw = raw;
+            let size = match raw.as_object_mut().and_then(|o| o.remove("size")) {
+                None => crate::render::DEFAULT_SIZE,
+                Some(v) => v
+                    .as_u64()
+                    .filter(|n| {
+                        (crate::render::MIN_SIZE as u64..=crate::render::MAX_SIZE as u64)
+                            .contains(n)
+                    })
+                    .ok_or_else(|| {
+                        Failure::Tool(format!(
+                            "size: a whole number from {} to {}",
+                            crate::render::MIN_SIZE,
+                            crate::render::MAX_SIZE
+                        ))
+                    })? as u32,
             };
-            let layout = s.layout.load().await?;
-            let ids = placement::select(&shape, &layout, &q).map_err(|u| unknown(&u))?;
-            if ids.len() > placement::MAX_NODES {
-                return Err(Failure::Tool(format!(
-                    "{} nodes; at most {} at once: a smaller depth or region",
-                    ids.len(),
-                    placement::MAX_NODES
-                )));
-            }
-            let report = placement::read(
-                &shape,
-                &layout,
-                &ids,
-                q.margin.filter(|m| m.is_finite() && *m >= 0.0),
+            let (ids, region, margin, layout) = selection(s, &shape, args(raw)?).await?;
+            let positions: Vec<Position> = ids
+                .iter()
+                .filter_map(|id| layout.positions.get(id).filter(|p| p.is_valid()).copied())
+                .collect();
+            let region = match region {
+                Some(r) => r,
+                None => {
+                    let Some(b) = placement::bounds(&positions) else {
+                        return Err(Failure::Tool(
+                            "none of these nodes is placed: nothing to render".into(),
+                        ));
+                    };
+                    b.grow(margin.unwrap_or(RENDER_MARGIN))
+                }
+            };
+            let c = placement::checks(&shape, &layout, &ids);
+            let overlaps: Vec<(String, String)> = c
+                .overlaps
+                .iter()
+                .map(|o| (o.a.clone(), o.b.clone()))
+                .collect();
+            let r = crate::render::Render {
+                region,
+                asked: &ids,
+                size,
+                overlaps: &overlaps,
+            };
+            let png = crate::render::png(&shape, &layout, &r)?;
+            let caption = format!(
+                "{} nodes asked, {} overlaps (ringed red), {} crossings. Lighter: placed nodes nearby that weren't asked. \
+                 Circle task, square feature, thick circle epic, diamond decision; filled blue in progress, grey done. \
+                 Solid arrow blocks (points at the blocker), grey line parent, dashed related.",
+                ids.len(),
+                c.overlaps.len(),
+                c.crossings.len()
             );
-            Ok(serde_json::to_value(report).expect("report serialises"))
+            Ok(Answer::Image(png, caption))
         }
         "layout_place" => {
             let a: PlaceArgs = args(raw)?;
@@ -400,7 +557,9 @@ where
                 .collect();
             let layout = s.patch_layout(&changes).await?;
             let ids: Vec<String> = a.positions.into_keys().collect();
-            Ok(json!({"placed": ids.len(), "checks": placement::checks(&shape, &layout, &ids)}))
+            Ok(Answer::Json(
+                json!({"placed": ids.len(), "checks": placement::checks(&shape, &layout, &ids)}),
+            ))
         }
         "layout_move" => {
             let a: MoveArgs = args(raw)?;
@@ -451,9 +610,9 @@ where
             // what the agent that moved last asked for
             let layout = s.patch_layout(&changes).await?;
             let moved: Vec<String> = changes.into_keys().collect();
-            Ok(
+            Ok(Answer::Json(
                 json!({"moved": moved.len(), "skipped": skipped, "checks": placement::checks(&shape, &layout, &moved)}),
-            )
+            ))
         }
         _ => unreachable!("tool names are matched by the caller"),
     }
