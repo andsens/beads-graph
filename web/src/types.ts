@@ -61,6 +61,9 @@ export interface Base {
   /** A closed polygon, smooth enough to draw as is, as [x, y] pairs in layout units. */
   outline: [number, number][];
   nodes: number;
+  /** The idea is collapsed (aim-fal.55): everything in it is closed. The node drawn in place of the base and the
+   *  nodes on it, its centre and full size in layout units. */
+  collapsed?: { x: number; y: number; width: number; height: number };
 }
 
 export interface Waypoint {

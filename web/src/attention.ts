@@ -342,7 +342,9 @@ export class Attention {
     }
     for (const [id, t] of this.rings) {
       const age = (now - t) / RING;
-      const p = scene.pos.get(id);
+      // A ring on a node folded into a collapsed idea (aim-fal.55) goes round the idea's node.
+      const at = scene.model?.nodes.get(id)?.foldedInto ?? id;
+      const p = scene.pos.get(at);
       if (age >= 1 || !p) {
         if (age >= 1) this.rings.delete(id);
         continue;
@@ -354,7 +356,7 @@ export class Attention {
       ctx.strokeStyle = pal.attention;
       ctx.globalAlpha = 0.9 * (1 - age);
       ctx.lineWidth = 2.5;
-      if (outline(id, c, 4 + 6 * age)) ctx.stroke();
+      if (outline(at, c, 4 + 6 * age)) ctx.stroke();
       ctx.restore();
     }
     return animating;

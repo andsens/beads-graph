@@ -25,6 +25,8 @@ pub struct Shape<'a> {
     has_children: HashSet<&'a str>,
     /// Every edge's other end, per node, both directions
     adjacent: HashMap<&'a str, Vec<&'a str>>,
+    /// The project roots whose idea is collapsed (aim-fal.55): the root and every node below it closed
+    collapsed: HashSet<&'a str>,
 }
 
 impl<'a> Shape<'a> {
@@ -57,12 +59,41 @@ impl<'a> Shape<'a> {
                 }
             }
         }
-        Self {
+        let mut shape = Self {
             graph,
             index,
             has_children,
             adjacent,
-        }
+            collapsed: HashSet::new(),
+        };
+        let collapsed = graph
+            .nodes
+            .iter()
+            .map(|n| n.id.as_str())
+            .filter(|id| shape.is_base(id))
+            .filter(|id| {
+                shape
+                    .subtree(id)
+                    .iter()
+                    .all(|m| shape.node(m).is_some_and(|n| n.status == "closed"))
+            })
+            .collect();
+        shape.collapsed = collapsed;
+        shape
+    }
+
+    /// Whether a project root's idea is collapsed into one node (aim-fal.55, Anders, 2026-11-29): it collapses on its
+    /// own once everything in it is closed, the root included, and a new open issue in it expands it again. The view
+    /// draws it as one node in its base colour with its icon, at [`crate::bases::collapsed_node`]; the nodes on it keep
+    /// their stored positions, so it expands to exactly where they were.
+    pub fn is_collapsed(&self, id: &str) -> bool {
+        self.collapsed.contains(id)
+    }
+
+    /// The collapsed idea a node is drawn folded into: the top of its tree when that is collapsed and isn't the node
+    pub fn folded_into(&self, id: &str) -> Option<&'a str> {
+        let top = self.top_of(id);
+        (top != id && self.collapsed.contains(top)).then_some(top)
     }
 
     pub fn contains(&self, id: &str) -> bool {
@@ -141,6 +172,9 @@ impl<'a> Shape<'a> {
                 2.0 * crate::boxes::PAD_Y + crate::boxes::LINE,
             );
         };
+        if self.collapsed.contains(id) {
+            return crate::boxes::collapsed_size(&n.title);
+        }
         let sun = n.parent.is_none() && self.has_children.contains(id);
         let done = n.status == "closed";
         if n.kind == "decision" {
@@ -302,6 +336,13 @@ pub struct NodeReport {
     /// The root of a project (aim-fal.46): drawn as the base under its descendants, not as a box
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub base: bool,
+    /// A project root whose idea is collapsed (aim-fal.55): everything in it is closed, the view draws it as one node
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub collapsed: bool,
+    /// The collapsed idea this node is folded into (aim-fal.55): the view doesn't draw it until the idea is opened;
+    /// its position stays as stored
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folded_into: Option<String>,
 }
 
 /// A placed node near the asked ones: what a placement could collide with
@@ -541,6 +582,8 @@ pub fn read(shape: &Shape, layout: &Layout, ids: &[String], margin: Option<f64>)
                 width: shape.size(&n.id).0,
                 height: shape.size(&n.id).1,
                 base: shape.is_base(&n.id),
+                collapsed: shape.is_collapsed(&n.id),
+                folded_into: shape.folded_into(&n.id).map(str::to_string),
             }
         })
         .collect();

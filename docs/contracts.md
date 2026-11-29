@@ -79,7 +79,7 @@ bridge that starts it can read the URL.
 | `PUT /api/layout` | the same shape; replaces the stored positions and routes |
 | `PATCH /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": true}, "<id>": null}, "routes": {"<from> <to>": [{"x": 0.0, "y": 0.0}], "<from> <to>": null}}`, either part optional; sets the positions and routes named, drops those given as `null` (a route also as `[]`), keeps the rest; routes follow their ends (below) |
 | `GET /api/sections` | `{"sections": [{"id": "<name>", "label": "…", "scheme": "…", "ids": ["<id>", …]}]}`: the sections placers defined (below), in the order they were first set |
-| `GET /api/bases` | `{"bases": [{"id": "<root>", "title": "…", "outline": [[0.0, 0.0], …], "nodes": 12}]}`: the project bases (below) as the layout has them now, in graph order; `outline` a closed polygon in layout units, `nodes` how many placed nodes are on it |
+| `GET /api/bases` | `{"bases": [{"id": "<root>", "title": "…", "outline": [[0.0, 0.0], …], "nodes": 12}]}`: the project bases (below) as the layout has them now, in graph order; `outline` a closed polygon in layout units, `nodes` how many placed nodes are on it; `collapsed` (`{"x", "y", "width", "height"}`, left out when not) on a collapsed idea (section 2): where its node goes and its full size |
 | `GET /api/icons` | `{"icons": {"<root>": "<svg …>…</svg>"}, "colors": {"<root>": "#rrggbb"}, "accents": {"<root>": "#rrggbb"}, "missing": ["<root>", …]}`: the stored project icons, the base colours and the accent colours chosen with them (below; icons set before accents have none), and the project roots without an icon, in graph order |
 | `GET /api/highlights` | `{"highlights": [<the data of event: highlight>, …]}`: the highlights still showing, oldest first, each with the `seconds` it has left and `"held": true` while its countdown waits (section 6); kept in memory only, so a view that opens later shows them too |
 | `POST /api/highlights/countdown` | `{"run": true}`: the user is active on a view, every held highlight counts down from what it has left; `{"run": false}`: the user points at the log, every highlight counting down holds where it is (section 6); `204` |
@@ -165,8 +165,27 @@ moves with its project, and is where new children land, but is not drawn. The vi
 nodes in the base colour chosen with the icon (below), faint (fill 10 % in light, 13 % in dark, border 35 % and 40 %),
 or a neutral fill without one, with the project icon large and translucent inside it and the root's title on its
 top edge; it takes its root's scope (dim, faded). The base itself takes no clicks and shows nothing on hover (Anders,
-2026-11-29): a click there is a click on empty canvas. A click on its title selects the root and opens its card, as
-on a node; the selected root outlines its base.
+2026-11-29): a click there is a click on empty canvas. A click on its title selects the root and opens its card,
+beside the title (Anders, 2026-11-30: "the base card should open next to the text"): right of it, or left where the
+canvas ends, its bottom level with the bottom of the title; the selected root outlines its base.
+
+Collapsed ideas (aim-fal.55, Anders, 2026-11-29): an idea collapses on its own once everything in it is closed, the
+root and every node below it, and a new open issue in it expands it again. The core decides it from the statuses and
+serves it with the base (`collapsed`, `GET /api/bases`); `layout_read` marks the root `collapsed: true` and each node
+on it `folded_into` the root. The view draws a collapsed idea as one node in place of its base and the nodes on it
+(Anders, 2026-11-30: "When collapsed, we already have the perfect icon and color to represent that base"): a rounded
+box filled with the base colour (30 % into the background in light, 32 % in dark, the neutral base fill without
+one), bordered like its base (the accent colour where there is one), the project icon on its left and the title of the root beside it, bold, wrapped as in the box of a
+sun epic; 118 units wide (4 + a 22-unit icon + 4 + 84 for the text + 4) and as tall as the title needs, at least 29
+(src/boxes.rs `collapsed_size`, web/src/boxes.ts). It sits in the middle of the bounds of the outlines its base goes
+round, so it stays where the project was. It is labelled as a done node. An edge between a node on it and a node
+outside ends at the collapsed node; edges inside it aren't drawn, and several between the same two ends are drawn once.
+The nodes on it keep their stored positions, and its base keeps its room in the checks and the push (section 6) as if
+it were open, so it opens exactly as it was, clear of its neighbours. A click on a collapsed node opens the idea for
+now (Anders, 2026-11-29), with the root selected and its card beside the title; a fly-to to a node on it opens it the
+same way, and so does a selection that the idea collapses round. It folds back when a node outside it is selected; a
+click on empty canvas leaves it open. Which ideas are open is state of the view alone: a reload shows them collapsed again, except one the restored
+selection is on.
 
 The push (aim-fal.46): after every `layout_place` and `layout_move` (section 6), for every project whose base the
 write changed, the units its new base comes too close to and its old base did not move away, whole: another project
@@ -431,7 +450,7 @@ core the agent talks to.
 
 | Tool | Arguments | Answer |
 |---|---|---|
-| `layout_read` | any of `ids` (issue IDs), `around` (an issue ID) with `depth` (edges out, default 1, at most 6; parent links count), `subtree` (an issue ID: it and its descendants through `parent`), `repo` (`owner/name`: the nodes `GET /api/graph?repo=` answers), `all` (`true`: every node), `region` (`{x0, y0, x1, y1}`: every placed node inside); `margin` (default 150). At most 400 nodes | `nodes`: the named nodes with `x`, `y` (absent when not stored), `pinned`, `width` and `height` (the outline, below), `title`, `type`, `status`, `parent`, and `base: true` for a project root (section 2); `edges`: those with an end among them, each `from`, `to`, `type` and its route's `waypoints` when it has one; `outside`: where the far ends of those edges are placed; `nearby`: other placed nodes in the named nodes' bounds grown by `margin`; `bounds`; `checks`; `sections` (on hold, absent): the stored sections (section 2) with any of the named nodes, whole |
+| `layout_read` | any of `ids` (issue IDs), `around` (an issue ID) with `depth` (edges out, default 1, at most 6; parent links count), `subtree` (an issue ID: it and its descendants through `parent`), `repo` (`owner/name`: the nodes `GET /api/graph?repo=` answers), `all` (`true`: every node), `region` (`{x0, y0, x1, y1}`: every placed node inside); `margin` (default 150). At most 400 nodes | `nodes`: the named nodes with `x`, `y` (absent when not stored), `pinned`, `width` and `height` (the outline, below), `title`, `type`, `status`, `parent`, and `base: true` for a project root (section 2), `collapsed: true` for the root of a collapsed idea and `folded_into` (the root) for a node on one; `edges`: those with an end among them, each `from`, `to`, `type` and its route's `waypoints` when it has one; `outside`: where the far ends of those edges are placed; `nearby`: other placed nodes in the named nodes' bounds grown by `margin`; `bounds`; `checks`; `sections` (on hold, absent): the stored sections (section 2) with any of the named nodes, whole |
 | `layout_place` | `positions`: issue ID to `{x, y}` | stores them with `pinned: true` and no `auto`, and pushes neighbours of the projects whose bases that changed (section 2); `placed` (a count), `checks` for those nodes, `unrouted`, the routes the place dropped (section 2: an end moved on its own), and `pushed`, the units the push moved (`id`, `dx`, `dy`, `nodes`), each left out when none |
 | `layout_move` | `ids`, `dx`, `dy`, `subtree` (default false: with it, each node's descendants through `parent` move too) | adds `dx`, `dy` to their stored positions, `pinned: true` and no `auto`, and pushes as a place does; `moved` (a count), `skipped` (named nodes without a position), `checks` for the moved nodes, `unrouted` and `pushed` as for a place. Routes with both ends among the moved nodes move along |
 | `layout_route` | `routes`: `"<from> <to>"` (an edge as `layout_read` lists it) to a list of `{x, y}`, at most 32; `[]` clears the route | stores them (section 2); `routed` and `cleared` (counts) and `checks` for the edges' end nodes. A key that is no edge in the graph is a tool error, with a hint when the edge runs the other way |

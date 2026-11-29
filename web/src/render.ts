@@ -116,6 +116,7 @@ export function hitTest(scene: Scene, cam: Camera, sx: number, sy: number): stri
     const s = cam.toScreen(p);
     const d = Math.hypot(s.x - sx, s.y - sy);
     const m = model.nodes.get(id)!;
+    if (m.foldedInto) continue;
     const box = screenBox(m, cam);
     const inside = box
       ? Math.abs(s.x - sx) <= box.hw + 4 && Math.abs(s.y - sy) <= box.hh + 4
@@ -141,9 +142,33 @@ export function baseTitleAt(sx: number, sy: number): string | undefined {
   return undefined;
 }
 
+/** Where the card of a project root goes beside (aim-fal.46; Anders, 2026-11-30: "the base card should open next to
+ *  the text"): the title on its base's top edge as drawn in the last frame, on screen; where the base had no room for
+ *  its title, the top-most point of its outline. None for a root that isn't drawn as a base. */
+export function baseTitleBox(scene: Scene, cam: Camera, id: string): { x0: number; y0: number; x1: number; y1: number } | undefined {
+  if (!scene.baseIds.has(id)) return undefined;
+  const t = baseTitles.find((b) => b.id === id);
+  if (t) return t;
+  const b = scene.bases.find((x) => x.id === id);
+  if (!b?.outline.length) return undefined;
+  let top = b.outline[0]!;
+  for (const p of b.outline) if (p[1] < top[1]) top = p;
+  const s = cam.toScreen({ x: top[0], y: top[1] });
+  return { x0: s.x - 3, y0: s.y - 9, x1: s.x + 3, y1: s.y + 9 };
+}
+
 /** Whether `root` is a project root and `m` a node on its base (aim-fal.46): an edge between them isn't drawn. */
 function onOwnBase(scene: Scene, root: string, m: ModelNode): boolean {
   return scene.baseIds.has(root) && m.root === root && m.node.id !== root;
+}
+
+/** An edge as drawn while ideas are collapsed (aim-fal.55): each end on a collapsed idea moved to the idea's node;
+ *  none when both ends are on the same one. The edge itself when neither end is. */
+function foldEdge<E extends { from: string; to: string; type: string }>(model: { nodes: Map<string, ModelNode> }, e: E): E | undefined {
+  const from = model.nodes.get(e.from)?.foldedInto, to = model.nodes.get(e.to)?.foldedInto;
+  if (!from && !to) return e;
+  const f = from ?? e.from, t = to ?? e.to;
+  return f === t ? undefined : { ...e, from: f, to: t };
 }
 
 /** The point of a base outline nearest to `toward`, on screen: where an edge at a project root ends (aim-fal.46). */
@@ -208,7 +233,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const states = new Map<string, number>();
     for (const id of order) {
       const m = model.nodes.get(id)!;
-      if (scene.baseIds.has(id)) continue;
+      if (scene.baseIds.has(id) || m.foldedInto) continue;
       const sess = st.sessions.get(id);
       const ring = nodeRing(m, sess, st.quiet);
       const s = blobState(m, ring?.state);
@@ -233,7 +258,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
       spokeGroups.push({ hot, dim: dimPass, strokes });
       for (const id of order) {
         const m = model.nodes.get(id)!;
-        if (!m.parent || m.satelliteOf || m.faded || scene.baseIds.has(m.parent)) continue;
+        if (!m.parent || m.satelliteOf || m.faded || m.foldedInto || scene.baseIds.has(m.parent)) continue;
         if ((isFocused(st, id) || isFocused(st, m.parent)) !== hot) continue;
         if ((m.dim || model.nodes.get(m.parent)!.dim) !== dimPass) continue;
         const a = S(m.parent);
@@ -263,8 +288,18 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   // Those at the hovered or selected node are emphasised (aim-fal.37): fully opaque (within their fade or dimming)
   // and thicker. Batched into one path per style and opacity.
   const groups = new Map<string, { blocks: boolean; hot: boolean; alpha: number; lines: Stroke[]; arrows: number[] }>();
-  for (const e of model.edges) {
-    if (e.type === "parent-child") continue;
+  // An edge at a node on a collapsed idea ends at the idea's node instead (aim-fal.55); one inside it isn't drawn, and
+  // several between the same two ends are drawn once.
+  const folded = new Set<string>();
+  for (const edge of model.edges) {
+    if (edge.type === "parent-child") continue;
+    const e = foldEdge(model, edge);
+    if (!e) continue;
+    if (e !== edge) {
+      const k = `${e.type} ${e.from} ${e.to}`;
+      if (folded.has(k)) continue;
+      folded.add(k);
+    }
     if (e.type !== "blocks" && !isFocused(st, e.from) && !isFocused(st, e.to)) continue;
     const from = model.nodes.get(e.from)!;
     const to = model.nodes.get(e.to)!;
@@ -382,7 +417,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     for (const [id, list] of st.sessions) {
       const m = model.nodes.get(id);
       const lift = liftOf(list);
-      if (!m || !lift || scene.baseIds.has(id) || !scr.has(id)) continue;
+      if (!m || !lift || m.foldedInto || scene.baseIds.has(id) || !scr.has(id)) continue;
       const c = S(id);
       const box = screenBox(m, cam);
       if (!onScreen(c, 50 + (box ? box.hw : 20))) continue;
@@ -397,6 +432,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   for (const id of order) {
     if (scene.baseIds.has(id)) continue;
     const m = model.nodes.get(id)!;
+    if (m.foldedInto) continue;
     const c = S(id);
     // Cull by the node's own size: a wide box near the edge shows while its centre is well outside the view.
     const cull = screenBox(m, cam);
@@ -404,7 +440,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const r = screenRadius(m, cam);
     const box = screenBox(m, cam);
     const sess = st.sessions.get(id);
-    const plain = (box ? box.hh < TINY : r < TINY) && !sess?.length && !m.openDecision && st.selected !== id && st.hovered !== id;
+    const plain = !m.collapsed && (box ? box.hh < TINY : r < TINY) && !sess?.length && !m.openDecision && st.selected !== id && st.hovered !== id;
     // A ring that stands still goes with the scene, batched by colour; the moving ones are on the overlay.
     const ring = nodeRing(m, sess, st.quiet);
     if (ring && !ring.moving && ringMix > 0.01) {
@@ -420,9 +456,10 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
       continue;
     }
     ctx.globalAlpha = alpha(id);
-    drawNode(ctx, m, c, r, pal, box);
+    if (m.collapsed && box) drawCollapsed(ctx, scene, m, c, box, pal, st);
+    else drawNode(ctx, m, c, r, pal, box);
     // The title inside the box, drawn with it so a box on top covers the text below; none out of the scope.
-    if (box?.lines && (!m.dim || st.selected === id)) drawBoxTitle(ctx, m, c, box, pal, st);
+    if (box?.lines && !m.collapsed && (!m.dim || st.selected === id)) drawBoxTitle(ctx, m, c, box, pal, st);
     if (st.selected === id || st.hovered === id) {
       ctx.strokeStyle = pal.selection;
       ctx.lineWidth = st.selected === id ? 2 : 1;
@@ -488,7 +525,7 @@ function edgeRank(hot: boolean, dim: boolean, kind: 1 | 2 | 3): number {
 
 /** A node shape on screen, for the gaps of edges that pass under it; none for a project root (drawn as its base). */
 function screenShape(m: ModelNode | undefined, c: Point | undefined, cam: Camera, scene: Scene): Shape | undefined {
-  if (!m || !c || scene.baseIds.has(m.node.id)) return undefined;
+  if (!m || !c || m.foldedInto || scene.baseIds.has(m.node.id)) return undefined;
   const box = screenBox(m, cam);
   if (box) return { c, hw: box.hw, hh: box.hh, diamond: false };
   const d = screenRadius(m, cam) * 1.25;
@@ -506,7 +543,7 @@ function crossingsFor(scene: Scene): CrossingIndex {
   const shapes = new Map<string, Shape>();
   for (const [id, m] of model.nodes) {
     const p = scene.pos.get(id);
-    if (!p || scene.baseIds.has(id)) continue;
+    if (!p || m.foldedInto || scene.baseIds.has(id)) continue;
     const { hw, hh } = worldHalfSize(m);
     shapes.set(id, { c: p, hw, hh, diamond: !isBox(m) });
   }
@@ -530,10 +567,18 @@ function crossingsFor(scene: Scene): CrossingIndex {
   };
   // The same edges the scene may draw, whatever the focus: parent links and graph edges, in the order drawn.
   for (const [id, m] of model.nodes) {
-    if (m.parent && !m.satelliteOf && !scene.baseIds.has(m.parent)) add(`p|${routeKey(id, m.parent)}`, id, m.parent);
+    if (m.parent && !m.satelliteOf && !m.foldedInto && !scene.baseIds.has(m.parent)) add(`p|${routeKey(id, m.parent)}`, id, m.parent);
   }
-  for (const e of model.edges) {
-    if (e.type === "parent-child") continue;
+  const folded = new Set<string>();
+  for (const edge of model.edges) {
+    if (edge.type === "parent-child") continue;
+    const e = foldEdge(model, edge);
+    if (!e) continue;
+    if (e !== edge) {
+      const k = `${e.type} ${e.from} ${e.to}`;
+      if (folded.has(k)) continue;
+      folded.add(k);
+    }
     const from = model.nodes.get(e.from), to = model.nodes.get(e.to);
     if (!from || !to || onOwnBase(scene, e.from, to) || onOwnBase(scene, e.to, from)) continue;
     add(`${e.type}|${routeKey(e.from, e.to)}`, e.from, e.to);
@@ -581,7 +626,8 @@ function drawBases(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal
   ctx.lineJoin = "round";
   for (const b of scene.bases) {
     const m = model.nodes.get(b.id);
-    if (!m) continue;
+    // A collapsed idea that isn't open is drawn as its node (aim-fal.55), with the other nodes.
+    if (!m || !scene.baseIds.has(b.id)) continue;
     const pts = b.outline.map(([x, y]) => cam.toScreen({ x, y }));
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const p of pts) {
@@ -764,7 +810,7 @@ export function renderMoving(sprites: Sprites, scene: Scene, cam: Camera, pal: P
     const ring = m && nodeRing(m, st.sessions.get(id), st.quiet);
     const p = scene.pos.get(id);
     // Rings that stand still are on the scene.
-    if (!ring?.moving || !m || m.dim || !p) continue;
+    if (!ring?.moving || !m || m.dim || m.foldedInto || !p) continue;
     const c = cam.toScreen(p);
     const r = screenRadius(m, cam);
     const box = screenBox(m, cam);
@@ -999,7 +1045,7 @@ function edgePulses(scene: Scene, cam: Camera, st: RenderState): EdgePulse[] {
     const ring = m && nodeRing(m, st.sessions.get(id), st.quiet);
     const p = scene.pos.get(id);
     // Every moving ring out of view pulses in the band, in its colour (Anders, on aim-fal.36); a still one is no news.
-    if (!m || m.dim || !ring?.moving || !p) continue;
+    if (!m || m.dim || m.foldedInto || !ring?.moving || !p) continue;
     const s = cam.toScreen(p);
     const margin = (screenBox(m, cam)?.hw ?? screenRadius(m, cam)) + 8;
     if (s.x >= -margin && s.x <= w + margin && s.y >= -margin && s.y <= h + margin) continue;
@@ -1272,6 +1318,64 @@ function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: numb
   ctx.restore();
 }
 
+/** A collapsed idea's node (aim-fal.55; Anders, 2026-11-30: "When collapsed, we already have the perfect icon and
+ *  color to represent that base"): a rounded box filled in the base colour and bordered like its base, the project
+ *  icon on its left and the root's title beside it, as a box holds its title. Without a colour the neutral base fill, without an icon a dot in
+ *  the border colour. */
+const COLLAPSED_FILL_LIGHT = 0.3;
+const COLLAPSED_FILL_DARK = 0.32;
+function drawCollapsed(ctx: CanvasRenderingContext2D, scene: Scene, m: ModelNode, c: Point, box: Box, pal: Palette, st: RenderState): void {
+  const color = scene.baseColors.get(m.node.id);
+  const dark = pal === palettes.dark;
+  const corner = Math.min(box.hh, Math.max(4, box.hh * 0.6));
+  ctx.beginPath();
+  boxPath(ctx, c.x, c.y, box, 0, corner);
+  ctx.strokeStyle = pal.bg;
+  ctx.lineWidth = 4;
+  ctx.lineJoin = "round";
+  ctx.stroke();
+  ctx.fillStyle = color ? tint(color, pal.bg, dark ? COLLAPSED_FILL_DARK : COLLAPSED_FILL_LIGHT) : pal.bg;
+  ctx.fill();
+  if (!color) {
+    ctx.fillStyle = pal.baseFill;
+    ctx.fill();
+  }
+  // Bordered like its base: in the accent colour where the icon came with one.
+  ctx.strokeStyle = (color && scene.baseAccents.get(m.node.id)) || color || pal.baseStroke;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  const icon = scene.icons.get(m.node.id);
+  const s = box.icon ?? 0;
+  // The icon in the left of the box, as far in from the top, bottom and left as the box allows.
+  const pad = Math.min((box.hh * 2 - s) / 2, s * 0.2);
+  const ix = c.x - box.hw + pad, iy = c.y - s / 2;
+  if (icon && s >= 3) ctx.drawImage(icon, ix, iy, s, s);
+  else if (s >= 2) {
+    ctx.fillStyle = color ?? pal.baseStroke;
+    ctx.beginPath();
+    ctx.arc(ix + s / 2, c.y, s / 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (!box.lines || (m.dim && st.selected !== m.node.id)) return;
+  const px = box.fontPx!;
+  const lh = lineHeight(px);
+  const muted = !isFocused(st, m.node.id) && m.visual === "done";
+  ctx.save();
+  if (m.faded && !isFocused(st, m.node.id)) ctx.globalAlpha *= 0.6;
+  const font = boxFont(px, !m.faded);
+  const x = ix + s + pad;
+  const y0 = c.y - ((box.lines.length - 1) * lh) / 2;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = muted ? pal.textMuted : pal.text;
+  box.lines.forEach((t, i) => {
+    const w = textWidth(ctx, font, t);
+    ctx.font = box.maxW && w > box.maxW ? boxFont((px * box.maxW) / w, !m.faded) : font;
+    ctx.fillText(t, x, y0 + i * lh);
+  });
+  ctx.restore();
+}
+
 /** `hex` mixed into `bg` at `a`, as an opaque colour. */
 function tint(hex: string, bg: string, a: number): string {
   const p = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -1306,11 +1410,13 @@ function drawBoxTitle(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, box
 /** The order labels claim room in, and their style; the selected and hovered node go first whatever this says. */
 /** A sun (a root with children) gets the larger label. */
 export function hasBigLabel(m: ModelNode): boolean {
-  return !m.faded && !m.parent && !m.satelliteOf && m.children.length > 0;
+  return !m.faded && !m.collapsed && !m.parent && !m.satelliteOf && m.children.length > 0;
 }
 
 function labelPriority(m: ModelNode, st: RenderState): number {
   if (m.faded) return 9;
+  // A collapsed idea is done work (aim-fal.55): labelled as a done node is, so finished ideas stay quiet zoomed out.
+  if (m.collapsed) return 7;
   if (hasBigLabel(m)) return 1;
   if (st.sessions.has(m.node.id) || m.openDecision) return 2;
   switch (m.visual) {
@@ -1342,6 +1448,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
   for (const id of scene.drawOrder()) {
     if (scene.baseIds.has(id)) continue;
     const m = model.nodes.get(id)!;
+    if (m.foldedInto) continue;
     // Out of scope: no label, unless it is the selected node
     if (m.dim && m.node.id !== st.selected) continue;
     const c = scr.get(id)!;
@@ -1452,7 +1559,7 @@ export function edgeEnds(scene: Scene, cam: Camera, id: string): EdgeEnd[] {
   const model = scene.model;
   const m = model?.nodes.get(id);
   const p = scene.pos.get(id);
-  if (!model || !m || !p || m.faded || scene.baseIds.has(id)) return [];
+  if (!model || !m || !p || m.faded || m.foldedInto || scene.baseIds.has(id)) return [];
   const box = screenBox(m, cam);
   const r = screenRadius(m, cam);
   if ((box ? box.hh : r) < KNOB_MIN_SIZE) return [];
@@ -1462,10 +1569,12 @@ export function edgeEnds(scene: Scene, cam: Camera, id: string): EdgeEnd[] {
   if (m.parent && !m.satelliteOf && !scene.baseIds.has(m.parent)) list.push([m.parent, routeKey(id, m.parent), true]);
   for (const c of m.children) {
     const cm = model.nodes.get(c);
-    if (cm && !cm.satelliteOf && !cm.faded) list.push([c, routeKey(c, id), false]);
+    if (cm && !cm.satelliteOf && !cm.faded && !cm.foldedInto) list.push([c, routeKey(c, id), false]);
   }
-  for (const e of model.edges) {
-    if (e.type === "parent-child") continue;
+  for (const edge of model.edges) {
+    if (edge.type === "parent-child") continue;
+    const e = foldEdge(model, edge);
+    if (!e) continue;
     if (e.from === id && !onOwnBase(scene, e.to, m)) list.push([e.to, routeKey(e.from, e.to), true]);
     else if (e.to === id && !onOwnBase(scene, e.from, m)) list.push([e.from, routeKey(e.from, e.to), false]);
   }

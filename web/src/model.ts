@@ -28,6 +28,12 @@ export interface ModelNode {
   faded: boolean;
   /** Outside the current scope: drawn very dim, still clickable (aim-fal.28). Set by applyView. */
   dim: boolean;
+  /** On a collapsed idea that isn't open (aim-fal.55): not drawn; the root it is folded into stands for it. Set by
+   *  Scene.applyFolds. */
+  foldedInto?: string;
+  /** The root of a collapsed idea that isn't open (aim-fal.55): drawn as one node of this full size in layout units,
+   *  its icon on the left and its title beside it. Set by Scene.applyFolds. */
+  collapsed?: { w: number; h: number };
 }
 
 export interface Model {

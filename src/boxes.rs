@@ -109,6 +109,18 @@ pub fn size(kind: &str, title: &str, sun: bool, done: bool) -> (f64, f64) {
     (w * s, h * s)
 }
 
+/// A collapsed idea (aim-fal.55): one node with the project icon on the left, `COLLAPSED_ICON` square, and the root's
+/// title beside it, bold, wrapped as in the box of a sun epic; never drawn smaller when done. Mirrors `collapsedSize`
+/// in web/src/boxes.ts.
+pub const COLLAPSED_ICON: f64 = 22.0;
+pub fn collapsed_size(title: &str) -> (f64, f64) {
+    let text = WIDTH_EPIC + SUN_EXTRA - 2.0 * PAD_X;
+    let lines = wrap(title, text, true).len().max(1);
+    let w = PAD_X + COLLAPSED_ICON + PAD_X + text + PAD_X;
+    let h = (2.0 * PAD_Y + lines as f64 * LINE).max(COLLAPSED_ICON + 2.0 * PAD_Y);
+    (w, h)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,5 +153,13 @@ mod tests {
         assert_eq!((w, h), (92.0, 2.0 * PAD_Y + 2.0 * LINE));
         let (w, _) = size("feature", "x", false, true);
         assert!((w - 63.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_collapsed_idea_holds_its_icon_and_title() {
+        let (w, h) = collapsed_size("Alerting");
+        assert_eq!((w, h), (4.0 + 22.0 + 4.0 + 84.0 + 4.0, 22.0 + 2.0 * PAD_Y));
+        let (_, h) = collapsed_size("A title that goes on and on well past what three lines of a box hold");
+        assert_eq!(h, 2.0 * PAD_Y + 3.0 * LINE);
     }
 }

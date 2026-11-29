@@ -32,12 +32,20 @@ export interface Box {
   fontPx?: number;
   /** The width a line may take on screen, in CSS pixels. */
   maxW?: number;
+  /** A collapsed idea (aim-fal.55): the side of its icon on screen, on the left; the title lines go right of it. */
+  icon?: number;
 }
 
 /** Drawn as a box: every node but decisions (and the decisions that hang off a node as satellites). */
 export function isBox(m: ModelNode): boolean {
-  return !m.satelliteOf && m.node.type !== "decision";
+  return !!m.collapsed || (!m.satelliteOf && m.node.type !== "decision");
 }
+
+/** A collapsed idea (aim-fal.55): the project icon on the left, COLLAPSED_ICON square, and the root's title beside it,
+ *  bold, wrapped as in a sun epic box. Mirrors `collapsed_size` in src/boxes.rs; the core sends the size it works out
+ *  with each collapsed base. */
+export const COLLAPSED_ICON = 22;
+const COLLAPSED_TEXT = WIDTH.epic + SUN_EXTRA - 2 * PAD_X;
 
 function width(m: ModelNode): number {
   const t = m.node.type;
@@ -110,6 +118,13 @@ export function boxIsBig(m: ModelNode): boolean {
 
 /** A box on screen at zoom `k`: its full size with the title while the text is at least TEXT_MIN_PX, else shrunk. */
 export function boxAt(m: ModelNode, k: number): Box {
+  if (m.collapsed) {
+    const { w, h } = m.collapsed;
+    const lines = wrap(m.node.title, COLLAPSED_TEXT, true);
+    // Its icon shows at every zoom, so the node stays recognisable; the title only where it reads.
+    if (FONT * k >= TEXT_MIN_PX) return { hw: (w / 2) * k, hh: (h / 2) * k, lines, fontPx: FONT * k, maxW: COLLAPSED_TEXT * k, icon: COLLAPSED_ICON * k };
+    return { hw: Math.max(3, (w / 2) * k * SHRINK), hh: Math.max(2, (h / 2) * k * SHRINK), icon: COLLAPSED_ICON * k * SHRINK };
+  }
   const w = width(m);
   const inner = w - 2 * PAD_X;
   const lines = wrap(m.node.title, inner, m.sun);

@@ -183,6 +183,8 @@ function flyTo(id: string, approach = false): void {
   if (!m) return;
   // An open card would ride along with its node; it closes. A side panel already open stays on its node till then.
   if (!panelOpen) select(undefined);
+  // A node folded into a collapsed idea: the idea opens, as on a click on its node (aim-fal.55).
+  if (m.foldedInto) scene.setOpened(m.foldedInto, true);
   const p = scene.target(id);
   // The panel that opens on arrival covers the right of the canvas: the node lands in the middle of the rest, small
   // enough to fit there.
@@ -276,6 +278,7 @@ function select(id: string | undefined): void {
   if (!id) panelOpen = false;
   if (id === state.selected) return;
   state.selected = id;
+  if (id) foldOthers(id);
   // The URL is the deep link: it follows the node you look at, and keeps it when you close the panel.
   if (id) {
     params.focus = id;
@@ -305,8 +308,19 @@ function refreshPanel(): void {
   }
 }
 
-/** A click on a node: its card, also when the side panel was open on it. */
+/** Collapsed ideas opened for now fold back once something outside them is selected (aim-fal.55, Anders,
+ *  2026-11-29); a click on empty canvas leaves them open. */
+function foldOthers(id: string): void {
+  const m = scene.model?.nodes.get(id);
+  let changed = false;
+  for (const root of [...scene.opened]) if (root !== id && m?.root !== root) changed = scene.setOpened(root, false) || changed;
+  if (changed) invalidate();
+}
+
+/** A click on a node: its card, also when the side panel was open on it. A click on a collapsed idea opens it for
+ *  now (aim-fal.55), with the root's card beside its title. */
 function openCard(id: string | undefined): void {
+  if (id && scene.model?.nodes.get(id)?.collapsed) scene.setOpened(id, true);
   panelOpen = false;
   select(id);
   refreshPanel();
@@ -316,6 +330,7 @@ function openCard(id: string | undefined): void {
 function focusOn(id: string, instant = false): void {
   const m = scene.model?.nodes.get(id);
   if (!m) return;
+  if (m.foldedInto) scene.setOpened(m.foldedInto, true);
   const ids: string[] = [];
   const visit = (n: string) => {
     ids.push(n);
@@ -383,6 +398,9 @@ async function applyBases(): Promise<void> {
   const list = await fetchBases();
   if (seq !== basesSeq) return;
   scene.setBases(list);
+  // An idea that just collapsed round the selected node stays open on it until something outside is selected.
+  const folded = state.selected ? scene.model?.nodes.get(state.selected)?.foldedInto : undefined;
+  if (folded) scene.setOpened(folded, true);
   invalidate();
 }
 

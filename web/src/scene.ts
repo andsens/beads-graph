@@ -25,9 +25,55 @@ export class Scene {
   /** The accent colours chosen with them, `#rrggbb`, by root ID (Anders, 2026-11-30); icons drawn before have none. */
   baseAccents = new Map<string, string>();
 
+  /** Collapsed ideas opened for now by a click on their node or a fly-to into them (aim-fal.55), by root ID. */
+  opened = new Set<string>();
+  /** Where the root of a collapsed idea that isn't open is drawn: the centre of its collapsed node. */
+  private folds = new Map<string, Point>();
+
   setBases(list: Base[]): void {
     this.bases = list;
-    this.baseIds = new Set(list.map((b) => b.id));
+    this.applyFolds();
+  }
+
+  /** Works out from the bases which ideas show collapsed (aim-fal.55): those the core says are collapsed and nobody
+   *  opened. Their roots are drawn as one node at the collapsed spot instead of as a base, the nodes on them not at
+   *  all; their stored positions stay as they are, so an idea that opens shows exactly as it was. */
+  applyFolds(model = this.model): void {
+    const folds = new Map<string, Point>();
+    const baseIds = new Set<string>();
+    const collapsed = new Set<string>();
+    for (const b of this.bases) {
+      if (b.collapsed) collapsed.add(b.id);
+      if (b.collapsed && model?.nodes.has(b.id) && !this.opened.has(b.id)) folds.set(b.id, { x: b.collapsed.x, y: b.collapsed.y });
+      else baseIds.add(b.id);
+    }
+    // An idea opened by hand that is no longer collapsed (a new open issue in it) stays open on its own.
+    for (const id of [...this.opened]) if (!collapsed.has(id)) this.opened.delete(id);
+    this.baseIds = baseIds;
+    this.folds = folds;
+    if (!model) return;
+    for (const m of model.nodes.values()) {
+      const root = folds.has(m.root) ? m.root : undefined;
+      m.foldedInto = root && root !== m.node.id ? root : undefined;
+      const b = root === m.node.id ? this.bases.find((x) => x.id === root)?.collapsed : undefined;
+      m.collapsed = b ? { w: b.width, h: b.height } : undefined;
+    }
+    // The root of a collapsed idea jumps to its spot (and back to its stored one when it opens): it isn't drawn as a
+    // node while its base is.
+    if (model === this.model) {
+      for (const b of this.bases) if (model.nodes.has(b.id) && this.pos.has(b.id)) this.pos.set(b.id, this.target(b.id));
+      this.version++;
+    }
+  }
+
+  /** Opens a collapsed idea for now, or folds it back (aim-fal.55). True when that changed anything. */
+  setOpened(root: string, open: boolean): boolean {
+    if (this.opened.has(root) === open) return false;
+    if (open && !this.bases.some((b) => b.id === root && b.collapsed)) return false;
+    if (open) this.opened.add(root);
+    else this.opened.delete(root);
+    this.applyFolds();
+    return true;
   }
   /** Opacity, for nodes that just appeared. */
   alpha = new Map<string, number>();
@@ -92,6 +138,7 @@ export class Scene {
   setModel(model: Model, instant = false): void {
     const prev = this.pos;
     this.version++;
+    this.applyFolds(model);
     this.model = model;
     const now = performance.now();
     this.from = new Map();
@@ -172,7 +219,7 @@ export class Scene {
 
   /** Where a node rests: its stored position, else its fallback spot. */
   target(id: string): Point {
-    return this.storedPoint(id) ?? this.fallback.get(id) ?? { x: 0, y: 0 };
+    return this.folds.get(id) ?? this.storedPoint(id) ?? this.fallback.get(id) ?? { x: 0, y: 0 };
   }
 
   /** Bumped whenever a drawn position changes, for caches of what positions draw (the minimap). */

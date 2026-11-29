@@ -77,6 +77,40 @@ pub struct Base {
     pub outline: Vec<[f64; 2]>,
     /// How many nodes are on it (placed descendants)
     pub nodes: usize,
+    /// The idea is collapsed (aim-fal.55): the view draws this node in place of the base and the nodes on it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub collapsed: Option<Collapsed>,
+}
+
+/// A collapsed idea as one node (aim-fal.55): its centre and its full width and height, in layout units
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Collapsed {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// Where a collapsed idea's node sits: in the middle of the outlines its base goes round, so it stays where the
+/// project was and the project opens round it. None for an idea that isn't collapsed.
+pub fn collapsed_node(shape: &Shape, root: &str, rects: &[Rect]) -> Option<Collapsed> {
+    if !shape.is_collapsed(root) || rects.is_empty() {
+        return None;
+    }
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for r in rects {
+        x0 = x0.min(r.cx - r.hw);
+        y0 = y0.min(r.cy - r.hh);
+        x1 = x1.max(r.cx + r.hw);
+        y1 = y1.max(r.cy + r.hh);
+    }
+    let (width, height) = shape.size(root);
+    Some(Collapsed {
+        x: round((x0 + x1) / 2.0),
+        y: round((y0 + y1) / 2.0),
+        width,
+        height,
+    })
 }
 
 /// Every base of the graph, in graph order
@@ -95,6 +129,7 @@ pub fn bases(shape: &Shape, layout: &Layout) -> Vec<Base> {
                 .count();
             Some(Base {
                 title: shape.title(&root).to_string(),
+                collapsed: collapsed_node(shape, &root, &rects),
                 id: root,
                 outline: o.drawn.iter().map(|p| [round(p.x), round(p.y)]).collect(),
                 nodes,
@@ -1053,6 +1088,45 @@ mod tests {
             );
         }
         l
+    }
+
+    #[test]
+    fn an_idea_collapses_once_everything_in_it_is_closed() {
+        let closed = |mut n: Node| {
+            n.status = "closed".into();
+            n
+        };
+        let l = layout(&[("r", 0.0, 0.0), ("a", 0.0, 0.0), ("b", 200.0, 100.0)]);
+        // all closed: one node in the middle of the outlines, nothing but the size changes for the push
+        let g = graph(vec![
+            closed(node("r", None)),
+            closed(node("a", Some("r"))),
+            closed(node("b", Some("a"))),
+        ]);
+        let shape = Shape::new(&g);
+        assert!(shape.is_collapsed("r"));
+        assert_eq!(shape.folded_into("b"), Some("r"));
+        assert_eq!(shape.folded_into("r"), None);
+        let b = bases(&shape, &l);
+        let c = b[0].collapsed.expect("collapsed");
+        assert_eq!((c.x, c.y), (100.0, 50.0));
+        assert_eq!((c.width, c.height), crate::boxes::collapsed_size("r"));
+        // the outline stays the one round the stored positions
+        assert!(!b[0].outline.is_empty() && b[0].outline.iter().any(|p| p[0] > 200.0));
+        // a new open issue in it expands it again
+        let g = graph(vec![
+            closed(node("r", None)),
+            closed(node("a", Some("r"))),
+            closed(node("b", Some("a"))),
+            node("c", Some("a")),
+        ]);
+        let shape = Shape::new(&g);
+        assert!(!shape.is_collapsed("r"));
+        assert_eq!(shape.folded_into("b"), None);
+        assert!(bases(&shape, &l)[0].collapsed.is_none());
+        // an open root keeps it open
+        let g = graph(vec![node("r", None), closed(node("a", Some("r")))]);
+        assert!(!Shape::new(&g).is_collapsed("r"));
     }
 
     #[test]

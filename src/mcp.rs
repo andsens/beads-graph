@@ -49,7 +49,10 @@ itself; it moves along with its project, and new children start beside it. Keep 
 base stays one compact shape, and keep nodes off other projects' bases (the checks list them under `bases`). When \
 a place or move makes a base grow into a neighbour, the core pushes the neighbour (and what that one then runs \
 into) away, whole and just far enough; the answer lists them under `pushed`. So grow a project where its scheme \
-puts the new nodes, and leave making room between projects to the core.
+puts the new nodes, and leave making room between projects to the core. An idea whose issues are all closed, its \
+root too, is collapsed: the view draws it as one node, and layout_read marks its root `collapsed: true` and its \
+nodes `folded_into` the root. Its nodes keep their positions and its base keeps its room in the checks and the \
+push, so it opens again where it was; leave them be.
 
 Keep the layout a project has and place new nodes into its scheme. Re-lay out the project only when a new node \
 can't go in without overlaps or new crossings, or when the scheme no longer matches how the work is grouped. Where \

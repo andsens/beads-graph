@@ -4,7 +4,7 @@ import type { Camera } from "./camera";
 import { el, keepFocus } from "./dom";
 import type { Model } from "./model";
 import { isProject } from "./panel";
-import { edgeEnds, hasBigLabel, KNOB_HIT, labelRow, nodeRadius, screenBox } from "./render";
+import { baseTitleBox, edgeEnds, hasBigLabel, KNOB_HIT, labelRow, nodeRadius, screenBox } from "./render";
 import type { Scene } from "./scene";
 import type { SessionControls } from "./session-controls";
 import type { Session } from "./types";
@@ -135,6 +135,8 @@ export class Card {
     const m = scene.model?.nodes.get(this.id);
     const at = scene.pos.get(this.id);
     if (!m || !at) return;
+    const title = baseTitleBox(scene, cam, this.id);
+    if (title) return this.placeBeside(cam, title);
     const p = cam.toScreen(at);
     // A box (aim-fal.25): the card beside it, its bottom at the box bottom when the title is inside.
     const nb = screenBox(m, cam);
@@ -163,5 +165,27 @@ export class Card {
     this.root.style.top = `${Math.round(top)}px`;
     this.root.dataset.side = flip ? "left" : "right";
     this.root.dataset.node = `${Math.round(p.x)},${Math.round(p.y)},${r.toFixed(1)}`;
+  }
+
+  /** The card of a project root (aim-fal.46): beside the title on its base's top edge, on its right unless that runs
+   *  past the canvas edge, its bottom at the title's bottom, so it rises off the base; below the title where there is
+   *  no room above. A base has no knobs to keep clear of. */
+  private placeBeside(cam: Camera, t: { x0: number; y0: number; x1: number; y1: number }): void {
+    const w = this.root.offsetWidth;
+    const h = this.root.offsetHeight;
+    const out = t.x1 < 0 || t.x0 > cam.width || t.y1 < 0 || t.y0 > cam.height;
+    this.root.style.visibility = out ? "hidden" : "";
+    if (out) return;
+    let left = t.x1 + GAP;
+    const flip = left + w > cam.width - MARGIN && t.x0 - GAP - w >= MARGIN;
+    if (flip) left = t.x0 - GAP - w;
+    left = Math.max(MARGIN, Math.min(left, cam.width - w - MARGIN));
+    let top = t.y1 - h;
+    if (top < MARGIN) top = t.y1 + LABEL_CLEAR;
+    top = Math.max(MARGIN, Math.min(top, cam.height - h - MARGIN));
+    this.root.style.left = `${Math.round(left)}px`;
+    this.root.style.top = `${Math.round(top)}px`;
+    this.root.dataset.side = flip ? "left" : "right";
+    this.root.dataset.node = `${Math.round((t.x0 + t.x1) / 2)},${Math.round((t.y0 + t.y1) / 2)},${((t.x1 - t.x0) / 2).toFixed(1)}`;
   }
 }
