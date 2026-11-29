@@ -34,7 +34,9 @@ in its route (`/h/<server>/plugin/<plugin id>/surface/graph?param.scope=…`). P
 only agent links from outside (`paseo://h/<server>/agent/<id>`), so the screen link works inside the
 app and in Paseo on the web, not from a `paseo://` URL.
 
-Placement (aim-fal.21, contract sections 2, 4 and 6): once the plugin knows the core's address (the
+Placement (aim-fal.21, contract sections 2, 4 and 6): the setting Automatic placement (off by
+default) decides. Off, the plugin sets the core's mode so new nodes wait in its to-be-placed area,
+and starts no agent; a Reorder places them. On, once the plugin knows the core's address (the
 first view URL it serves), it follows the core's unplaced nodes (`GET api/placement`, then
 `event: placement`) and starts one placer agent per batch, labelled `beads-graph.placer`, in the
 br workspace's directory, with `autoArchive`; a batch that comes while the last placer still runs

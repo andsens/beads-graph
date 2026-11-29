@@ -81,7 +81,7 @@ export const sendMessageRpc = defineRpc({
  * Host settings. `provider` (`provider/model`) and `modeId` say which agent a start launches;
  * starting is offered only once `provider` is set. `binary` (empty: the plugin's default) and `db`
  * say how the plugin server starts `beads-graph serve`; `viewUrl`, when set, is a view served elsewhere (`serve --dev`, say)
- * that the plugin embeds instead of starting its own.
+ * that the plugin embeds instead of starting its own. `autoPlace` turns automatic placement on.
  */
 export const bridgeSettings = defineSettings({
   id: "bridge",
@@ -93,6 +93,12 @@ export const bridgeSettings = defineSettings({
     viewUrl: z.string().default(""),
     binary: z.string().default(""),
     db: z.string().default(""),
+    /**
+     * Automatic placement (Anders, 2026-11-29): on, new nodes land beside their parent and a placer
+     * starts for each batch; off (the default), they wait in the core's to-be-placed area for a
+     * Reorder or a placer started by hand, and no agent starts on its own.
+     */
+    autoPlace: z.boolean().default(false),
   }),
 });
 export type BridgeSettings = z.infer<typeof bridgeSettings.schema>;

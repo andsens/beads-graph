@@ -60,6 +60,7 @@ export function placerPrompt(job: PlacerJob): string {
   return [
     `Reorder the layout of ${what} in the beads graph, following the beads-graph MCP server's instructions: groups around their parents, blocks chains in one direction, decisions beside what they govern, no overlaps, as few crossing edges as you can.`,
     `First measure it: layout_metrics with ${selector}. Then work group by group: layout_read with the subtree of each group's top node, layout_place for nodes, layout_move for whole groups. Use layout_render only when the numbers don't settle it.`,
+    `Place every node of ${what} that layout_unplaced lists, too: new nodes may wait in an area beside the graph until someone places them.`,
     `Leave nodes outside ${what} where they are, and don't change the issues themselves. At the end, measure again with the same selector and report the overlaps and crossings before and after.`,
   ].join("\n\n");
 }

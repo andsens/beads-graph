@@ -165,6 +165,34 @@ impl LayoutStore {
         self.path.with_extension("cameras.json")
     }
 
+    /// The placement mode of this graph, in a file beside the layout's (`<layout>.placement.json`)
+    pub fn placement_path(&self) -> PathBuf {
+        self.path.with_extension("placement.json")
+    }
+
+    /// Whether new nodes go beside their parent for a placer to place (true, also when never set) or to the
+    /// to-be-placed area for a Reorder (false)
+    pub async fn auto_place(&self) -> Result<bool> {
+        let _guard = self.lock.lock().await;
+        let path = self.placement_path();
+        match tokio::fs::read(&path).await {
+            Ok(bytes) => Ok(serde_json::from_slice::<PlacementMode>(&bytes)
+                .with_context(|| format!("reading {}", path.display()))?
+                .auto),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+            Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+        }
+    }
+
+    pub async fn store_auto_place(&self, auto: bool) -> Result<()> {
+        let _guard = self.lock.lock().await;
+        write_atomic(
+            &self.placement_path(),
+            &serde_json::to_vec(&PlacementMode { auto })?,
+        )
+        .await
+    }
+
     async fn read_cameras(&self) -> Result<BTreeMap<String, Camera>> {
         let path = self.cameras_path();
         match tokio::fs::read(&path).await {
@@ -188,6 +216,12 @@ impl LayoutStore {
         cameras.insert(view.to_string(), camera);
         write_atomic(&self.cameras_path(), &serde_json::to_vec(&cameras)?).await
     }
+}
+
+/// The body of `PUT /api/placement`, and the placement file
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+struct PlacementMode {
+    auto: bool,
 }
 
 /// Writes to a temporary file beside `path` and renames it over `path`, so a reader never sees half a file
@@ -331,7 +365,10 @@ where
                 .patch(patch_layout::<T>),
         )
         .route("/api/camera", get(get_camera::<T>).put(put_camera::<T>))
-        .route("/api/placement", get(get_placement::<T>))
+        .route(
+            "/api/placement",
+            get(get_placement::<T>).put(put_placement::<T>),
+        )
         .route("/api/workspace", get(get_workspace::<T>))
         .route(
             "/api/comments",
@@ -493,13 +530,18 @@ impl<T> AppState<T> {
     {
         let graph = read_graph(&self.tracker).await?;
         let shape = crate::placement::Shape::new(&graph);
+        let auto = self.layout.auto_place().await?;
         let (_, changes) = self
             .layout
             .update(|layout| {
-                crate::placement::beside_parents(&shape, layout)
-                    .into_iter()
-                    .map(|(id, p)| (id, Some(p)))
-                    .collect()
+                if auto {
+                    crate::placement::beside_parents(&shape, layout)
+                } else {
+                    crate::placement::to_be_placed(&shape, layout)
+                }
+                .into_iter()
+                .map(|(id, p)| (id, Some(p)))
+                .collect()
             })
             .await?;
         if !changes.is_empty() {
@@ -672,11 +714,20 @@ async fn get_placement<T>(State(s): State<Arc<AppState<T>>>) -> Result<Response,
 where
     T: Tracker + Clone + Send + Sync + 'static,
 {
-    let mut body = serde_json::json!({ "unplaced": s.unplaced().await? });
+    let mut body = serde_json::json!({ "unplaced": s.unplaced().await?, "auto": s.layout.auto_place().await? });
     if let Some(w) = &s.layout.workspace {
         body["workspace"] = w.to_string_lossy().into();
     }
     Ok(Json(body).into_response())
+}
+
+/// `PUT /api/placement`: `{"auto": bool}`, the placement mode; stored, and applied to nodes that turn up from now on
+async fn put_placement<T>(
+    State(s): State<Arc<AppState<T>>>,
+    Json(mode): Json<PlacementMode>,
+) -> Result<StatusCode, ApiError> {
+    s.layout.store_auto_place(mode.auto).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// `owner/name` from a git remote URL (`git@host:owner/name.git`, `https://host/owner/name`,

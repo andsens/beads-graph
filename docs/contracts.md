@@ -76,7 +76,8 @@ bridge that starts it can read the URL.
 | `GET /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": false}}}` |
 | `PUT /api/layout` | the same shape; replaces the stored positions |
 | `PATCH /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": true}, "<id>": null}}`; sets the positions named, drops those given as `null`, keeps the rest |
-| `GET /api/placement` | `{"unplaced": ["<id>", …], "workspace": "<dir>"}`: the unplaced nodes (below), in graph order, and the directory of the graph's br workspace (the one holding `.beads`), where a placer runs; `workspace` is left out when the core doesn't know it |
+| `PUT /api/placement` | `{"auto": true}` or `false`: the placement mode (below), stored beside the layout; applies to nodes that turn up from then on |
+| `GET /api/placement` | `{"unplaced": ["<id>", …], "auto": true, "workspace": "<dir>"}`: the unplaced nodes (below), in graph order, the placement mode, and the directory of the graph's br workspace (the one holding `.beads`), where a placer runs; `workspace` is left out when the core doesn't know it |
 | `GET /api/workspace` | `{"dir": "<dir>", "repo": "<owner>/<name>"}`: the directory of the graph's br workspace and the repository it is in (its git remote `origin`, read from the git config, so the core needs no git); each left out when unknown |
 | `POST /mcp` | the layout's MCP server (section 6) |
 | `GET /api/camera?view=<view>` | `{"x": 0.0, "y": 0.0, "zoom": 1.0}`, where that view was left; 404 when none is stored |
@@ -93,9 +94,16 @@ spot the core chose by its simple rule (below).
 Unplaced nodes (Anders, A and B, 2026-11-29): a node is unplaced when it has no stored position or its position has
 `auto: true`. The 1341 positions stored before this (radial output, `pinned: false`, no `auto`) count as placed. After
 every change to the graph, and once at its start, the core gives every node without a stored position a spot of its
-own with `auto: true`: beside its parent, else beside a node it shares an edge with, else on an island in free space
-near the origin, keeping the clearance of section 6 from everything placed (an island 150 units). Parents go before
-their children. That is a layout write like any other, with its `event: layout`. A node stays unplaced until a writer
+own with `auto: true`. Where depends on the placement mode (Anders, 2026-11-29; `PUT /api/placement`, true when never
+set):
+
+- Automatic placement on: beside its parent, else beside a node it shares an edge with, else on an island in free
+  space near the origin, keeping the clearance of section 6 from everything placed (an island 150 units). Parents go
+  before their children. A placer places them (section 4).
+- Automatic placement off: in the to-be-placed area, a grid of slots 6 wide, 160 units apart across and 70 down,
+  starting 300 units right of the rightmost node someone placed (no `auto`) and level with the topmost one; each node
+  takes the first free slot, in graph order. Nobody places them on their own: a Reorder places those in its scope, or
+  a placer someone starts. That is a layout write like any other, with its `event: layout`. A node stays unplaced until a writer
 stores a position for it without `auto` (a drag in the view, `layout_place` or `layout_move`).
 
 The core announces unplaced nodes as `event: placement` with `{"ids": ["<id>", …]}`, every unplaced node at that
@@ -215,7 +223,9 @@ Reorder (Anders, C, 2026-11-29): the view's Reorder control offers its scopes as
 chosen by default, then the selected node with its descendants (`idea:<selected>`), then `everything`, without
 repeats; Start sends `reorder` with the one chosen.
 
-Placers (Anders, B, 2026-11-29): the host dispatches agents for the layout. It follows the core's unplaced nodes
+Placers (Anders, B, 2026-11-29): the host dispatches agents for the layout, when its automatic placement is on (a
+host setting, off by default; the host sets the core's mode to match, section 2). Nothing in a placer's prompt relies
+on the user's own agent setup. It follows the core's unplaced nodes
 (section 2: `GET /api/placement` when it connects, then `event: placement`) and starts one placer per announcement,
 in the core's `workspace`, unless its last placer still runs; a `reorder` starts one for that scope, one at a time per
 scope. Placers and agents on nodes get the core's MCP server. In Paseo: the placer label `beads-graph.placer`

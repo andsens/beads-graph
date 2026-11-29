@@ -4,6 +4,7 @@ import {
   SettingsCard,
   SettingsInput,
   SettingsSection,
+  SettingsSwitch,
 } from "@getpaseo/plugin/client/ui";
 import { useCallback, useState } from "react";
 import { Text, View } from "react-native";
@@ -25,7 +26,8 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
     return <Text style={{ color: theme.colors.foregroundMuted }}>{message}</Text>;
   }
 
-  const input = (key: keyof BridgeSettings, label: string, hint: string) => (
+  type TextKey = Exclude<keyof BridgeSettings, "autoPlace">;
+  const input = (key: TextKey, label: string, hint: string) => (
     <SettingsInput
       label={label}
       hint={hint}
@@ -39,7 +41,13 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
       <SettingsSection title="New sessions">
         <SettingsCard>
           {input("provider", "Provider", "provider/model, for example claude/opus. Starting from the view needs it.")}
-          {input("modeId", "Mode", "The provider's session mode; empty for its default.")}
+          {input("modeId", "Mode", "The provider's session mode; empty for its default. Placers run in it too, unattended.")}
+          <SettingsSwitch
+            label="Automatic placement"
+            hint="On: new issues land beside their parent and a placer agent places them. Off: they wait in an area beside the graph until a Reorder places them."
+            value={draft.autoPlace ?? values.autoPlace}
+            onValueChange={(autoPlace) => setDraft((d) => ({ ...d, autoPlace }))}
+          />
         </SettingsCard>
       </SettingsSection>
       <SettingsSection title="View">

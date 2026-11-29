@@ -728,6 +728,63 @@ pub fn beside_parents(shape: &Shape, layout: &Layout) -> BTreeMap<String, Positi
     out
 }
 
+/// How far right of the rightmost placed node the to-be-placed area starts, in layout units
+pub const WAITING_GAP: f64 = 300.0;
+/// Columns of the to-be-placed area, and the distance between its slots: wide enough for a title below each node
+pub const WAITING_COLUMNS: usize = 6;
+pub const WAITING_DX: f64 = 160.0;
+pub const WAITING_DY: f64 = 70.0;
+
+/// Spots for the nodes that have no stored position when nobody places them automatically (Anders, 2026-11-29): a
+/// to-be-placed area of slots, `WAITING_COLUMNS` wide, starting `WAITING_GAP` right of the rightmost node someone
+/// placed (not `auto`), level with the topmost one; each node takes the first free slot. They come back with `auto:
+/// true`, unplaced until a Reorder or a placer places them.
+pub fn to_be_placed(shape: &Shape, layout: &Layout) -> BTreeMap<String, Position> {
+    let missing: Vec<&str> = shape
+        .ids()
+        .filter(|id| !layout.positions.get(*id).is_some_and(|p| p.is_valid()))
+        .collect();
+    let mut out = BTreeMap::new();
+    if missing.is_empty() {
+        return out;
+    }
+    let settled = layout
+        .positions
+        .iter()
+        .filter(|(id, p)| p.is_valid() && !p.auto && shape.contains(id))
+        .map(|(_, p)| p);
+    let (x0, y0) = settled
+        .fold(None, |acc: Option<(f64, f64)>, p| {
+            Some(acc.map_or((p.x, p.y), |(x, y)| (x.max(p.x), y.min(p.y))))
+        })
+        .map_or((0.0, 0.0), |(x, y)| (x + WAITING_GAP, y));
+    let mut grid = Grid::default();
+    for (id, p) in &layout.positions {
+        if p.is_valid() && shape.contains(id) {
+            grid.add(*p, shape.radius(id));
+        }
+    }
+    let mut slot = 0usize;
+    for id in missing {
+        let r = shape.radius(id);
+        let p = loop {
+            let p = Position {
+                x: round(x0 + (slot % WAITING_COLUMNS) as f64 * WAITING_DX),
+                y: round(y0 + (slot / WAITING_COLUMNS) as f64 * WAITING_DY),
+                pinned: false,
+                auto: true,
+            };
+            slot += 1;
+            if grid.free(p, r, CLEARANCE) || slot > 100_000 {
+                break p;
+            }
+        };
+        grid.add(p, r);
+        out.insert(id.to_string(), p);
+    }
+    out
+}
+
 /// A free spot near `anchor`: rings out from it, each tried at angles starting from a hash of the ID
 fn around(grid: &Grid, anchor: Position, anchor_r: f64, r: f64, id: &str, gap: f64) -> Position {
     const GOLDEN: f64 = 2.399_963_229_728_653;
@@ -879,6 +936,42 @@ mod tests {
             pinned: true,
             auto: false,
         }
+    }
+
+    #[test]
+    fn without_automatic_placement_new_nodes_wait_right_of_everything() {
+        let g = Graph {
+            nodes: vec![
+                node("e", "epic", None),
+                node("a", "task", Some("e")),
+                node("n", "task", Some("e")),
+                node("m", "task", None),
+            ],
+            edges: vec![],
+        };
+        let s = Shape::new(&g);
+        let mut l = layout(&[("e", 0.0, 100.0), ("a", 400.0, -50.0)]);
+        let got = to_be_placed(&s, &l);
+        assert_eq!(got.keys().collect::<Vec<_>>(), ["m", "n"]);
+        // graph order: n first, in the first slot; m in the next
+        assert_eq!((got["n"].x, got["n"].y), (400.0 + WAITING_GAP, -50.0));
+        assert_eq!(
+            (got["m"].x, got["m"].y),
+            (400.0 + WAITING_GAP + WAITING_DX, -50.0)
+        );
+        assert!(got.values().all(|p| p.auto));
+        // the next one takes the next free slot; auto nodes don't move the area
+        l.positions.extend(got.iter().map(|(k, v)| (k.clone(), *v)));
+        let g2 = Graph {
+            nodes: [g.nodes.clone(), vec![node("o", "task", None)]].concat(),
+            edges: vec![],
+        };
+        let s2 = Shape::new(&g2);
+        let got = to_be_placed(&s2, &l);
+        assert_eq!(
+            (got["o"].x, got["o"].y),
+            (400.0 + WAITING_GAP + 2.0 * WAITING_DX, -50.0)
+        );
     }
 
     #[test]

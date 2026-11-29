@@ -79,15 +79,39 @@ export default function contribute(server: PluginServerContext) {
       following?.stop();
       following = { base, stop: followPlacement(base, (batch) => void place(batch.ids, batch.workspace), log) };
     }
+    void syncPlacementMode(base, state.values.autoPlace);
     return url;
+  };
+
+  // The core keeps the mode (contract section 2): where it puts new nodes follows the setting.
+  let syncedMode: string | null = null;
+  const syncPlacementMode = async (base: string, auto: boolean) => {
+    const key = `${base} ${auto}`;
+    if (syncedMode === key) return;
+    try {
+      const res = await fetch(new URL("api/placement", base), {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ auto }),
+      });
+      if (!res.ok) throw new Error(`PUT api/placement: ${res.status}`);
+      syncedMode = key;
+    } catch (error) {
+      log(`setting the placement mode: ${error instanceof Error ? error.message : String(error)}`);
+    }
   };
 
   const place = async (ids: string[], workspace: string | undefined) => {
     const state = await settings.read();
+    if (state.status === "ready" && !state.values.autoPlace) {
+      if (following) void syncPlacementMode(following.base, false);
+      return; // automatic placement is off: they wait for a Reorder
+    }
     if (state.status !== "ready" || !state.values.provider.trim()) {
       log(`${ids.length} unplaced nodes wait: set a provider in the beads-graph settings for placers`);
       return;
     }
+    if (following) void syncPlacementMode(following.base, true);
     if (!latest) {
       log(`${ids.length} unplaced nodes wait for Paseo's connection`);
       return;

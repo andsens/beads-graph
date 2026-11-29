@@ -823,8 +823,8 @@ async fn new_nodes_land_beside_their_parent_and_are_announced() {
     .await;
     let (_, body) = get(&app, "/api/placement").await;
     assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
-        serde_json::json!({"unplaced": []})
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap()["unplaced"],
+        serde_json::json!([])
     );
 
     // a child filed with br lands beside its parent at once, and is announced once the burst is quiet
@@ -860,8 +860,8 @@ async fn new_nodes_land_beside_their_parent_and_are_announced() {
     .await;
     let (_, body) = get(&app, "/api/placement").await;
     assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
-        serde_json::json!({"unplaced": []})
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap()["unplaced"],
+        serde_json::json!([])
     );
 }
 
@@ -928,30 +928,127 @@ async fn comments_read_and_filed_through_br() {
     assert_eq!(status, StatusCode::OK);
     let g: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let blocked = |id: &str| {
-        g["nodes"].as_array().unwrap().iter().find(|n| n["id"] == id).unwrap().get("blocked").cloned()
+        g["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == id)
+            .unwrap()
+            .get("blocked")
+            .cloned()
     };
     assert_eq!(blocked(&b), Some(serde_json::json!(true)));
     assert_eq!(blocked(&a), None, "blocked is left out when false");
 
     let (status, body) = get(&app, &format!("/api/comments?id={b}")).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap(), serde_json::json!({"comments": []}));
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        serde_json::json!({"comments": []})
+    );
 
-    let (status, body) = post_json(&app, "/api/comments", serde_json::json!({"id": b, "text": "hold on", "steering": true})).await;
+    let (status, body) = post_json(
+        &app,
+        "/api/comments",
+        serde_json::json!({"id": b, "text": "hold on", "steering": true}),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
     let c: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!((c["text"].as_str(), c["steering"].as_bool(), c["author"].as_str()), (Some("hold on"), Some(true), Some("test")));
-    post_json(&app, "/api/comments", serde_json::json!({"id": b, "text": "plain"})).await;
+    assert_eq!(
+        (
+            c["text"].as_str(),
+            c["steering"].as_bool(),
+            c["author"].as_str()
+        ),
+        (Some("hold on"), Some(true), Some("test"))
+    );
+    post_json(
+        &app,
+        "/api/comments",
+        serde_json::json!({"id": b, "text": "plain"}),
+    )
+    .await;
 
     let (_, body) = get(&app, &format!("/api/comments?id={b}")).await;
     let list = serde_json::from_slice::<serde_json::Value>(&body).unwrap()["comments"].clone();
     assert_eq!(list.as_array().unwrap().len(), 2);
     assert_eq!(list[0]["steering"], serde_json::json!(true));
-    assert!(list[1].get("steering").is_none(), "steering is left out when false: {list}");
+    assert!(
+        list[1].get("steering").is_none(),
+        "steering is left out when false: {list}"
+    );
     assert!(list[0]["createdAt"].as_str().unwrap().contains('T'));
 
     assert_eq!(get(&app, "/api/comments").await.0, StatusCode::BAD_REQUEST);
-    assert_eq!(get(&app, "/api/comments?id=t-nope").await.0, StatusCode::NOT_FOUND);
-    assert_eq!(post_json(&app, "/api/comments", serde_json::json!({"id": "t-nope", "text": "x"})).await.0, StatusCode::NOT_FOUND);
-    assert_eq!(post_json(&app, "/api/comments", serde_json::json!({"id": b, "text": " "})).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        get(&app, "/api/comments?id=t-nope").await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        post_json(
+            &app,
+            "/api/comments",
+            serde_json::json!({"id": "t-nope", "text": "x"})
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        post_json(
+            &app,
+            "/api/comments",
+            serde_json::json!({"id": b, "text": " "})
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_automatic_placement_new_nodes_wait_aside() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let epic = create(t, "plan", |i| i.kind = Some("epic".into()));
+    let app = router(ws.tracker.clone(), store(&ws), None).unwrap();
+    tool(
+        &app,
+        "layout_place",
+        serde_json::json!({"positions": {epic.clone(): {"x": 500, "y": 500}}}),
+    )
+    .await;
+    let (_, body) = get(&app, "/api/placement").await;
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap()["auto"],
+        true
+    );
+    assert_eq!(
+        put_json(&app, "/api/placement", r#"{"auto": false}"#).await,
+        StatusCode::NO_CONTENT
+    );
+    let (_, body) = get(&app, "/api/placement").await;
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap()["auto"],
+        false
+    );
+
+    let mut ev = events(&app).await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let tracker = ws.tracker.clone();
+    let parent = epic.clone();
+    let child =
+        tokio::task::spawn_blocking(move || create(&tracker, "child", |i| i.parent = Some(parent)))
+            .await
+            .unwrap();
+    expect_frame(&mut ev, r#""auto":true"#).await;
+    let p = layout_of(&app).await["positions"][&child].clone();
+    // the to-be-placed area: right of the rightmost placed node, level with the topmost
+    assert_eq!(
+        (p["x"].as_f64().unwrap(), p["y"].as_f64().unwrap()),
+        (800.0, 500.0),
+        "{p}"
+    );
+    assert_eq!(p["auto"], true);
 }

@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Placers, SseParser, followPlacement, jobKey, parseScope, placerPrompt, placerTitle } from "../server/placer";
 import { PLACER_LABEL } from "../shared/contracts";
 
-const settings = { provider: "claude/opus", modeId: "", viewUrl: "", binary: "", db: "" };
+const settings = { provider: "claude/opus", modeId: "", viewUrl: "", binary: "", db: "", autoPlace: true };
 
 describe("parseScope", () => {
   it("takes the view's scope names", () => {
@@ -21,6 +21,7 @@ describe("placer prompts", () => {
     expect(placerPrompt({ kind: "reorder", scope: "idea:aim-fal" })).toContain(`{"subtree": "aim-fal"}`);
     expect(placerPrompt({ kind: "reorder", scope: "repo:o/x" })).toContain(`{"repo": "o/x"}`);
     expect(placerPrompt({ kind: "reorder", scope: "everything" })).toContain(`{"all": true}`);
+    expect(placerPrompt({ kind: "reorder", scope: "everything" })).toContain("layout_unplaced");
     expect(placerTitle({ kind: "placement", ids: ["aim-1"] })).toBe("Place aim-1 in the graph");
     expect(placerTitle({ kind: "placement", ids: ["a", "b"] })).toBe("Place 2 new nodes in the graph");
     expect(jobKey({ kind: "reorder", scope: "everything" })).toBe("reorder:everything");
