@@ -1,6 +1,6 @@
 // Work nodes as boxes with the title inside (aim-fal.25): tasks, features and epics are drawn as rounded rectangles
 // of a fixed width per type, the title wrapped onto up to three lines inside; decisions are diamonds. Zoomed out, a
-// box first shows its title lines as bars (one zoom step), then drops them and shrinks. The core wraps titles with the
+// box keeps its title, small and no longer readable, for one zoom step past readable size, then drops it and shrinks. The core wraps titles with the
 // same width table and the same rule (src/boxes.rs), so its overlap checks and placement see the boxes drawn here.
 import type { ModelNode } from "./model";
 import metrics from "./box-metrics.json";
@@ -16,11 +16,10 @@ const PAD_Y = 3.5;
 const MAX_LINES = 3;
 /** A done box is drawn this much smaller. */
 const DONE_SCALE = 0.9;
-/** Below this screen size of the title font, a box drops its text and shrinks. */
-const TEXT_MIN_PX = 6;
-/** One zoom step (the zoom keys and buttons go by 0.8) below TEXT_MIN_PX, a box keeps its size and shows its title
- *  lines as bars, so it still reads as text here; below that, it shrinks. */
-const GREEK_MIN_PX = TEXT_MIN_PX * 0.8;
+/** Below this screen size of the title font, a box drops its text and shrinks. Text is readable down to about 6 px;
+ *  for one zoom step past that (the zoom keys and buttons go by 0.8) the real title stays, drawn small, so the box
+ *  still reads as text. */
+const TEXT_MIN_PX = 6 * 0.8;
 /** How far a box without text shrinks, from its full size. */
 const SHRINK = 0.4;
 
@@ -33,8 +32,6 @@ export interface Box {
   fontPx?: number;
   /** The width a line may take on screen, in CSS pixels. */
   maxW?: number;
-  /** The lines are too small to read: drawn as bars the length of each line. */
-  greek?: boolean;
 }
 
 /** Drawn as a box: every node but decisions (and the decisions that hang off a node as satellites). */
@@ -53,7 +50,7 @@ export function boxFont(px: number, big: boolean): string {
 }
 
 /** The width of `s` in layout units at the title font, by the table the core shares (box-metrics.json). */
-export function textWidth(s: string, bold: boolean): number {
+function textWidth(s: string, bold: boolean): number {
   const table = bold ? metrics.bold : metrics.normal;
   let w = 0;
   for (const ch of s) {
@@ -111,19 +108,14 @@ export function boxIsBig(m: ModelNode): boolean {
   return !m.faded && m.sun;
 }
 
-/** A box on screen at zoom `k`: its full size with the title when the text is big enough to read, one zoom step out
- *  with the title as bars, else shrunk. */
+/** A box on screen at zoom `k`: its full size with the title while the text is at least TEXT_MIN_PX, else shrunk. */
 export function boxAt(m: ModelNode, k: number): Box {
   const w = width(m);
   const inner = w - 2 * PAD_X;
   const lines = wrap(m.node.title, inner, m.sun);
   const h = 2 * PAD_Y + Math.max(1, lines.length) * LINE;
   const done = m.visual === "done" ? DONE_SCALE : 1;
-  const px = FONT * k;
-  if (px >= GREEK_MIN_PX) {
-    const greek = px < TEXT_MIN_PX || undefined;
-    return { hw: (w / 2) * k * done, hh: (h / 2) * k * done, lines, fontPx: px * done, maxW: inner * k * done, greek };
-  }
+  if (FONT * k >= TEXT_MIN_PX) return { hw: (w / 2) * k * done, hh: (h / 2) * k * done, lines, fontPx: FONT * k * done, maxW: inner * k * done };
   return { hw: Math.max(2, (w / 2) * k * SHRINK), hh: Math.max(1.5, (h / 2) * k * SHRINK) };
 }
 

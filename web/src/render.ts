@@ -9,7 +9,7 @@ import { BLOB_DIM, BLOB_MOVING, blobMix, blobState, Blobs } from "./blobs";
 import type { Session } from "./types";
 import type { Attention } from "./attention";
 import type { Note } from "./dev";
-import { boxAt, boxFont, boxIsBig, boxPath, FONT, isBox, lineHeight, rimAlong, textWidth as layoutWidth, type Box } from "./boxes";
+import { boxAt, boxFont, boxIsBig, boxPath, isBox, lineHeight, rimAlong, type Box } from "./boxes";
 
 export interface RenderState {
   selected?: string;
@@ -909,20 +909,6 @@ function drawBoxTitle(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, box
   ctx.save();
   if (m.faded && !isFocused(st, m.node.id)) ctx.globalAlpha *= 0.6;
   const y0 = c.y - ((lines.length - 1) * lh) / 2;
-  if (box.greek) {
-    // Too small to read (one zoom step out): a bar per line, the length of the line, so the box still reads as text.
-    // Lengths come from the shared width table; no font or measureText, so this stays cheap at many boxes.
-    ctx.fillStyle = muted ? pal.textMuted : pal.text;
-    ctx.globalAlpha *= 0.4;
-    const bar = Math.max(1, px * 0.5);
-    const scale = px / FONT;
-    for (let i = 0; i < lines.length; i++) {
-      const w = Math.min(box.maxW ?? Infinity, layoutWidth(lines[i]!, m.sun) * scale);
-      ctx.fillRect(c.x - w / 2, y0 + i * lh - bar / 2, w, bar);
-    }
-    ctx.restore();
-    return;
-  }
   const font = boxFont(px, boxIsBig(m));
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
