@@ -15,6 +15,9 @@ export interface ModelNode {
   satelliteOf?: string;
   /** The root (sun) of the system this node belongs to. */
   root: string;
+  /** Drawn as the top of a tree (a wider box, bold title): no parent of its own, and some node names it as its parent.
+   *  By the node's own fields, as the core decides it (src/placement.rs, Shape::size), so both see the same box. */
+  sun: boolean;
   visual: Visual;
   waitsOnMe: boolean;
   openDecision: boolean;
@@ -41,6 +44,7 @@ export function visualOf(n: GraphNode): Visual {
 
 export function buildModel(g: Graph, me: string): Model {
   const nodes = new Map<string, ModelNode>();
+  const named = new Set(g.nodes.map((n) => n.parent).filter((p): p is string => !!p));
   g.nodes.forEach((node, order) => {
     if (nodes.has(node.id)) return;
     nodes.set(node.id, {
@@ -49,6 +53,7 @@ export function buildModel(g: Graph, me: string): Model {
       children: [],
       satellites: [],
       root: node.id,
+      sun: !node.parent && named.has(node.id),
       visual: visualOf(node),
       waitsOnMe: node.assignee === me && node.status !== "closed",
       openDecision: (node.labels ?? []).includes("open-decision"),

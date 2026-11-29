@@ -35,9 +35,10 @@ beads-graph lays out the issue graph by hand: every node sits where an agent or 
 exactly that. Read the layout around the nodes you're about to place, place them, then read the checks in the \
 answer and fix what they report.
 
-Coordinates are layout units: x grows to the right, y grows downwards. A task is drawn with radius 8, a feature 11, \
-an epic 15 (5 more at the top of a tree), a decision 4.5; done nodes are smaller. Each node's title is drawn \
-centred below it.
+Coordinates are layout units: x grows to the right, y grows downwards. A task, feature or epic is drawn as a box \
+centred on its position, with its title inside: 60 units wide for a task, 70 for a feature, 82 for an epic (10 more \
+at the top of a tree), and as tall as the title needs, about 16 for one line, 24 for two, 33 for three. A decision \
+is a small diamond, about 11 across. Done nodes are a tenth smaller. layout_read gives each node's width and height.
 
 Edges point from the issue that waits to the one it waits on: a `blocks` edge goes from the blocked issue (`from`) \
 to its blocker (`to`), a parent-child edge from the child to its parent. Work happens from `to` to `from`.
@@ -105,9 +106,9 @@ it and the next group.
 2. A chain of `blocks` edges reads in one direction: put the blocked issue after its blocker (to the right, or \
 below), in the order the work happens.
 3. A decision sits beside what it governs (its parent, else the node it is related to, else the node it blocks), \
-about 30 units from it, or in the decision column of its section (scheme 7).
-4. Keep the rims of two nodes at least 20 units apart, so their titles don't run into each other. A decision and \
-the node it governs may sit closer (8).
+about 15 units from its box, or in the decision column of its section (scheme 7).
+4. Keep the outlines of two nodes at least 20 units apart. Boxes are wider than tall: a row of them needs about 80 \
+to 110 units between centres, a column about 40 to 55. A decision and the node it governs may sit closer (8).
 5. Cross as few edges as you can. Order siblings so their edges to other groups leave on the side those groups are \
 on. Put groups with many edges between them next to each other. An edge that has to cross a group goes round it, \
 not through it: route it (rule 8).
@@ -120,8 +121,12 @@ rather than piling up; leave other sections alone. A reorder may move every node
 the width of a small group (about 150 units).
 8. Edges are drawn straight from centre to centre unless you route them. Route an edge with layout_route when its \
 straight line would cross a group it doesn't belong to, run through or close past a node, or cross other parent or \
-blocks edges that no placement removes. Give it waypoints that take it round, keeping 20 units from the rims it \
-passes. Prefer horizontal and vertical segments where the nodes allow them (leave a node sideways, run along, turn \
+blocks edges that no placement removes. Give it waypoints that take it round, keeping 20 units from the outlines it \
+passes. A routed edge ends on a side of its boxes: where the waypoint next to an end lies level with the box (beside \
+it, within its height), the edge comes in square to the left or right side at the waypoint's height; where it lies \
+straight above or below the box (within its width), square to the top or bottom at the waypoint's x. So put the \
+first and last waypoint level with or straight above or below their node; several routes into one box then come in \
+side by side. Prefer horizontal and vertical segments where the nodes allow them (leave a node sideways, run along, turn \
 into the target), and keep a route to two or three bends; there is no grid, so a diagonal is fine where a \
 right-angled route would need more bends. Leave edges inside a group straight: a fan reads best with straight \
 spokes. Routes between the same two groups run side by side about 10 units apart, not on top of each other. A route \
@@ -155,7 +160,7 @@ fn tools() -> Value {
             "name": "layout_read",
             "title": "Read the layout",
             "description": "\
-    The layout around some nodes: their positions, radii and parents, the edges at them, where those edges lead \
+    The layout around some nodes: their positions, sizes (`width` and `height` of the box the view draws) and parents, the edges at them, where those edges lead \
     (`outside`), the other placed nodes nearby (`nearby`, what a placement could collide with), and the checks \
     (overlaps, crossings, nodes without a position). Name the nodes by `ids`, by `around` (a node and everything within \
     `depth` edges of it, parent links included), by `subtree` (a node and its descendants), by `repo` (the nodes \
@@ -191,7 +196,7 @@ fn tools() -> Value {
             "description": "\
     Puts nodes at the positions given, in layout units, and marks them placed. The view moves them there at once. \
     Follow the server instructions: the scheme of the node's section, `blocks` chains in one \
-    direction, decisions beside what they govern, 20 units between rims, as few crossing edges as you can. The answer \
+    direction, decisions beside what they govern, 20 units between outlines, as few crossing edges as you can. The answer \
     holds the checks for the placed nodes: fix any overlap it reports.",
             "inputSchema": {
                 "type": "object",
@@ -237,7 +242,9 @@ fn tools() -> Value {
     the waypoints in order to its `to` node, with rounded corners, and straight when it has none. Key each edge \
     \"<from> <to>\" as layout_read lists it (parent links run from the child); an empty list clears the route. Use \
     it for an edge that would cross a group or other edges: route it round. The crossings checks count routed edges \
-    along their waypoints. A route moves along when both its nodes move by the same offset (a group move); when one \
+    along their waypoints. A routed edge ends on a box side: the left or right side at the height of the waypoint next \
+    to that end when the waypoint is level with the box, the top or bottom at its x when it is straight above or \
+    below. A route moves along when both its nodes move by the same offset (a group move); when one \
     end is placed or moved on its own the route is dropped, and that place or move names it in `unrouted`. The \
     answer holds the checks for the edges' nodes.",
             "inputSchema": {
@@ -266,7 +273,7 @@ fn tools() -> Value {
             "title": "Measure the layout",
             "description": "\
     The layout's numbers for some nodes, as a few lines of text: how many are placed, their bounds, the overlaps and \
-    crossings of parent and blocks edges at them, the tightest gaps between rims, and the longest of those edges. The cheapest way to check your work: \
+    crossings of parent and blocks edges at them, the tightest gaps between outlines, and the longest of those edges. The cheapest way to check your work: \
     use it after placing or moving, and render only when the numbers don't tell you enough. Name the nodes as for \
     layout_read.",
             "inputSchema": {
@@ -564,11 +571,13 @@ fn text_result(v: &Value, is_error: bool) -> Value {
 /// How many IDs `event: attention` lists; `more` counts the rest
 const ATTENTION_IDS: usize = 400;
 
-/// `event: attention`: where a layout call looked (`region`, joined with the bounds of `ids` where they are placed in
-/// `layout`) and what it touched, for the view's viewfinder frame. `moving`: the call placed or moved `ids`. Nothing
-/// is sent when there is no box (none of the nodes is placed).
+/// `event: attention`: where a layout call looked (`region`, joined with the bounds of the outlines of `ids` where they
+/// are placed in `layout`) and what it touched, for the view's viewfinder frame. `moving`: the call placed or moved
+/// `ids`. Nothing is sent when there is no box (none of the nodes is placed).
+#[allow(clippy::too_many_arguments)]
 fn look<T>(
     s: &AppState<T>,
+    shape: &Shape,
     agent: &str,
     tool: &str,
     region: Option<Region>,
@@ -576,11 +585,7 @@ fn look<T>(
     layout: &crate::serve::Layout,
     moving: bool,
 ) {
-    let placed: Vec<Position> = ids
-        .iter()
-        .filter_map(|id| layout.positions.get(id).filter(|p| p.is_valid()).copied())
-        .collect();
-    let b = match (region, placement::bounds(&placed)) {
+    let b = match (region, placement::outline_bounds(shape, layout, ids)) {
         (Some(r), Some(b)) => Region {
             x0: r.x0.min(b.x0),
             y0: r.y0.min(b.y0),
@@ -810,7 +815,7 @@ where
             let (ids, region, margin, layout) =
                 selection(s, &shape, args(raw)?, placement::MAX_NODES).await?;
             let report = placement::read(&shape, &layout, &ids, margin);
-            look(s, agent, name, region, &ids, &layout, false);
+            look(s, &shape, agent, name, region, &ids, &layout, false);
             let mut v = serde_json::to_value(report).expect("report serialises");
             if !SECTIONS {
                 return Ok(Answer::Json(v));
@@ -894,15 +899,11 @@ where
                 ));
             }
             let layout = s.layout.load().await?;
-            let placed: Vec<Position> = ids
-                .iter()
-                .filter_map(|id| layout.positions.get(id).filter(|p| p.is_valid()).copied())
-                .collect();
             let unplaced: Vec<&String> = ids
                 .iter()
                 .filter(|id| !layout.positions.get(*id).is_some_and(|p| p.is_valid()))
                 .collect();
-            let b = match (region, placement::bounds(&placed)) {
+            let b = match (region, placement::outline_bounds(&shape, &layout, &ids)) {
                 (Some(r), Some(b)) => Region {
                     x0: r.x0.min(b.x0),
                     y0: r.y0.min(b.y0),
@@ -931,7 +932,7 @@ where
         "layout_metrics" => {
             let (ids, region, _, layout) =
                 selection(s, &shape, args(raw)?, placement::MAX_METRICS_NODES).await?;
-            look(s, agent, name, region, &ids, &layout, false);
+            look(s, &shape, agent, name, region, &ids, &layout, false);
             Ok(Answer::Text(placement::metrics(&shape, &layout, &ids)))
         }
         "layout_render" => {
@@ -954,14 +955,10 @@ where
             };
             let (ids, region, margin, layout) =
                 selection(s, &shape, args(raw)?, placement::MAX_NODES).await?;
-            let positions: Vec<Position> = ids
-                .iter()
-                .filter_map(|id| layout.positions.get(id).filter(|p| p.is_valid()).copied())
-                .collect();
             let region = match region {
                 Some(r) => r,
                 None => {
-                    let Some(b) = placement::bounds(&positions) else {
+                    let Some(b) = placement::outline_bounds(&shape, &layout, &ids) else {
                         return Err(Failure::Tool(
                             "none of these nodes is placed: nothing to render".into(),
                         ));
@@ -982,10 +979,10 @@ where
                 overlaps: &overlaps,
             };
             let png = crate::render::png(&shape, &layout, &r)?;
-            look(s, agent, name, Some(region), &ids, &layout, false);
+            look(s, &shape, agent, name, Some(region), &ids, &layout, false);
             let caption = format!(
                 "{} nodes asked, {} overlaps (ringed red), {} crossings. Lighter: placed nodes nearby that weren't asked. \
-                 Circle task, square feature, thick circle epic, diamond decision; filled blue in progress, grey done. \
+                 Boxes for tasks, features (heavier border) and epics (heaviest), diamonds for decisions; filled blue in progress, grey done. \
                  Solid arrow blocks (points at the blocker), grey line parent, dashed related.",
                 ids.len(),
                 c.overlaps.len(),
@@ -1031,7 +1028,7 @@ where
             );
             let (layout, change) = s.patch_layout(&asked).await?;
             let ids: Vec<String> = a.positions.into_keys().collect();
-            look(s, agent, name, None, &ids, &layout, true);
+            look(s, &shape, agent, name, None, &ids, &layout, true);
             let mut answer =
                 json!({"placed": ids.len(), "checks": placement::checks(&shape, &layout, &ids)});
             unrouted(&mut answer, &change, &asked);
@@ -1089,15 +1086,12 @@ where
             let (layout, change) = s.patch_layout(&asked).await?;
             let moved: Vec<String> = asked.positions.keys().cloned().collect();
             // the frame covers where the nodes were and where they went
-            let from: Vec<Position> = moved
-                .iter()
-                .filter_map(|id| before.positions.get(id).copied())
-                .collect();
             look(
                 s,
+                &shape,
                 agent,
                 name,
-                placement::bounds(&from),
+                placement::outline_bounds(&shape, &before, &moved),
                 &moved,
                 &layout,
                 true,
@@ -1173,6 +1167,7 @@ where
                 .collect();
             look(
                 s,
+                &shape,
                 agent,
                 name,
                 placement::bounds(&waypoints),

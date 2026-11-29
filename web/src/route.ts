@@ -15,6 +15,19 @@ export function polyline(a: Point, via: readonly Point[] | undefined, b: Point):
   return via?.length ? [a, ...via, b] : [a, b];
 }
 
+/** Where a routed edge meets the box (half extents `hw`, `hh`) round `c`, coming from its next point `w` (aim-fal.25):
+ *  where `w` lies level with the box (beside it, within its height), the left or right side at the height of `w`;
+ *  where it lies straight above or below the box (within its width), the top or bottom at the x of `w`; otherwise the
+ *  centre, to be cut at the outline (`side` false). No box (a diamond): the centre. Mirrors `attach` in
+ *  src/placement.rs. */
+export function attach(c: Point, box: { hw: number; hh: number } | undefined, w: Point): { at: Point; side: boolean } {
+  if (!box) return { at: c, side: false };
+  const dx = w.x - c.x, dy = w.y - c.y;
+  if (Math.abs(dy) <= box.hh && Math.abs(dx) > box.hw) return { at: { x: c.x + Math.sign(dx) * box.hw, y: w.y }, side: true };
+  if (Math.abs(dx) <= box.hw && Math.abs(dy) > box.hh) return { at: { x: w.x, y: c.y + Math.sign(dy) * box.hh }, side: true };
+  return { at: c, side: false };
+}
+
 /** The polyline with its first `ta` and last `tb` units cut away (where the edge meets the node outlines). Undefined
  *  when nothing would be left. The direction at either end is that of its own segment, so an edge leaves a node
  *  towards its first bend, not towards the far node. */

@@ -118,19 +118,28 @@ pub fn svg(shape: &Shape, layout: &Layout, r: &Render) -> (String, u32, u32) {
     // Edges first, under the nodes; an edge shows when one end is drawn
     for e in shape.edges() {
         // through the route's waypoints, if it has one (aim-fal.23)
-        let Some(path) = crate::placement::edge_path(layout, &e.from, &e.to) else {
+        let Some(path) = crate::placement::edge_path(shape, layout, &e.from, &e.to) else {
             continue;
         };
         if !drawn_set.contains(e.from.as_str()) && !drawn_set.contains(e.to.as_str()) {
             continue;
         }
         let mut px: Vec<(f64, f64)> = path.iter().map(to_px).collect();
-        // stop at the rim of the far end, so the arrowhead shows
-        let rb = (shape.radius(&e.to) * scale).max(2.5) + 1.0;
+        // stop at the outline of the far end, so the arrowhead shows
         let n = px.len();
         let ((x1, y1), (x2, y2)) = (px[n - 2], px[n - 1]);
         let len = (x2 - x1).hypot(y2 - y1).max(1e-6);
-        px[n - 1] = (x2 - (x2 - x1) / len * rb, y2 - (y2 - y1) / len * rb);
+        let (ux, uy) = ((x2 - x1) / len, (y2 - y1) / len);
+        let to_c = pos(&e.to).map(to_px).unwrap_or((x2, y2));
+        let (hw, hh) = shape.size(&e.to);
+        // an end on a box side (a routed edge, aim-fal.25) is on the outline already; one at the centre is cut there
+        let at_centre = (x2 - to_c.0).abs() < 0.01 && (y2 - to_c.1).abs() < 0.01;
+        let rb = if at_centre {
+            rim_along(hw * scale / 2.0, hh * scale / 2.0, ux, uy).max(2.5)
+        } else {
+            0.0
+        } + 1.0;
+        px[n - 1] = (x2 - ux * rb, y2 - uy * rb);
         let points: Vec<String> = px.iter().map(|(x, y)| format!("{x:.1},{y:.1}")).collect();
         let points = points.join(" ");
         let faded = !asked.contains(e.from.as_str()) && !asked.contains(e.to.as_str());
@@ -151,7 +160,8 @@ pub fn svg(shape: &Shape, layout: &Layout, r: &Render) -> (String, u32, u32) {
     for id in &drawn {
         let p = pos(id).expect("drawn nodes are placed");
         let (x, y) = to_px(p);
-        let rad = (shape.radius(id) * scale).max(2.5);
+        let (w, h) = shape.size(id);
+        let (hw, hh) = ((w * scale / 2.0).max(2.5), (h * scale / 2.0).max(2.5));
         let (kind, status) = shape.kind_status(id);
         let fill = match status {
             "closed" => "#ddd",
@@ -162,41 +172,46 @@ pub fn svg(shape: &Shape, layout: &Layout, r: &Render) -> (String, u32, u32) {
         let stroke = if status == "closed" { "#999" } else { "#222" };
         let op = if asked.contains(id) { 1.0 } else { 0.45 };
         let common = format!(r#"fill="{fill}" stroke="{stroke}" opacity="{op}""#);
-        let _ = match kind {
-            "decision" => writeln!(
+        // Boxes as the view draws them (aim-fal.25), the border heavier for features and heavier still for epics;
+        // decisions as diamonds
+        let _ = if kind == "decision" {
+            writeln!(
                 s,
                 r#"<path d="M{x:.1} {:.1}L{:.1} {y:.1}L{x:.1} {:.1}L{:.1} {y:.1}z" {common} stroke-width="1"/>"#,
-                y - rad * 1.3,
-                x + rad * 1.3,
-                y + rad * 1.3,
-                x - rad * 1.3
-            ),
-            "feature" => writeln!(
+                y - hh,
+                x + hw,
+                y + hh,
+                x - hw
+            )
+        } else {
+            let sw = match kind {
+                "epic" => 2.5,
+                "feature" => 1.6,
+                _ => 1.0,
+            };
+            writeln!(
                 s,
-                r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" {common} stroke-width="1.2"/>"#,
-                x - rad,
-                y - rad,
-                rad * 2.0,
-                rad * 2.0,
-                rad * 0.3
-            ),
-            "epic" => writeln!(
-                s,
-                r#"<circle cx="{x:.1}" cy="{y:.1}" r="{rad:.1}" {common} stroke-width="2.5"/>"#
-            ),
-            _ => writeln!(
-                s,
-                r#"<circle cx="{x:.1}" cy="{y:.1}" r="{rad:.1}" {common} stroke-width="1"/>"#
-            ),
+                r#"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" {common} stroke-width="{sw}"/>"#,
+                x - hw,
+                y - hh,
+                hw * 2.0,
+                hh * 2.0,
+                (4.0 * scale).min(hh)
+            )
         };
         if ringed.contains(id) {
             let _ = writeln!(
                 s,
-                r##"<circle cx="{x:.1}" cy="{y:.1}" r="{:.1}" fill="none" stroke="#e00" stroke-width="2"/>"##,
-                rad + 3.0
+                r##"<rect x="{:.1}" y="{:.1}" width="{:.1}" height="{:.1}" rx="{:.1}" fill="none" stroke="#e00" stroke-width="2"/>"##,
+                x - hw - 3.0,
+                y - hh - 3.0,
+                hw * 2.0 + 6.0,
+                hh * 2.0 + 6.0,
+                (4.0 * scale).min(hh) + 3.0
             );
         }
-        // Only the asked nodes get a label: the rest is context, and its labels would bury theirs
+        // Only the asked nodes get a label, their ID in the middle of the box: the rest is context, and its labels
+        // would bury theirs
         if !asked.contains(id) {
             continue;
         }
@@ -204,7 +219,7 @@ pub fn svg(shape: &Shape, layout: &Layout, r: &Render) -> (String, u32, u32) {
         let _ = writeln!(
             labels,
             r##"<text x="{x:.1}" y="{:.1}" text-anchor="middle" fill="#000" opacity="{op}" stroke="#fff" stroke-width="2.5" paint-order="stroke">{}</text>"##,
-            y + rad + FONT_PX + 1.0,
+            y + FONT_PX * 0.35,
             esc(label)
         );
     }
@@ -231,6 +246,21 @@ pub fn svg(shape: &Shape, layout: &Layout, r: &Render) -> (String, u32, u32) {
     );
     s.push_str("</svg>\n");
     (s, pw, ph)
+}
+
+/// How far from the centre of a box of half extents `hw`, `hh` its outline is in direction (`ux`, `uy`), a unit vector
+fn rim_along(hw: f64, hh: f64, ux: f64, uy: f64) -> f64 {
+    let tx = if ux.abs() > 1e-6 {
+        hw / ux.abs()
+    } else {
+        f64::INFINITY
+    };
+    let ty = if uy.abs() > 1e-6 {
+        hh / uy.abs()
+    } else {
+        f64::INFINITY
+    };
+    tx.min(ty)
 }
 
 /// The render as PNG bytes

@@ -724,7 +724,9 @@ async fn mcp_places_moves_and_reads() {
         .map(|n| n["id"].as_str().unwrap())
         .collect();
     assert_eq!(ids.len(), 3, "{r}");
-    assert_eq!(r["nodes"][0]["radius"], 20.0);
+    // the epic at the top of the tree: a box 92 wide
+    assert_eq!(r["nodes"][0]["width"], 92.0);
+    assert!(r["nodes"][0]["height"].as_f64().unwrap() >= 15.5);
 
     let (err, r) = tool(
         &app,
@@ -1207,7 +1209,8 @@ async fn mcp_calls_send_attention() {
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
     assert_eq!(
         next_attention(&mut ev).await,
-        serde_json::json!({"agent": "agent-7", "tool": "layout_place", "box": {"x0": 0.0, "y0": 0.0, "x1": 100.0, "y1": 50.0},
+        // the outlines of the two boxes (60 by 15.5, aim-fal.25)
+        serde_json::json!({"agent": "agent-7", "tool": "layout_place", "box": {"x0": -30.0, "y0": -7.75, "x1": 130.0, "y1": 57.75},
             "ids": both, "moving": true})
     );
 
@@ -1222,11 +1225,11 @@ async fn mcp_calls_send_attention() {
     assert!(!err, "{r}");
     assert_eq!(
         next_attention(&mut ev).await,
-        serde_json::json!({"agent": "placer", "tool": "layout_move", "box": {"x0": 100.0, "y0": 50.0, "x1": 120.0, "y1": 50.0},
+        serde_json::json!({"agent": "placer", "tool": "layout_move", "box": {"x0": 70.0, "y0": 42.25, "x1": 150.0, "y1": 57.75},
             "ids": [b], "moving": true})
     );
 
-    // a read of a region looks at the region; no "moving"
+    // a read of a region looks at the region and the outline of what it found; no "moving"
     let mut ev = events(&app).await;
     let (err, r) = tool(
         &app,
@@ -1237,7 +1240,7 @@ async fn mcp_calls_send_attention() {
     assert!(!err, "{r}");
     assert_eq!(
         next_attention(&mut ev).await,
-        serde_json::json!({"agent": "placer", "tool": "layout_read", "box": {"x0": -10.0, "y0": -10.0, "x1": 10.0, "y1": 10.0},
+        serde_json::json!({"agent": "placer", "tool": "layout_read", "box": {"x0": -30.0, "y0": -10.0, "x1": 30.0, "y1": 10.0},
             "ids": [a]})
     );
 
@@ -1282,7 +1285,7 @@ async fn mcp_highlight_sends_and_keeps_it() {
     assert_eq!(status, StatusCode::OK);
     let r: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(r["result"]["isError"], false, "{r}");
-    let want_box = serde_json::json!({"x0": -10.0, "y0": -20.0, "x1": 100.0, "y1": 50.0});
+    let want_box = serde_json::json!({"x0": -30.0, "y0": -20.0, "x1": 130.0, "y1": 57.75});
     assert_eq!(
         next_event(&mut ev, "highlight").await,
         serde_json::json!({"agent": "orch", "box": want_box, "ids": [a.clone(), b.clone()],

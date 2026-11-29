@@ -1,7 +1,7 @@
 // Drawing the scene on canvas, and hit-testing against the same geometry.
 import type { Camera } from "./camera";
 import type { Point } from "./layout";
-import { polyline, routeKey, trace, trim, visible as routeVisible } from "./route";
+import { attach, polyline, routeKey, trace, trim, visible as routeVisible } from "./route";
 import type { ModelNode } from "./model";
 import type { Scene } from "./scene";
 import { palettes, type Palette } from "./theme";
@@ -30,7 +30,8 @@ export interface RenderState {
   quiet?: (key: string) => boolean;
 }
 
-/** Radius in layout units. */
+/** Radius in layout units: of a decision, half the diagonal of its diamond over 1.25; of a box, a size for the
+ *  places that only need one (the label rules, frames, the card's fallback). */
 export function nodeRadius(m: ModelNode): number {
   if (m.satelliteOf) return 4.5;
   let r = m.node.type === "epic" ? 15 : m.node.type === "feature" ? 11 : 8;
@@ -50,26 +51,30 @@ function screenRadius(m: ModelNode, cam: Camera): number {
   return Math.max(2, nodeRadius(m) * cam.k);
 }
 
-/** The box of a work node in box mode (aim-fal.25), else none. */
+/** The box of a work node (aim-fal.25); none for a decision, which is a diamond. */
 export function screenBox(m: ModelNode, cam: Camera): Box | undefined {
   return isBox(m) ? boxAt(m, cam.k) : undefined;
 }
 
-/** A node's outline, grown by `grow` pixels: its box, the diamond of a decision (`diamond`), or the circle of radius
- *  `r`. Starts a new path. */
-function outlinePath(ctx: CanvasRenderingContext2D, c: Point, r: number, box: Box | undefined, grow: number, diamond = false): void {
+/** A node's outline, grown by `grow` pixels: its box, or the diamond of a decision (half diagonal 1.25 r, its sides
+ *  moved out by `grow`). Starts a new path. */
+export function outlinePath(ctx: CanvasRenderingContext2D, c: Point, r: number, box: Box | undefined, grow: number): void {
   ctx.beginPath();
   if (box) boxPath(ctx, c.x, c.y, box, grow);
-  else if (diamond) {
-    // The diamond of drawNode (half diagonal 1.25 r), its sides moved out by `grow`.
+  else {
     const d = r * 1.25 + grow * Math.SQRT2;
     ctx.moveTo(c.x, c.y - d);
     ctx.lineTo(c.x + d, c.y);
     ctx.lineTo(c.x, c.y + d);
     ctx.lineTo(c.x - d, c.y);
     ctx.closePath();
-  } else ctx.arc(c.x, c.y, r + grow, 0, Math.PI * 2);
+  }
 }
+
+/** How far a status ring sits outside a box, in CSS pixels (tighter since Anders, on aim-fal.25), and the selection
+ *  outline outside that. */
+const BOX_RING = 3;
+const BOX_SELECTION = 6;
 
 export function hitTest(scene: Scene, cam: Camera, sx: number, sy: number): string | undefined {
   const model = scene.model;
@@ -174,6 +179,10 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
         }
         const pts = polyline(a, via.map((p) => cam.toScreen(p)).reverse(), b);
         if (!routeVisible(pts, width, height, M)) continue;
+        // A routed edge ends on a box side where its end segment comes in square to it.
+        const n = pts.length;
+        pts[0] = attach(a, screenBox(model.nodes.get(m.parent)!, cam), pts[1]!).at;
+        pts[n - 1] = attach(b, screenBox(m, cam), pts[n - 2]!).at;
         trace(ctx, pts);
       }
       ctx.stroke();
@@ -198,14 +207,23 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const via = scene.routes.get(routeKey(e.from, e.to));
     const pts = polyline(a, via?.map((p) => cam.toScreen(p)).reverse(), b);
     if (via ? !routeVisible(pts, width, height, M) : !segVisible(a, b)) continue;
+    const boxFrom = screenBox(from, cam), boxTo = screenBox(to, cam);
+    // A routed edge ends on a box side where its end segment comes in square to it (aim-fal.25); there it needs no
+    // cut at the outline.
+    let sideA = false, sideB = false;
+    if (via?.length) {
+      const n = pts.length;
+      const ea = attach(a, boxTo, pts[1]!), eb = attach(b, boxFrom, pts[n - 2]!);
+      [pts[0], pts[n - 1], sideA, sideB] = [ea.at, eb.at, ea.side, eb.side];
+    }
     const quiet = from.visual === "done" && to.visual === "done";
     const blocks = e.type === "blocks";
     const hot = isFocused(st, e.from) || isFocused(st, e.to);
     // At rest a blocks edge weighs what a parent link does (the tree colour, 1px), told apart by its arrow (aim-fal.38).
     const al = Math.round(Math.min(alpha(e.from), alpha(e.to)) * (hot ? 1 : quiet ? 0.5 : blocks ? 1 : 0.6) * 20) / 20;
     if (al <= 0) continue;
-    // Each end meets its node's outline (circle, or box with ?nodes=box) along its own segment: towards the first
-    // or last bend, or the other node when straight.
+    // Each end meets its node's outline (box or diamond) along its own segment: towards the first or last bend, or
+    // the other node when straight.
     const n = pts.length;
     const dir = (p: Point, q: Point): [number, number] => {
       const l = Math.hypot(q.x - p.x, q.y - p.y) || 1;
@@ -213,9 +231,8 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     };
     const [ax, ay] = dir(pts[0]!, pts[1]!);
     const [bx, by] = dir(pts[n - 2]!, pts[n - 1]!);
-    const boxFrom = screenBox(from, cam), boxTo = screenBox(to, cam);
-    const ra = boxTo ? rimAlong(boxTo, ax, ay) : screenRadius(to, cam);
-    const rb = boxFrom ? rimAlong(boxFrom, bx, by) : screenRadius(from, cam);
+    const ra = sideA ? 0 : boxTo ? rimAlong(boxTo, ax, ay) : screenRadius(to, cam);
+    const rb = sideB ? 0 : boxFrom ? rimAlong(boxFrom, bx, by) : screenRadius(from, cam);
     const line = trim(pts, ra, rb + 2);
     if (!line) continue;
     const key = `${blocks ? 1 : 0}|${hot ? 1 : 0}|${al}`;
@@ -258,8 +275,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
 
   // Nodes. Tiny ones (zoomed out) as squares batched by colour; the rest drawn in full.
   const tiny = new Map<string, number[]>();
-  const staticRings = new Map<string, number[]>();
-  // Rings that follow a box or a diamond: stroked one by one (boxes are a test mode, decisions few).
+  // Rings that stand still, round a box or a diamond: stroked one by one.
   const shapeRings: { c: Point; r: number; box?: Box; color: string; a: number }[] = [];
   for (const id of order) {
     const m = model.nodes.get(id)!;
@@ -272,19 +288,12 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     // A ring that stands still goes with the scene, batched by colour; the moving ones are on the overlay.
     const ring = nodeRing(m, sess, st.quiet);
     if (ring && !ring.moving && ringMix > 0.01) {
-      const color = pal.session[ring.state] ?? pal.finished;
-      if (box || isDecision(m)) shapeRings.push({ c, r, box, color, a: alpha(id) * ringMix });
-      else {
-        const k = `${color}|${r < 4 ? 1 : 2}|${Math.round(alpha(id) * ringMix * 20) / 20}`;
-        let l = staticRings.get(k);
-        if (!l) staticRings.set(k, (l = []));
-        l.push(c.x, c.y, r + ringGrow(r));
-      }
+      shapeRings.push({ c, r, box, color: pal.session[ring.state] ?? pal.finished, a: alpha(id) * ringMix });
     }
     if (plain) {
-      // Tiny nodes keep their kind's shape (dots, diamonds for decisions), batched by shape and colour.
+      // Tiny nodes keep their kind's shape (small boxes, diamonds for decisions), batched by shape and colour.
       const [color, a] = tinyStyle(m, pal);
-      const key = `${box ? "b" : isDecision(m) ? "d" : "o"}|${color}|${Math.round(a * alpha(id) * 20) / 20}`;
+      const key = `${box ? "b" : "d"}|${color}|${Math.round(a * alpha(id) * 20) / 20}`;
       let l = tiny.get(key);
       if (!l) tiny.set(key, (l = []));
       l.push(c.x, c.y, box ? box.hw : r, box ? box.hh : r);
@@ -297,7 +306,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     if (st.selected === id || st.hovered === id) {
       ctx.strokeStyle = pal.selection;
       ctx.lineWidth = st.selected === id ? 2 : 1;
-      outlinePath(ctx, c, r, box, 4);
+      outlinePath(ctx, c, r, box, box ? BOX_SELECTION : 4);
       ctx.stroke();
     }
   }
@@ -310,40 +319,24 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
       const x = l[k]!, y = l[k + 1]!, r = l[k + 2]!;
       if (shape === "b") {
         ctx.rect(x - r, y - l[k + 3]!, 2 * r, 2 * l[k + 3]!);
-      } else if (shape === "d") {
+      } else {
         const d = r * 1.25;
         ctx.moveTo(x, y - d);
         ctx.lineTo(x + d, y);
         ctx.lineTo(x, y + d);
         ctx.lineTo(x - d, y);
         ctx.closePath();
-      } else {
-        ctx.moveTo(x + r, y);
-        ctx.arc(x, y, r, 0, Math.PI * 2);
       }
     }
     ctx.fill();
   }
-  // The rings that stand still (aim-fal.36): finished, and waiting or failed ones whose card was opened. Each a copy
-  // of a cached sprite: in headless Chromium 1200 rings cost about 6 ms that way, against 11 ms stroked one by one and
-  // 35 ms as one path.
-  const dpr = ctx.getTransform().a || 1;
-  for (const [key, l] of staticRings) {
-    const [color, w, a] = key.split("|") as [string, string, string];
-    ctx.globalAlpha = Number(a);
-    for (let k = 0; k < l.length; k += 3) {
-      const R = Math.round(l[k + 2]! * 2) / 2;
-      const sp = ringSprite(color, R, Number(w), dpr);
-      const half = R + Number(w);
-      ctx.drawImage(sp, l[k]! - half, l[k + 1]! - half, 2 * half, 2 * half);
-    }
-  }
+  // The rings that stand still (aim-fal.36): finished, and waiting or failed ones whose card was opened.
   for (const b of shapeRings) {
     ctx.globalAlpha = b.a;
     ctx.strokeStyle = b.color;
     ctx.lineWidth = b.r < 4 && !b.box ? 1 : 2;
     ctx.lineJoin = "round";
-    outlinePath(ctx, b.c, b.r, b.box, b.box ? 6 : ringGrow(b.r), !b.box);
+    outlinePath(ctx, b.c, b.r, b.box, b.box ? BOX_RING : ringGrow(b.r));
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
@@ -477,16 +470,18 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
     fast = true;
     if (seen) {
       ctx.globalAlpha = ringMix;
-      drawActivity(ctx, c, r, box, ring, pal, now, isDecision(m));
+      drawActivity(ctx, c, r, box, ring, pal, now);
       ctx.globalAlpha = 1;
     }
   }
   drawEdgePulses(ctx, scene, cam, pal, st, now);
   if (st.attention && !st.attention.idle) {
     const all = [...st.sessions.values()].flat();
-    const radius = (id: string) => {
+    const outline = (id: string, c: Point, grow: number) => {
       const m = model.nodes.get(id);
-      return m ? nodeRadius(m) : undefined;
+      if (!m) return false;
+      outlinePath(ctx, c, screenRadius(m, cam), screenBox(m, cam), grow);
+      return true;
     };
     // A frame out of view: the edge band points at it, like activity, fading with the frame.
     const off = (s: Point, strength: number) =>
@@ -495,7 +490,7 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
         half: 100,
         across: 10,
       });
-    if (st.attention.draw(ctx, scene, cam, pal, all, now, radius, off)) fast = true;
+    if (st.attention.draw(ctx, scene, cam, pal, all, now, outline, off)) fast = true;
   }
 
   if (st.pulse) {
@@ -587,55 +582,24 @@ function ringCandidates(model: { nodes: Map<string, ModelNode> }, st: RenderStat
   return new Set([...st.sessions.keys(), ...d]);
 }
 
-/** A ring of radius `R` and width `w` in `color`, drawn once at the device pixel ratio and reused. */
-const sprites = new Map<string, HTMLCanvasElement>();
-function ringSprite(color: string, R: number, w: number, dpr: number): HTMLCanvasElement {
-  const key = `${color}|${R}|${w}|${dpr}`;
-  let c = sprites.get(key);
-  if (c) return c;
-  if (sprites.size > 400) sprites.clear();
-  const half = R + w;
-  c = document.createElement("canvas");
-  c.width = c.height = Math.ceil(2 * half * dpr);
-  const g = c.getContext("2d")!;
-  g.scale(c.width / (2 * half), c.height / (2 * half));
-  g.strokeStyle = color;
-  g.lineWidth = w;
-  g.beginPath();
-  g.arc(half, half, R, 0, Math.PI * 2);
-  g.stroke();
-  sprites.set(key, c);
-  return c;
-}
-
-/** How far a still or pulsing ring sits outside the node: 5 px on a full-size node, closer on small ones. */
+/** How far a still or pulsing ring sits outside a diamond: 5 px on a full-size one, closer on small ones. */
 function ringGrow(r: number): number {
   return r >= 6 ? 5 : Math.max(1.5, Math.min(5, r * 0.6 + 1));
 }
 
-/** The status ring (aim-fal.36). Running: two arcs turning round the node (dashes along a box border). Waiting: a
- *  solid ring all round that pulses slightly. Failed: a solid ring that pulses more, and stands still once quiet. */
-function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, box: Box | undefined, ring: Ring, pal: Palette, now: number, diamond = false): void {
+/** The status ring (aim-fal.36). Running: dashes running along the outline. Waiting: a solid ring all round that
+ *  pulses slightly. Failed: a solid ring that pulses more, and stands still once quiet. */
+function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, box: Box | undefined, ring: Ring, pal: Palette, now: number): void {
   const { state } = ring;
   ctx.save();
   ctx.strokeStyle = pal.session[state] ?? pal.finished;
   if (state === "running") {
     ctx.lineWidth = 2;
     ctx.globalAlpha *= 0.85;
-    if (box) {
-      ctx.setLineDash([10, 8]);
-      ctx.lineDashOffset = -(now / 40);
-      outlinePath(ctx, c, r, box, 6);
-      ctx.stroke();
-    } else {
-      const a = (now / 2400) * Math.PI * 2;
-      ctx.lineCap = "round";
-      for (const off of [0, Math.PI]) {
-        ctx.beginPath();
-        ctx.arc(c.x, c.y, r + 6, a + off, a + off + Math.PI * 0.55);
-        ctx.stroke();
-      }
-    }
+    ctx.setLineDash(box ? [10, 8] : [5, 4]);
+    ctx.lineDashOffset = -(now / 40);
+    outlinePath(ctx, c, r, box, box ? BOX_RING : ringGrow(r));
+    ctx.stroke();
     ctx.restore();
     return;
   }
@@ -646,7 +610,7 @@ function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, box: B
   ctx.lineWidth = w0 + (w1 - w0) * b;
   ctx.globalAlpha *= a0 + (1 - a0) * b;
   ctx.lineJoin = "round";
-  outlinePath(ctx, c, r, box, box ? 6 : ringGrow(r), diamond);
+  outlinePath(ctx, c, r, box, box ? BOX_RING : ringGrow(r));
   ctx.stroke();
   ctx.restore();
 }
@@ -663,7 +627,7 @@ function drawEdgePulses(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera
     if (!m || m.dim || !ring?.moving || !p) continue;
     const act = ring.state;
     const s = cam.toScreen(p);
-    const margin = screenRadius(m, cam) + 8;
+    const margin = (screenBox(m, cam)?.hw ?? screenRadius(m, cam)) + 8;
     if (s.x >= -margin && s.x <= w + margin && s.y >= -margin && s.y <= h + margin) continue;
     const u = perimeterAt(w, h, s);
     // Waiting and failed need you: a stronger band than running.
@@ -761,20 +725,18 @@ function withAlpha(hex: string, a: number): string {
 }
 
 function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: number, pal: Palette, box?: Box): void {
-  const decision = isDecision(m);
+  const decision = !box;
   const shape = (rad: number) => {
     ctx.beginPath();
     if (box) {
       boxPath(ctx, c.x, c.y, box, rad - r);
-    } else if (decision) {
+    } else {
       const d = rad * 1.25;
       ctx.moveTo(c.x, c.y - d);
       ctx.lineTo(c.x + d, c.y);
       ctx.lineTo(c.x, c.y + d);
       ctx.lineTo(c.x - d, c.y);
       ctx.closePath();
-    } else {
-      ctx.arc(c.x, c.y, rad, 0, Math.PI * 2);
     }
   };
   // A ring in the background colour first, so nodes that touch or overlap stay apart (aim-fal.19).
@@ -796,23 +758,12 @@ function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: numb
         [fill, stroke, width] = [pal.doneFill, pal.doneStroke, 1.25];
         break;
       case "active":
-        // The breathing halo of aim-fal.12 is on the overlay.
-        fill = pal.active;
-        // A box holds its title: a tint of the colour with a border in it, so the text reads.
-        if (box) [fill, stroke] = [tint(pal.active, pal.bg, 0.28), pal.active];
+        // A box holds its title: a tint of the colour with a border in it, so the text reads. The breathing halo of
+        // aim-fal.12 is on the overlay.
+        [fill, stroke] = [tint(pal.active, pal.bg, 0.28), pal.active];
         break;
       case "ready":
-        if (box) {
-          [fill, stroke] = [tint(pal.ready, pal.bg, 0.22), pal.ready];
-          break;
-        }
-        ctx.fillStyle = pal.ready;
-        ctx.save();
-        ctx.globalAlpha *= 0.2;
-        shape(r + 5);
-        ctx.fill();
-        ctx.restore();
-        fill = pal.ready;
+        [fill, stroke] = [tint(pal.ready, pal.bg, 0.22), pal.ready];
         break;
       case "waiting":
         [fill, stroke] = [pal.bg, pal.waitingStroke];
@@ -855,12 +806,18 @@ function drawBoxTitle(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, box
   const muted = st.hovered !== m.node.id && (m.visual === "done" || m.visual === "deferred");
   ctx.save();
   if (m.faded && !isFocused(st, m.node.id)) ctx.globalAlpha *= 0.6;
-  ctx.font = boxFont(px, boxIsBig(m));
+  const font = boxFont(px, boxIsBig(m));
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = muted ? pal.textMuted : pal.text;
   const y0 = c.y - ((lines.length - 1) * lh) / 2;
-  lines.forEach((t, i) => ctx.fillText(t, c.x, y0 + i * lh));
+  // The lines come from the shared width table (boxes.ts); where the browser's font runs wider, a line is set a little
+  // smaller to stay inside the box.
+  lines.forEach((t, i) => {
+    const w = textWidth(ctx, font, t);
+    ctx.font = box.maxW && w > box.maxW ? boxFont((px * box.maxW) / w, boxIsBig(m)) : font;
+    ctx.fillText(t, c.x, y0 + i * lh);
+  });
   ctx.restore();
 }
 

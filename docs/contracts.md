@@ -98,7 +98,12 @@ spot the core chose by its simple rule (below).
 Edge routes (aim-fal.23, Anders, 2026-11-29): the agent that places nodes also routes edges, by storing bend points
 (waypoints) per edge in the same file, keyed `"<from> <to>"` with the edge's ends as in graph JSON (a parent link runs
 from the child). The view draws an edge from `from` through the waypoints in order to `to` as a polyline with rounded
-corners, and straight where it has none; either way it ends at the node outlines, along its first and last segment.
+corners, and straight where it has none; either way it ends at the node outlines. A straight edge meets them along
+its line. A routed one ends on a side of a box its end segment comes in square to (aim-fal.25): where the waypoint
+next to an end lies level with the box (beside it, within its height), at the left or right side at the waypoint's
+height; where it lies straight above or below the box (within its width), at the top or bottom at the waypoint's x;
+otherwise along its last segment towards the centre, cut at the outline. The crossings checks (section 6) take routed
+edges the same way.
 Waypoints are free points, no grid; the guidance asks for horizontal and vertical segments where the nodes allow them.
 A route follows its ends (decided 2026-11-29): a write that moves both ends of a routed edge by the same offset moves
 its waypoints along; a write that moves or drops one end on its own (or moves the two by different offsets) drops
@@ -246,12 +251,12 @@ place (a machine name); the view only displays it. `updatedAt` is the session's 
 
 Status rings (Anders, on aim-fal.36, 2026-11-29): the ring round a node says its status, and no badge or corner
 marker does; the inside of the node is left for other things. In order of precedence: waiting (orange), a session
-waits for you or the node is an open decision; failed (red), a session failed; running, two arcs turning round the
-node; finished (purple), the issue is closed or a session on it is `done`. Idle sessions and in-progress nodes
+waits for you or the node is an open decision; failed (red), a session failed; running, dashes running along the
+outline; finished (purple), the issue is closed or a session on it is `done`. Idle sessions and in-progress nodes
 without a session have no ring. Orange and red rings pulse until the node's card or panel has been opened, then stand
 still; the view remembers that per session and what it asks or reports (a new question or error pulses again), and
-per open decision. Finished never moves. The ring follows the outline of the node: a circle, the diamond of a decision, or the box in
-box mode. A moving ring out of view pulses in the canvas edge band, in its colour,
+per open decision. Finished never moves. The ring follows the outline of the node: the box, 3 px outside it
+(tighter since Anders, on aim-fal.25), or the diamond of a decision. A moving ring out of view pulses in the canvas edge band, in its colour,
 and stops with it.
 
 ### View → host
@@ -318,13 +323,13 @@ tool descriptions. They are the place to change how agents lay out the graph; `s
 
 | Tool | Arguments | Answer |
 |---|---|---|
-| `layout_read` | any of `ids` (issue IDs), `around` (an issue ID) with `depth` (edges out, default 1, at most 6; parent links count), `subtree` (an issue ID: it and its descendants through `parent`), `repo` (`owner/name`: the nodes `GET /api/graph?repo=` answers), `all` (`true`: every node), `region` (`{x0, y0, x1, y1}`: every placed node inside); `margin` (default 150). At most 400 nodes | `nodes`: the named nodes with `x`, `y` (absent when not stored), `pinned`, `radius`, `title`, `type`, `status`, `parent`; `edges`: those with an end among them, each `from`, `to`, `type` and its route's `waypoints` when it has one; `outside`: where the far ends of those edges are placed; `nearby`: other placed nodes in the named nodes' bounds grown by `margin`; `bounds`; `checks`; `sections` (on hold, absent): the stored sections (section 2) with any of the named nodes, whole |
+| `layout_read` | any of `ids` (issue IDs), `around` (an issue ID) with `depth` (edges out, default 1, at most 6; parent links count), `subtree` (an issue ID: it and its descendants through `parent`), `repo` (`owner/name`: the nodes `GET /api/graph?repo=` answers), `all` (`true`: every node), `region` (`{x0, y0, x1, y1}`: every placed node inside); `margin` (default 150). At most 400 nodes | `nodes`: the named nodes with `x`, `y` (absent when not stored), `pinned`, `width` and `height` (the outline, below), `title`, `type`, `status`, `parent`; `edges`: those with an end among them, each `from`, `to`, `type` and its route's `waypoints` when it has one; `outside`: where the far ends of those edges are placed; `nearby`: other placed nodes in the named nodes' bounds grown by `margin`; `bounds`; `checks`; `sections` (on hold, absent): the stored sections (section 2) with any of the named nodes, whole |
 | `layout_place` | `positions`: issue ID to `{x, y}` | stores them with `pinned: true` and no `auto`; `placed` (a count), `checks` for those nodes, and `unrouted`, the routes the place dropped (section 2: an end moved on its own), left out when none |
 | `layout_move` | `ids`, `dx`, `dy`, `subtree` (default false: with it, each node's descendants through `parent` move too) | adds `dx`, `dy` to their stored positions, `pinned: true` and no `auto`; `moved` (a count), `skipped` (named nodes without a position), `checks` for the moved nodes, and `unrouted` as for a place. Routes with both ends among the moved nodes move along |
 | `layout_route` | `routes`: `"<from> <to>"` (an edge as `layout_read` lists it) to a list of `{x, y}`, at most 32; `[]` clears the route | stores them (section 2); `routed` and `cleared` (counts) and `checks` for the edges' end nodes. A key that is no edge in the graph is a tool error, with a hint when the edge runs the other way |
 
-| `layout_metrics` | the nodes, named as for `layout_read`, at most 5000 | text only, a few lines: how many nodes and which are unplaced, their bounds, `overlaps` and `crossings` (each listed, at most 12, then a count of the rest), the tightest rim-to-rim gaps to the nearest placed node (8, each pair once), the number and mean length of the parent and `blocks` edges at them and the 5 longest |
-| `layout_render` | the nodes, named as for `layout_read`, and `margin` (default 60) and `size` (long edge in pixels, 200 to 1200, default 560) | a PNG (image content) and a line of text with the counts and the key. Crops to `region`, else to the named nodes' bounds grown by `margin`, at least 200 units on the long edge. Schematic: white ground, node shapes by type (circle task and others, square feature, thick circle epic, diamond decision), fill by status (blue in progress, grey done, light grey deferred, white otherwise), edges as lines through their waypoints, straight without (arrow at the blocker for `blocks`, grey for parent links, dashed for the rest); the named nodes in full with their IDs (a prefix they all share left out and named in the footer), other placed nodes in the region lighter and without IDs, nodes in an overlap ringed red, the region's coordinates in the footer. No glow, no session marks. Text is DejaVu Sans, embedded (assets/) |
+| `layout_metrics` | the nodes, named as for `layout_read`, at most 5000 | text only, a few lines: how many nodes and which are unplaced, their bounds, `overlaps` and `crossings` (each listed, at most 12, then a count of the rest), the tightest gaps between outlines to the nearest placed node (8, each pair once), the number and mean length of the parent and `blocks` edges at them and the 5 longest |
+| `layout_render` | the nodes, named as for `layout_read`, and `margin` (default 60) and `size` (long edge in pixels, 200 to 1200, default 560) | a PNG (image content) and a line of text with the counts and the key. Crops to `region`, else to the bounds of the named nodes' outlines grown by `margin`, at least 200 units on the long edge. Schematic: white ground, node outlines at their size (below): boxes for tasks and other types, with a heavier border for features and the heaviest for epics, diamonds for decisions, fill by status (blue in progress, grey done, light grey deferred, white otherwise), edges as lines through their waypoints, straight without (arrow at the blocker for `blocks`, grey for parent links, dashed for the rest); the named nodes in full with their IDs inside (a prefix they all share left out and named in the footer), other placed nodes in the region lighter and without IDs, nodes in an overlap framed red, the region's coordinates in the footer. No glow, no session marks. Text is DejaVu Sans, embedded (assets/) |
 
 Attention (aim-fal.34): after every successful call of `layout_read`, `layout_metrics`, `layout_render`,
 `layout_place`, `layout_move` and `layout_route` the core sends `event: attention` to every `/api/events` client, so the view can show
@@ -337,8 +342,9 @@ where a placer is looking. Its data line, on one line:
 - `agent`: the calling agent, from `?agent=<ID>` in the URL the agent posts to (`POST /mcp?agent=…`; the host bridge
   puts it there, in Paseo the agent ID), else `placer`.
 - `box`, in layout units: for a read, metrics or render the `region` named (a render's crop), joined with the bounds of
-  the named nodes that are placed; for a place the bounds of the new positions; for a move the bounds of where the
-  nodes were and where they went; for a route the bounds of the waypoints and the edges' end nodes. A call with no box (none of its nodes placed) sends nothing; so does
+  the outlines of the named nodes that are placed; for a place the bounds of the outlines at the new positions; for a
+  move the bounds of the outlines where the nodes were and where they went; for a route the bounds of the waypoints
+  and the outlines of the edges' end nodes. A call with no box (none of its nodes placed) sends nothing; so does
   `layout_unplaced`, which names nothing, and a call that failed.
 - `ids`: the nodes the call named (placed or moved, for those; the edges' end nodes for a route), at most 400; `more`
   counts the rest and is left out when there are none. `moving`: the call placed, moved or routed; left out otherwise.
@@ -358,7 +364,7 @@ The core sends `event: highlight` to every `/api/events` client, its data line o
 ```
 
 - `agent` as for attention (`?agent=`, else `placer`); one highlight per agent, a new one replaces the last.
-- `box`, in layout units: the `region`, joined with the bounds of the named nodes that are placed. `ids`: the nodes
+- `box`, in layout units: the `region`, joined with the bounds of the outlines of the named nodes that are placed. `ids`: the nodes
   named, without repeats. `label` and `from`: on one line, trimmed, left out when empty. `seconds`: how long it shows.
 - `{"agent": "<agent ID>", "clear": true}` drops the agent's highlight.
 
@@ -390,15 +396,22 @@ check and the render the second.
 | `layout_unplaced` | — | `unplaced`: the unplaced nodes with `id`, `title`, `type`, `parent`, and `x`, `y` where the core put them |
 | `graph_highlight` | `ids` (issue IDs, at most 400) and/or `region` (`{x0, y0, x1, y1}`), `label` (at most 80 characters), `from` (who highlights, at most 40), `seconds` (5 to 3600, default 30, Anders, aim-fal.47); or `clear: true` | sends `event: highlight` (below) and keeps it for `seconds`, replacing the agent's last highlight; `highlighted` (a count), `box`, `seconds`, and `unplaced` (named nodes without a position), left out when none; `clear` answers `cleared`. Neither IDs nor a region, an ID not in the graph, or nothing placed to frame is a tool error. Changes nothing in the graph or the layout |
 
-`checks`: `overlaps`, pairs of nodes (`a`, `b`, `distance`, `needed`) closer than their radii plus 20 units (8 between a
-decision and a node it shares an edge with); `crossings`, pairs of edges (`a`, `b`, each `[from, to]`, the pair's
+`checks`: `overlaps`, pairs of nodes (`a`, `b`, `gap`, `needed`) whose outlines are less than 20 units apart (8 between
+a decision and a node it shares an edge with): `gap` is the space between the outlines, along the axis they are apart
+on or corner to corner when apart on both, negative when they overlap, and `needed` the 20 or 8; `crossings`, pairs of edges (`a`, `b`, each `[from, to]`, the pair's
 ends in sorted order) whose lines cross, taken as the view draws them: between centres, through the route's waypoints
-where there is one (two straight edges from one node never cross; routed ones can), of the edges the view always draws: `parent-child` and
+where there is one, ending on box sides as section 2 has it (two straight edges from one node never cross; routed ones can), of the edges the view always draws: `parent-child` and
 `blocks` (aim-fal.22; `related` and every other type show only for a selected or hovered node); `unplaced`, named nodes without a position. A check covers
 the named nodes against every placed node and their edges against every edge with both ends placed.
 
-`radius` is the one the view draws (web/src/render.ts, `nodeRadius`): task 8, feature 11, epic 15, 5 more at the top
-of a tree with children, a decision without children 4.5, three quarters of that when closed.
+The outline of a node is the one the view draws (aim-fal.25; src/boxes.rs and web/src/boxes.ts, which share
+web/src/box-metrics.json), centred on its position. A task, feature or epic (any type but decision) is a box: 60
+units wide for a task and other types, 70 for a feature, 82 for an epic, 10 more at the top of a tree (no parent, and
+some node names it as its parent); `2 × 3.5 + 8.5 × lines` tall, where `lines` is the title wrapped to the width less
+2 × 4 units at a 7-unit font, greedy by words with the character widths of box-metrics.json (bold at the top of a
+tree), a word wider than a line broken, at most three lines, the last cut with an ellipsis; a tenth smaller on both
+axes when closed. A decision is a diamond, taken as the square round it: 11.25 across without children; with children
+2.5 times 8 (5 more at the top of a tree, three quarters of that when closed).
 
 Answers come as `structuredContent` and as the same JSON in a text block. The agent's mistakes (an ID not in the
 graph, missing or malformed arguments, too many nodes for one read: more than 400) are tool results with

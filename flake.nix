@@ -88,6 +88,8 @@
               ./assets
               ./src
               ./tests
+              # the box width table the core shares with the view (src/boxes.rs)
+              ./web/src/box-metrics.json
             ];
           };
           cargoHash = "sha256-hjlJlrqb7BTqxdnKDPXl7jx4Yw2hixlzS7A8Rip+6rU=";

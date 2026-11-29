@@ -7,7 +7,7 @@ use serde::Serialize;
 use crate::serve::{Layout, Position, Waypoint, route_key};
 use crate::tracker::Graph;
 
-/// Space to keep between the rims of two nodes, in layout units, so their labels (drawn centred below) stay apart
+/// Space to keep between the outlines of two nodes, in layout units
 pub const CLEARANCE: f64 = 20.0;
 /// The same for a decision and the node it governs, which it sits right next to
 pub const SATELLITE_CLEARANCE: f64 = 8.0;
@@ -89,26 +89,34 @@ impl<'a> Shape<'a> {
         self.index.get(id).map(|&i| &self.graph.nodes[i])
     }
 
-    /// The radius the view draws a node with, in layout units (web/src/render.ts, nodeRadius): a decision without
-    /// children is a small satellite; epics and features are bigger; the top of a tree a little more; done shrinks.
-    pub fn radius(&self, id: &str) -> f64 {
-        let Some(n) = self.node(id) else { return 8.0 };
-        let is_decision = n.kind == "decision" && !self.has_children.contains(id);
-        if is_decision {
-            return 4.5;
-        }
-        let mut r = match n.kind.as_str() {
-            "epic" => 15.0,
-            "feature" => 11.0,
-            _ => 8.0,
+    /// The full width and height of a node's outline as the view draws it, in layout units (aim-fal.25). A task,
+    /// feature or epic is a box: its width by type, 10 more at the top of a tree with children, its height what the
+    /// title needs on up to three lines (crate::boxes, web/src/boxes.ts), a tenth smaller when done. A decision is
+    /// a diamond, taken as the square round it: 11.25 without children of its own; with children, 2.5 times the
+    /// radius the view gives it (8, 5 more at the top of a tree, three quarters of that when closed).
+    pub fn size(&self, id: &str) -> (f64, f64) {
+        let Some(n) = self.node(id) else {
+            return (
+                crate::boxes::WIDTH_TASK,
+                2.0 * crate::boxes::PAD_Y + crate::boxes::LINE,
+            );
         };
-        if n.parent.is_none() && self.has_children.contains(id) {
-            r += 5.0;
+        let sun = n.parent.is_none() && self.has_children.contains(id);
+        let done = n.status == "closed";
+        if n.kind == "decision" {
+            if !self.has_children.contains(id) {
+                return (11.25, 11.25);
+            }
+            let r = (8.0 + if sun { 5.0 } else { 0.0 }) * if done { 0.75 } else { 1.0 };
+            return (2.5 * r, 2.5 * r);
         }
-        if n.status == "closed" {
-            r *= 0.75;
-        }
-        r
+        crate::boxes::size(&n.kind, &n.title, sun, done)
+    }
+
+    /// Half the width and half the height of a node's outline
+    fn half(&self, id: &str) -> (f64, f64) {
+        let (w, h) = self.size(id);
+        (w / 2.0, h / 2.0)
     }
 
     fn is_satellite(&self, id: &str) -> bool {
@@ -210,6 +218,27 @@ pub fn bounds(points: &[Position]) -> Option<Region> {
     Region::bounds(points)
 }
 
+/// The bounds of the outlines of those of `ids` that are placed: what a frame round them has to hold (aim-fal.25)
+pub fn outline_bounds(shape: &Shape, layout: &Layout, ids: &[String]) -> Option<Region> {
+    ids.iter()
+        .filter_map(|id| {
+            let p = layout.positions.get(id).filter(|p| p.is_valid())?;
+            let (hw, hh) = shape.half(id);
+            Some(Region {
+                x0: p.x - hw,
+                y0: p.y - hh,
+                x1: p.x + hw,
+                y1: p.y + hh,
+            })
+        })
+        .reduce(|a, b| Region {
+            x0: a.x0.min(b.x0),
+            y0: a.y0.min(b.y0),
+            x1: a.x1.max(b.x1),
+            y1: a.y1.max(b.y1),
+        })
+}
+
 /// One node as `read` reports it
 #[derive(Debug, Serialize)]
 pub struct NodeReport {
@@ -227,7 +256,9 @@ pub struct NodeReport {
     pub y: Option<f64>,
     /// Someone placed it (dragged in the view, or placed through MCP), as opposed to a position nobody chose
     pub pinned: bool,
-    pub radius: f64,
+    /// The outline the view draws, centred on `x`, `y` ([`Shape::size`])
+    pub width: f64,
+    pub height: f64,
 }
 
 /// A placed node near the asked ones: what a placement could collide with
@@ -237,7 +268,8 @@ pub struct NearbyReport {
     pub title: String,
     pub x: f64,
     pub y: f64,
-    pub radius: f64,
+    pub width: f64,
+    pub height: f64,
 }
 
 #[derive(Debug, Serialize)]
@@ -251,9 +283,13 @@ pub struct EdgeReport {
     pub waypoints: Option<Vec<Waypoint>>,
 }
 
-/// The line an edge is drawn along: from the centre of `from` through its route's waypoints to the centre of `to`.
-/// None when an end has no position.
-pub fn edge_path(layout: &Layout, from: &str, to: &str) -> Option<Vec<Position>> {
+/// The line an edge is drawn along: from `from` through its route's waypoints to `to`. A straight edge runs between
+/// the centres. A routed one ends on the side of a box its end segment comes in square to (aim-fal.25): where the
+/// waypoint next to an end lies level with the box (beside it, within its height), the edge meets the left or right
+/// side at the waypoint's height; where it lies above or below the box within its width, the top or bottom side at
+/// the waypoint's x; otherwise it runs to the centre, and the view cuts it at the outline. Mirrors `attach` in
+/// web/src/route.ts. None when an end has no position.
+pub fn edge_path(shape: &Shape, layout: &Layout, from: &str, to: &str) -> Option<Vec<Position>> {
     let pos = |id: &str| layout.positions.get(id).filter(|p| p.is_valid()).copied();
     let (a, b) = (pos(from)?, pos(to)?);
     let mut out = vec![a];
@@ -266,7 +302,25 @@ pub fn edge_path(layout: &Layout, from: &str, to: &str) -> Option<Vec<Position>>
         }));
     }
     out.push(b);
+    let n = out.len();
+    if n > 2 {
+        out[0] = attach(out[0], shape.half(from), out[1]);
+        out[n - 1] = attach(out[n - 1], shape.half(to), out[n - 2]);
+    }
     Some(out)
+}
+
+/// Where an edge from waypoint `w` meets the box of half extents `h` round `c` (see [`edge_path`])
+pub fn attach(c: Position, h: (f64, f64), w: Position) -> Position {
+    let (dx, dy) = (w.x - c.x, w.y - c.y);
+    let at = |x: f64, y: f64| Position { x, y, ..c };
+    if dy.abs() <= h.1 && dx.abs() > h.0 {
+        at(c.x + h.0.copysign(dx), w.y)
+    } else if dx.abs() <= h.0 && dy.abs() > h.1 {
+        at(w.x, c.y + h.1.copysign(dy))
+    } else {
+        c
+    }
 }
 
 /// The length of a path
@@ -302,7 +356,7 @@ pub struct Report {
 /// Problems a placement leaves, for the agent to read back
 #[derive(Debug, Default, Serialize)]
 pub struct Checks {
-    /// Pairs of nodes closer than their radii plus the clearance
+    /// Pairs of nodes whose outlines are less than the clearance apart
     pub overlaps: Vec<Overlap>,
     /// Pairs of edges whose straight lines cross
     pub crossings: Vec<Crossing>,
@@ -315,10 +369,23 @@ pub struct Checks {
 pub struct Overlap {
     pub a: String,
     pub b: String,
-    /// Distance between their centres
-    pub distance: f64,
-    /// The least distance the pair needs
+    /// The space between their outlines ([`gap`]); negative where they overlap
+    pub gap: f64,
+    /// The least space the pair needs
     pub needed: f64,
+}
+
+/// The space between two outlines, boxes of half extents `ha` and `hb` centred on `pa` and `pb`: along the axis they
+/// are apart on, or corner to corner when apart on both; negative (the deeper overlap of the two axes) when the boxes
+/// overlap
+pub fn gap(pa: Position, ha: (f64, f64), pb: Position, hb: (f64, f64)) -> f64 {
+    let gx = (pa.x - pb.x).abs() - ha.0 - hb.0;
+    let gy = (pa.y - pb.y).abs() - ha.1 - hb.1;
+    if gx > 0.0 && gy > 0.0 {
+        gx.hypot(gy)
+    } else {
+        gx.max(gy)
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -414,7 +481,8 @@ pub fn read(shape: &Shape, layout: &Layout, ids: &[String], margin: Option<f64>)
                 x: p.map(|p| p.x),
                 y: p.map(|p| p.y),
                 pinned: p.is_some_and(|p| p.pinned),
-                radius: shape.radius(&n.id),
+                width: shape.size(&n.id).0,
+                height: shape.size(&n.id).1,
             }
         })
         .collect();
@@ -442,12 +510,16 @@ pub fn read(shape: &Shape, layout: &Layout, ids: &[String], margin: Option<f64>)
         }
     }
     let brief = |id: &str| {
-        pos(id).map(|p| NearbyReport {
-            id: id.to_string(),
-            title: shape.node(id).map(|n| n.title.clone()).unwrap_or_default(),
-            x: p.x,
-            y: p.y,
-            radius: shape.radius(id),
+        pos(id).map(|p| {
+            let (width, height) = shape.size(id);
+            NearbyReport {
+                id: id.to_string(),
+                title: shape.node(id).map(|n| n.title.clone()).unwrap_or_default(),
+                x: p.x,
+                y: p.y,
+                width,
+                height,
+            }
         })
     };
     let outside: Vec<NearbyReport> = far.iter().filter_map(|id| brief(id)).collect();
@@ -488,8 +560,9 @@ pub fn checks(shape: &Shape, layout: &Layout, ids: &[String]) -> Checks {
         ..Checks::default()
     };
 
-    // Overlaps: on a grid, so each asked node looks at its neighbourhood only
-    const CELL: f64 = 100.0;
+    // Overlaps: on a grid, so each asked node looks at its neighbourhood only. A cell is wider than two of the widest
+    // boxes and the clearance, so the neighbouring cells hold every node that can come too close.
+    const CELL: f64 = 150.0;
     let cell = |p: &Position| ((p.x / CELL).floor() as i64, (p.y / CELL).floor() as i64);
     let mut grid: HashMap<(i64, i64), Vec<(&str, Position)>> = HashMap::new();
     for n in &shape.graph.nodes {
@@ -500,7 +573,7 @@ pub fn checks(shape: &Shape, layout: &Layout, ids: &[String]) -> Checks {
     let mut seen_pairs = HashSet::new();
     for &a in &focus {
         let Some(pa) = pos(a) else { continue };
-        let ra = shape.radius(a);
+        let ha = shape.half(a);
         let (cx, cy) = cell(&pa);
         for dx in -1..=1 {
             for dy in -1..=1 {
@@ -518,14 +591,13 @@ pub fn checks(shape: &Shape, layout: &Layout, ids: &[String]) -> Checks {
                         } else {
                             CLEARANCE
                         };
-                    let needed = ra + shape.radius(b) + gap;
-                    let distance = (pa.x - pb.x).hypot(pa.y - pb.y);
-                    if distance < needed {
+                    let apart = self::gap(pa, ha, pb, shape.half(b));
+                    if apart < gap {
                         out.overlaps.push(Overlap {
                             a: pair.0.to_string(),
                             b: pair.1.to_string(),
-                            distance: round(distance),
-                            needed: round(needed),
+                            gap: round(apart),
+                            needed: gap,
                         });
                     }
                 }
@@ -537,7 +609,7 @@ pub fn checks(shape: &Shape, layout: &Layout, ids: &[String]) -> Checks {
     // too: two straight lines from one node never cross properly, routed ones can.
     let mut segments: BTreeMap<(&str, &str), Vec<Position>> = BTreeMap::new();
     for e in shape.graph.edges.iter().filter(|e| drawn_always(&e.kind)) {
-        let Some(path) = edge_path(layout, &e.from, &e.to) else {
+        let Some(path) = edge_path(shape, layout, &e.from, &e.to) else {
             continue;
         };
         let key = if e.from < e.to {
@@ -619,7 +691,7 @@ pub fn metrics(shape: &Shape, layout: &Layout, ids: &[String]) -> String {
         let _ = write!(
             s,
             "\n  {} {}: {} apart, needs {}",
-            o.a, o.b, o.distance, o.needed
+            o.a, o.b, o.gap, o.needed
         );
     }
     more(&mut s, c.overlaps.len());
@@ -628,7 +700,7 @@ pub fn metrics(shape: &Shape, layout: &Layout, ids: &[String]) -> String {
         let _ = write!(s, "\n  {}-{} x {}-{}", x.a[0], x.a[1], x.b[0], x.b[1]);
     }
     more(&mut s, c.crossings.len());
-    // Space around each node: the nearest placed node and the gap between their rims
+    // Space around each node: the nearest placed node and the gap between their outlines
     let others: Vec<(&str, Position)> = shape
         .ids()
         .filter_map(|id| pos(id).map(|p| (id, p)))
@@ -639,13 +711,7 @@ pub fn metrics(shape: &Shape, layout: &Layout, ids: &[String]) -> String {
             others
                 .iter()
                 .filter(|(b, _)| *b != a)
-                .map(|&(b, pb)| {
-                    (
-                        (pa.x - pb.x).hypot(pa.y - pb.y) - shape.radius(a) - shape.radius(b),
-                        a,
-                        b,
-                    )
-                })
+                .map(|&(b, pb)| (gap(pa, shape.half(a), pb, shape.half(b)), a, b))
                 .min_by(|x, y| x.0.total_cmp(&y.0))
         })
         .collect();
@@ -654,7 +720,7 @@ pub fn metrics(shape: &Shape, layout: &Layout, ids: &[String]) -> String {
     let mut seen = HashSet::new();
     gaps.retain(|(_, a, b)| seen.insert(if a < b { (*a, *b) } else { (*b, *a) }));
     if !gaps.is_empty() {
-        let _ = write!(s, "\ntightest gaps (rim to rim, nearest node)");
+        let _ = write!(s, "\ntightest gaps (outline to outline, nearest node)");
         for (g, a, b) in gaps.iter().take(8) {
             let _ = write!(s, "\n  {a} {b}: {g:.0}");
         }
@@ -668,7 +734,7 @@ pub fn metrics(shape: &Shape, layout: &Layout, ids: &[String]) -> String {
         .filter(|e| asked.contains(e.from.as_str()) || asked.contains(e.to.as_str()))
         .filter_map(|e| {
             Some((
-                path_length(&edge_path(layout, &e.from, &e.to)?),
+                path_length(&edge_path(shape, layout, &e.from, &e.to)?),
                 e.from.as_str(),
                 e.to.as_str(),
                 e.kind.as_str(),
@@ -718,7 +784,7 @@ pub fn beside_parents(shape: &Shape, layout: &Layout) -> BTreeMap<String, Positi
     }
     let mut grid = Grid::default();
     for (id, p) in &placed {
-        grid.add(*p, shape.radius(id));
+        grid.add(*p, shape.half(id));
     }
     let missing_set: HashSet<&str> = missing.iter().copied().collect();
     for &id in &missing {
@@ -738,7 +804,7 @@ pub fn beside_parents(shape: &Shape, layout: &Layout) -> BTreeMap<String, Positi
             if placed.contains_key(n) {
                 continue;
             }
-            let r = shape.radius(n);
+            let r = shape.half(n);
             let anchor = shape
                 .node(n)
                 .and_then(|m| m.parent.as_deref())
@@ -752,7 +818,7 @@ pub fn beside_parents(shape: &Shape, layout: &Layout) -> BTreeMap<String, Positi
                         .find_map(|m| placed.get(*m).map(|pp| (*m, *pp)))
                 });
             let p = match anchor {
-                Some((a, ap)) => around(&grid, ap, shape.radius(a), r, n, CLEARANCE),
+                Some((a, ap)) => around(&grid, ap, shape.half(a), r, n, CLEARANCE),
                 None => island(&grid, r),
             };
             let p = Position {
@@ -771,7 +837,7 @@ pub fn beside_parents(shape: &Shape, layout: &Layout) -> BTreeMap<String, Positi
 
 /// How far right of the rightmost placed node the to-be-placed area starts, in layout units
 pub const WAITING_GAP: f64 = 300.0;
-/// Columns of the to-be-placed area, and the distance between its slots: wide enough for a title below each node
+/// Columns of the to-be-placed area, and the distance between its slots: room for the widest box and the clearance
 pub const WAITING_COLUMNS: usize = 6;
 pub const WAITING_DX: f64 = 160.0;
 pub const WAITING_DY: f64 = 70.0;
@@ -802,12 +868,12 @@ pub fn to_be_placed(shape: &Shape, layout: &Layout) -> BTreeMap<String, Position
     let mut grid = Grid::default();
     for (id, p) in &layout.positions {
         if p.is_valid() && shape.contains(id) {
-            grid.add(*p, shape.radius(id));
+            grid.add(*p, shape.half(id));
         }
     }
     let mut slot = 0usize;
     for id in missing {
-        let r = shape.radius(id);
+        let r = shape.half(id);
         let p = loop {
             let p = Position {
                 x: round(x0 + (slot % WAITING_COLUMNS) as f64 * WAITING_DX),
@@ -826,11 +892,21 @@ pub fn to_be_placed(shape: &Shape, layout: &Layout) -> BTreeMap<String, Position
     out
 }
 
-/// A free spot near `anchor`: rings out from it, each tried at angles starting from a hash of the ID
-fn around(grid: &Grid, anchor: Position, anchor_r: f64, r: f64, id: &str, gap: f64) -> Position {
+/// A free spot near `anchor` (half extents `anchor_h`) for a node of half extents `h`: rings out from it, each tried at
+/// angles starting from a hash of the ID
+fn around(
+    grid: &Grid,
+    anchor: Position,
+    anchor_h: (f64, f64),
+    h: (f64, f64),
+    id: &str,
+    gap: f64,
+) -> Position {
     const GOLDEN: f64 = 2.399_963_229_728_653;
     let start = (fnv(id) % 3600) as f64 / 3600.0 * std::f64::consts::TAU;
-    let mut dist = anchor_r + r + gap + 20.0;
+    // ring sizes by the larger half extent: rings far enough apart for the node whichever way it lies
+    let r = h.0.max(h.1);
+    let mut dist = anchor_h.0.max(anchor_h.1) + r + gap + 20.0;
     for _ring in 0..40 {
         let steps = ((std::f64::consts::TAU * dist) / (2.0 * r + gap))
             .floor()
@@ -843,7 +919,7 @@ fn around(grid: &Grid, anchor: Position, anchor_r: f64, r: f64, id: &str, gap: f
                 pinned: false,
                 auto: true,
             };
-            if grid.free(p, r, gap) {
+            if grid.free(p, h, gap) {
                 return p;
             }
         }
@@ -857,8 +933,8 @@ fn around(grid: &Grid, anchor: Position, anchor_r: f64, r: f64, id: &str, gap: f
     }
 }
 
-/// A free spot with island clearance, on a spiral out from the origin
-fn island(grid: &Grid, r: f64) -> Position {
+/// A free spot with island clearance for a node of half extents `h`, on a spiral out from the origin
+fn island(grid: &Grid, h: (f64, f64)) -> Position {
     let mut theta: f64 = 0.0;
     loop {
         let d = theta / std::f64::consts::TAU * 80.0;
@@ -868,18 +944,21 @@ fn island(grid: &Grid, r: f64) -> Position {
             pinned: false,
             auto: true,
         };
-        if grid.free(p, r, ISLAND_CLEARANCE) || d > 1e6 {
+        if grid.free(p, h, ISLAND_CLEARANCE) || d > 1e6 {
             return p;
         }
         theta += (40.0 / d.max(40.0)).min(0.5);
     }
 }
 
-/// Placed nodes on a grid, for the free-spot tests
+/// Half the width and half the height of an outline
+type Half = (f64, f64);
+
+/// Placed nodes on a grid, for the free-spot tests: each with its half extents
 #[derive(Default)]
 struct Grid {
-    cells: HashMap<(i64, i64), Vec<(Position, f64)>>,
-    max_r: f64,
+    cells: HashMap<(i64, i64), Vec<(Position, Half)>>,
+    max_h: (f64, f64),
 }
 
 impl Grid {
@@ -892,23 +971,23 @@ impl Grid {
         )
     }
 
-    fn add(&mut self, p: Position, r: f64) {
-        self.max_r = self.max_r.max(r);
+    fn add(&mut self, p: Position, h: (f64, f64)) {
+        self.max_h = (self.max_h.0.max(h.0), self.max_h.1.max(h.1));
         self.cells
             .entry(Self::cell(p.x, p.y))
             .or_default()
-            .push((p, r));
+            .push((p, h));
     }
 
-    /// Whether a node of radius `r` at `p` keeps `gap` from every rim
-    fn free(&self, p: Position, r: f64, gap: f64) -> bool {
-        let reach = r + gap + self.max_r;
-        let (x0, y0) = Self::cell(p.x - reach, p.y - reach);
-        let (x1, y1) = Self::cell(p.x + reach, p.y + reach);
+    /// Whether a node of half extents `h` at `p` keeps `gap` from every outline
+    fn free(&self, p: Position, h: (f64, f64), gap: f64) -> bool {
+        let (rx, ry) = (h.0 + gap + self.max_h.0, h.1 + gap + self.max_h.1);
+        let (x0, y0) = Self::cell(p.x - rx, p.y - ry);
+        let (x1, y1) = Self::cell(p.x + rx, p.y + ry);
         for cx in x0..=x1 {
             for cy in y0..=y1 {
-                for (q, qr) in self.cells.get(&(cx, cy)).into_iter().flatten() {
-                    if (p.x - q.x).hypot(p.y - q.y) < r + qr + gap {
+                for (q, qh) in self.cells.get(&(cx, cy)).into_iter().flatten() {
+                    if self::gap(p, h, *q, *qh) < gap {
                         return false;
                     }
                 }
@@ -1148,7 +1227,7 @@ mod tests {
     }
 
     #[test]
-    fn radius_follows_the_view() {
+    fn size_follows_the_view() {
         let g = Graph {
             nodes: vec![
                 node("e", "epic", None),
@@ -1158,9 +1237,50 @@ mod tests {
             edges: vec![],
         };
         let s = Shape::new(&g);
-        assert_eq!(s.radius("e"), 20.0);
-        assert_eq!(s.radius("t"), 8.0);
-        assert_eq!(s.radius("d"), 4.5);
+        let one_line = 2.0 * crate::boxes::PAD_Y + crate::boxes::LINE;
+        assert_eq!(s.size("e"), (92.0, one_line));
+        assert_eq!(s.size("t"), (60.0, one_line));
+        assert_eq!(s.size("d"), (11.25, 11.25));
+    }
+
+    #[test]
+    fn gaps_between_boxes() {
+        let h = (30.0, 8.0);
+        // side by side: the space between the sides
+        assert_eq!(gap(at(0.0, 0.0), h, at(80.0, 5.0), h), 20.0);
+        // one above the other
+        assert_eq!(gap(at(0.0, 0.0), h, at(10.0, 30.0), h), 14.0);
+        // apart on both axes: corner to corner
+        assert_eq!(gap(at(0.0, 0.0), h, at(63.0, 20.0), h), 5.0);
+        // overlapping: negative
+        assert!(gap(at(0.0, 0.0), h, at(50.0, 0.0), h) < 0.0);
+    }
+
+    #[test]
+    fn routed_edges_end_on_box_sides() {
+        let h = (30.0, 8.0);
+        let c = at(0.0, 0.0);
+        // level with the box: the left or right side at the waypoint's height
+        assert_eq!(attach(c, h, at(-80.0, 5.0)), at(-30.0, 5.0));
+        // above or below within its width: the top or bottom at the waypoint's x
+        assert_eq!(attach(c, h, at(12.0, 50.0)), at(12.0, 8.0));
+        // off a corner: the centre, cut at the outline by the view
+        assert_eq!(attach(c, h, at(60.0, 40.0)), c);
+        let g = Graph {
+            nodes: vec![node("a", "task", None), node("b", "task", None)],
+            edges: vec![edge("a", "b", "blocks")],
+        };
+        let s = Shape::new(&g);
+        let mut l = layout(&[("a", 0.0, 0.0), ("b", 200.0, 100.0)]);
+        l.routes
+            .insert(route_key("a", "b"), vec![wp(100.0, 0.0), wp(100.0, 100.0)]);
+        let p = edge_path(&s, &l, "a", "b").unwrap();
+        assert_eq!((p[0].x, p[0].y), (30.0, 0.0));
+        assert_eq!((p[3].x, p[3].y), (170.0, 100.0));
+        // straight edges run between the centres
+        l.routes.clear();
+        let p = edge_path(&s, &l, "a", "b").unwrap();
+        assert_eq!((p[0].x, p[1].x), (0.0, 200.0));
     }
 
     #[test]
@@ -1193,7 +1313,8 @@ mod tests {
             (c.overlaps[0].a.as_str(), c.overlaps[0].b.as_str()),
             ("a", "e")
         );
-        assert_eq!(c.overlaps[0].needed, 36.0);
+        assert_eq!(c.overlaps[0].needed, CLEARANCE);
+        assert_eq!(c.overlaps[0].gap, -15.5);
         // an edge from a shared end doesn't cross
         let l = layout(&[
             ("a", 0.0, 0.0),

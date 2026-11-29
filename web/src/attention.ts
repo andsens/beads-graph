@@ -228,7 +228,8 @@ export class Attention {
     pal: Palette,
     sessions: Session[],
     now: number,
-    radius: (id: string) => number | undefined,
+    /** Starts a path round node `id` at screen point `c`, its outline grown by `grow` pixels; false when unknown. */
+    outline: (id: string, c: Point, grow: number) => boolean,
     offscreen: (at: Point, strength: number) => void,
   ): boolean {
     let animating = false;
@@ -274,8 +275,7 @@ export class Attention {
     for (const [id, t] of this.rings) {
       const age = (now - t) / RING;
       const p = scene.pos.get(id);
-      const r = radius(id);
-      if (age >= 1 || !p || r === undefined) {
+      if (age >= 1 || !p) {
         if (age >= 1) this.rings.delete(id);
         continue;
       }
@@ -286,9 +286,7 @@ export class Attention {
       ctx.strokeStyle = pal.attention;
       ctx.globalAlpha = 0.9 * (1 - age);
       ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(c.x, c.y, Math.max(2, r * cam.k) + 4 + 6 * age, 0, Math.PI * 2);
-      ctx.stroke();
+      if (outline(id, c, 4 + 6 * age)) ctx.stroke();
       ctx.restore();
     }
     return animating;
