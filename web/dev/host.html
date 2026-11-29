@@ -39,6 +39,7 @@
   <label><input type="checkbox" class="cap" value="start-session" checked> start-session</label>
   <label><input type="checkbox" class="cap" value="send-message" checked> send-message</label>
   <label><input type="checkbox" class="cap" value="reorder" checked> reorder</label>
+  <label><input type="checkbox" class="cap" value="answer" checked> answer</label>
   <button id="hello">Send hello</button>
 
   <h2>Theme</h2>
@@ -84,7 +85,12 @@ const caps = () => [...document.querySelectorAll(".cap:checked")].map((c) => c.v
 // Fake texts for the card (aim-fal.36): what a waiting session asks, why a failed one stopped.
 const QUESTIONS = ["Run the migration against the production database now, or wait for the backup at 02:00?", "Allow Bash: nix flake check --max-jobs 4 --cores 4"];
 const ERROR = "Provider error: the model returned 529 Overloaded three times; the turn was abandoned after 2 min.";
-const sendSessions = () => send("sessions", { sessions: sessions.map((s) => ({ ...s, ...(s.state === "waiting" ? { questions: QUESTIONS } : {}), ...(s.state === "failed" ? { error: ERROR } : {}) })) });
+// Fake prompts (aim-fal.53): the same two asks, answerable. An answer turns the session to running.
+const PROMPTS = [
+  { id: "perm-q", kind: "question", text: QUESTIONS[0], questions: [{ question: QUESTIONS[0], header: "Migration", options: [{ label: "Now", description: "the backup from last night is enough" }, { label: "Wait for 02:00" }], other: true }] },
+  { id: "perm-t", kind: "tool", text: QUESTIONS[1] },
+];
+const sendSessions = () => send("sessions", { sessions: sessions.map((s) => ({ ...s, ...(s.state === "waiting" ? { questions: QUESTIONS, prompts: PROMPTS } : {}), ...(s.state === "failed" ? { error: ERROR } : {}) })) });
 
 function renderSessions() {
   const t = $("#sessions");
@@ -132,6 +138,11 @@ window.addEventListener("message", (e) => {
       break;
     case "send-message":
       break;
+    case "answer": {
+      const s = sessions.find((x) => x.id === m.sessionId);
+      if (s) { s.state = "running"; renderSessions(); setTimeout(sendSessions, 600); }
+      break;
+    }
   }
 });
 

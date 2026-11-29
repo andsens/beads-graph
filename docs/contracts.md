@@ -93,6 +93,7 @@ bridge that starts it can read the URL.
 | `PUT /api/camera?view=<view>` | the same shape; stores it for that view, leaving the other views' cameras as they are |
 | `GET /api/comments?id=<id>` | `{"comments": [{"author": "anders", "text": "…", "createdAt": "<RFC 3339>", "steering": true}]}`, the issue's comments oldest first; 404 for an unknown issue |
 | `POST /api/comments` | `{"id": "<id>", "text": "…", "steering": false}`; files the comment through the tracker as the configured actor and answers it in the shape above; 400 without text, 404 for an unknown issue |
+| `POST /api/decisions/answer` | `{"id": "<id>", "text": "…"}`; answers an open decision (Anders, on aim-fal.53): files the text as a comment through the tracker, verbatim apart from surrounding whitespace, then takes the `open-decision` label off, and answers the comment in the shape above. The issue stays open: whoever picks it up acts on the answer. 400 without text, 404 for an unknown issue, 409 for an issue that isn't a decision with the `open-decision` label |
 
 Positions are the view's state, not the tracker's: the core keeps them in its own file under
 `$XDG_STATE_HOME/beads-graph/` (default `~/.local/state/beads-graph/`), one file per graph, keyed by issue ID.
@@ -264,7 +265,7 @@ Receivers ignore messages with another `source` or a `version` they don't know, 
 
 | Type | Fields | Meaning |
 |---|---|---|
-| `hello` | `host` (e.g. `"paseo"`), `capabilities`: subset of `open-session`, `start-session`, `send-message`, `sessions`, `reorder` | The host is there and what it can do. The view shows only the controls the host supports. |
+| `hello` | `host` (e.g. `"paseo"`), `capabilities`: subset of `open-session`, `start-session`, `send-message`, `sessions`, `reorder`, `answer` | The host is there and what it can do. The view shows only the controls the host supports. |
 | `sessions` | `sessions`: list of session objects (below) | The full current list; replaces the previous one. Sent after `hello` and on every change. |
 | `placers` | `placers`: list of agent IDs | The placers that still work (running, or waiting for a permission); replaces the previous list. Sent with the `sessions` capability, on every change, and after `sessions` when the list isn't empty. A placer that finished its turn, failed or was archived has left it. The view holds the attention frame of a listed agent (section 6) until it leaves. |
 | `focus` | `nodeId` | Fly to this node and open it (e.g. a chat link, aim-fal.5). Paseo holds a focus sent before `ready` and sends it after `hello`. |
@@ -282,6 +283,7 @@ A session object:
   "where": "desktop",
   "updatedAt": "2026-11-28T18:35:12.345Z",
   "questions": ["Allow Bash: nix flake check"],
+  "prompts": [{ "id": "<request ID>", "kind": "tool", "text": "Allow Bash: nix flake check" }],
   "error": "…"
 }
 ```
@@ -292,6 +294,25 @@ place (a machine name); the view only displays it. `updatedAt` is the session's 
 3339; the view uses it to pick the most recently updated of several sessions on a node. `questions` (optional, with
 `waiting`): what the session asks, one plain-text entry per pending question or permission. `error` (optional, with
 `failed`): the error the harness reports. The view shows both short on the node card and in full in the side panel.
+
+`prompts` (optional, with `waiting`; aim-fal.53): what the session asks, structured so the view can answer it, one
+per pending question or permission, by the harness's request ID (Paseo: the pending permission's `id`). `kind`:
+`question`, `tool`, `plan` or `other`; `text`: its plain-text form, as in `questions`. A question prompt carries
+`questions`: `[{"question": "…", "header": "…", "options": [{"label": "…", "description": "…"}], "multiSelect":
+false, "other": true}]`, with `header`, `description`, `multiSelect` and `other` optional; `other` means a typed
+answer is taken besides the options (always, for a question without options). A prompt with named answers (Paseo: a
+plan approval) carries `actions`: `[{"id": "…", "label": "…", "behavior": "allow" | "deny"}]`.
+
+Answering (aim-fal.53), with the `answer` capability: the node card answers at once where one click says it all: an
+option of a prompt with one single-choice question, Allow or Deny of a permission, or a named action. A prompt with
+several questions, a multiple choice or a typed answer opens the side panel, which shows every question with its
+options to pick (several for a multiple choice) and a text field where a typed answer is taken, then Send answer
+(once every question has an answer) and Decline. A typed answer replaces the pick of a single choice. After an
+answer the prompt shows as sent for 10 s; it leaves with the next `sessions` that no longer lists it, and can be
+answered again if it doesn't.
+
+An open decision (a decision with the label `open-decision`) gets an answer box in the side panel, with or without
+a host: the typed answer goes to `POST /api/decisions/answer` (section 2).
 
 Status rings (Anders, on aim-fal.36, 2026-11-29): the ring round a node says its status, and no badge or corner
 marker does; the inside of the node is left for other things. In order of precedence: waiting (orange), a session
@@ -312,6 +333,7 @@ and stops with it.
 | `start-session` | `nodeId` | Start a session working on this node. The host decides how (which agent, which workspace). |
 | `send-message` | `sessionId`, `text` | Send this text to the session (steering, without leaving the view). |
 | `reorder` | `scope`: `everything`, `repo:<owner>/<name>` or `idea:<id>` (the names of section 2's cameras) | Start an agent that lays out that scope again through the MCP server (section 6). The host decides how, as for `start-session`. |
+| `answer` | `sessionId`, `promptId` (a prompt's `id`), `behavior`: `allow` or `deny`; optional `answers`: question text to answer (an option label, the picked labels joined by `, ` for a multiple choice, or the typed text), optional `actionId` (an action's `id`) | Answer what the session asks (aim-fal.53). Paseo: the agent's `respondToPermission` (@getpaseo/client 0.18.0), with `answers` as `updatedInput.answers` and `actionId` as `selectedActionId`; the daemon's Claude provider refuses a question allowed without answers and keeps it pending. A refusal shows in the host. |
 
 The view sends only types the host listed in `capabilities`.
 

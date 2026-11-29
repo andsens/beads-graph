@@ -1,6 +1,6 @@
 import { useRpc, useSubscription } from "@getpaseo/plugin/client";
 import { useEffect, useMemo, useRef } from "react";
-import { reorderRpc, sendMessageRpc, sessionsSubscription, startSessionRpc } from "../shared/contracts";
+import { answerRpc, reorderRpc, sendMessageRpc, sessionsSubscription, startSessionRpc } from "../shared/contracts";
 import { type HostBridge, createHostBridge } from "./bridge";
 import type { Capability, ThemeMode } from "./protocol";
 
@@ -21,12 +21,13 @@ export function useHostBridge(config: HostBridgeConfig) {
   const startSession = useRpc(startSessionRpc);
   const sendMessage = useRpc(sendMessageRpc);
   const reorder = useRpc(reorderRpc);
+  const answer = useRpc(answerRpc);
   const latest = useRef(config);
   latest.current = config;
   const poster = useRef<((message: unknown) => void) | null>(null);
 
   const capabilities = useMemo(() => {
-    const list: Capability[] = ["sessions", "send-message"];
+    const list: Capability[] = ["sessions", "send-message", "answer"];
     if (config.openAgent) list.push("open-session");
     if (config.startIn) list.push("start-session", "reorder");
     return list;
@@ -45,6 +46,7 @@ export function useHostBridge(config: HostBridgeConfig) {
         await startSession({ nodeId, ...where });
       },
       sendMessage: (sessionId, text) => sendMessage({ sessionId, text }),
+      answer: (input) => answer(input),
       reorder: async (scope) => {
         const where = latest.current.startIn;
         if (!where) return;

@@ -1163,6 +1163,54 @@ async fn comments_read_and_filed_through_br() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn open_decisions_answered_through_br() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let open = create(t, "Layout is manual", |i| {
+        i.kind = Some("decision".into());
+        i.labels = vec!["open-decision".into(), "acct:shared".into()];
+    });
+    let settled = create(t, "settled", |i| i.kind = Some("decision".into()));
+    let task = create(t, "task", |i| i.labels = vec!["open-decision".into()]);
+    let app = app(&ws);
+
+    let answer = "b) keep it manual\n\nagents place nodes";
+    let (status, body) = post_json(&app, "/api/decisions/answer", serde_json::json!({"id": open, "text": answer})).await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let c: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!((c["text"].as_str(), c["author"].as_str()), (Some(answer), Some("test")));
+    assert!(c.get("steering").is_none());
+
+    let g = t.graph().unwrap();
+    let node = g.nodes.iter().find(|n| n.id == open).unwrap();
+    assert_eq!(node.labels, ["acct:shared"], "the open-decision label stayed");
+    assert_eq!(node.status, "open", "an answer doesn't close the decision");
+    let comments = t.comments(&open).unwrap();
+    assert_eq!(comments.len(), 1);
+    assert_eq!(comments[0].text, answer);
+
+    // answered once: no longer open
+    let again = post_json(&app, "/api/decisions/answer", serde_json::json!({"id": open, "text": "x"})).await.0;
+    assert_eq!(again, StatusCode::CONFLICT);
+    for id in [&settled, &task] {
+        let status = post_json(&app, "/api/decisions/answer", serde_json::json!({"id": id, "text": "x"})).await.0;
+        assert_eq!(status, StatusCode::CONFLICT, "{id}");
+        assert!(t.comments(id).unwrap().is_empty());
+    }
+    assert_eq!(
+        post_json(&app, "/api/decisions/answer", serde_json::json!({"id": "t-nope", "text": "x"})).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        post_json(&app, "/api/decisions/answer", serde_json::json!({"id": open, "text": "  "})).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    // the tracker refuses on its own too
+    assert!(t.answer_decision(&task, "x").is_err());
+    assert!(t.answer_decision(&settled, "x").is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn without_automatic_placement_new_nodes_wait_aside() {
     let ws = workspace();
     let t = &ws.tracker;

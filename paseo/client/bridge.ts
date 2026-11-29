@@ -1,4 +1,4 @@
-import type { Session } from "../shared/contracts";
+import type { Answer, Session } from "../shared/contracts";
 import {
   type Capability,
   type Envelope,
@@ -18,6 +18,8 @@ export interface HostBridgeOptions {
   sendMessage(sessionId: string, text: string): Promise<unknown>;
   /** Starts a placer that reorders the layout of a scope (contract section 4). */
   reorder(scope: string): Promise<unknown>;
+  /** Answers a pending question or permission of a session (aim-fal.53). */
+  answer(answer: Answer): Promise<unknown>;
   onError?(error: unknown): void;
 }
 
@@ -83,6 +85,12 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
           return;
         case "reorder":
           if (offers("reorder")) options.reorder(message.scope).catch(fail);
+          return;
+        case "answer":
+          if (offers("answer")) {
+            const { type: _type, ...answer } = message;
+            options.answer(answer).catch(fail);
+          }
           return;
       }
     },

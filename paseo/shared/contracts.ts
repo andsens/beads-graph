@@ -21,6 +21,38 @@ export const MCP_SERVER = "beads-graph";
 export const SessionStateSchema = z.enum(["running", "waiting", "idle", "failed", "done"]);
 export type SessionState = z.infer<typeof SessionStateSchema>;
 
+/** One option of a question (contract section 4, prompts). */
+export const PromptOptionSchema = z.object({ label: z.string(), description: z.string().optional() });
+
+/** One question of a question prompt. `other`: a typed answer is taken besides the options. */
+export const PromptQuestionSchema = z.object({
+  question: z.string(),
+  header: z.string().optional(),
+  options: z.array(PromptOptionSchema),
+  multiSelect: z.boolean().optional(),
+  other: z.boolean().optional(),
+});
+
+/** A named answer the harness offers (Paseo: a plan approval's actions). */
+export const PromptActionSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  behavior: z.enum(["allow", "deny"]),
+});
+
+/**
+ * What a waiting session asks, structured so the view can answer it (aim-fal.53): a pending
+ * permission of Paseo, by its request ID. `text` is the plain-text form `questions` carries.
+ */
+export const PromptSchema = z.object({
+  id: z.string(),
+  kind: z.enum(["question", "tool", "plan", "other"]),
+  text: z.string(),
+  questions: z.array(PromptQuestionSchema).optional(),
+  actions: z.array(PromptActionSchema).optional(),
+});
+export type Prompt = z.infer<typeof PromptSchema>;
+
 /** A session object of docs/contracts.md, section 4. */
 export const SessionSchema = z.object({
   id: z.string(),
@@ -33,6 +65,8 @@ export const SessionSchema = z.object({
   updatedAt: z.string(),
   /** While waiting: what the session asks, one entry per pending question or permission. */
   questions: z.array(z.string()).optional(),
+  /** While waiting: the same, structured and answerable, one per pending permission. */
+  prompts: z.array(PromptSchema).optional(),
   /** When failed: the error Paseo reports (the agent's lastError). */
   error: z.string().optional(),
 });
@@ -81,6 +115,26 @@ export const reorderRpc = defineRpc({
 export const sendMessageRpc = defineRpc({
   name: "sessions.send",
   input: z.object({ sessionId: z.string().min(1), text: z.string().min(1) }),
+  output: z.object({}),
+});
+
+/**
+ * The view's answer to a prompt (contract section 4, `answer`): allow with the answers to its
+ * questions (keyed by question text), allow or deny a permission, or pick one of its actions.
+ */
+export const AnswerSchema = z.object({
+  sessionId: z.string().min(1),
+  promptId: z.string().min(1),
+  behavior: z.enum(["allow", "deny"]),
+  answers: z.record(z.string(), z.string()).optional(),
+  actionId: z.string().min(1).optional(),
+});
+export type Answer = z.infer<typeof AnswerSchema>;
+
+/** Answers a pending permission of a session (aim-fal.53). */
+export const answerRpc = defineRpc({
+  name: "sessions.answer",
+  input: AnswerSchema,
   output: z.object({}),
 });
 

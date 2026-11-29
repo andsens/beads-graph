@@ -22,7 +22,7 @@ use beads_rust::storage::{
     EventAttribution, IssueUpdate, ListFilters, ReadyFilters, ReadySortPolicy, SqliteStorage,
 };
 
-use crate::tracker::{Comment, Edge, Graph, NewIssue, Node, Tracker};
+use crate::tracker::{Comment, Edge, Graph, NewIssue, Node, OPEN_DECISION, Tracker};
 
 /// How to find br's database and who writes.
 #[derive(Debug, Clone)]
@@ -408,6 +408,37 @@ impl Tracker for BrTracker {
                 require_issue(storage, id)?;
                 storage.set_pending_event_attribution(attribution());
                 let c = storage.add_comment(id, actor, &Comment::tracker_text(text, steering))?;
+                Ok(Comment::from_tracker(c.author, c.body, c.created_at.to_rfc3339()))
+            })
+        })
+    }
+
+    /// The comment first, then the label: when the label can't come off, the answer is still on the issue and
+    /// the error says so; the other way round a lost comment would leave a decision that looks answered.
+    fn answer_decision(&self, id: &str, text: &str) -> Result<Comment> {
+        on_big_stack(|| {
+            let text = text.trim();
+            if text.is_empty() {
+                bail!("an answer needs text");
+            }
+            self.mutate(|res, actor, _| {
+                let storage = &mut res.storage;
+                require_issue(storage, id)?;
+                let issue = storage
+                    .get_issue(id)?
+                    .ok_or_else(|| anyhow!("issue {id} not found"))?;
+                if issue.issue_type.as_str() != "decision" {
+                    bail!("{id} is a {}, not a decision", issue.issue_type.as_str());
+                }
+                if !storage.get_labels(id)?.iter().any(|l| l == OPEN_DECISION) {
+                    bail!("{id} is not an open decision (no {OPEN_DECISION} label)");
+                }
+                storage.set_pending_event_attribution(attribution());
+                let c = storage.add_comment(id, actor, text)?;
+                storage.set_pending_event_attribution(attribution());
+                storage
+                    .remove_label(id, OPEN_DECISION, actor)
+                    .with_context(|| format!("the answer is on {id}, but the {OPEN_DECISION} label stayed"))?;
                 Ok(Comment::from_tracker(c.author, c.body, c.created_at.to_rfc3339()))
             })
         })

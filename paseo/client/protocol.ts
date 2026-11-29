@@ -1,12 +1,12 @@
 import { z } from "zod";
-import type { Session } from "../shared/contracts";
+import { AnswerSchema, type Session } from "../shared/contracts";
 
 /** View ↔ host messages, docs/contracts.md section 4. */
 
 export const SOURCE = "beads-graph";
 export const VERSION = 1;
 
-export const CAPABILITIES = ["open-session", "start-session", "send-message", "sessions", "reorder"] as const;
+export const CAPABILITIES = ["open-session", "start-session", "send-message", "sessions", "reorder", "answer"] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
 export type ThemeMode = "light" | "dark";
@@ -30,6 +30,7 @@ const ViewMessageSchema = z.discriminatedUnion("type", [
     text: z.string().min(1),
   }),
   z.object({ type: z.literal("reorder"), scope: z.string().min(1) }),
+  AnswerSchema.extend({ type: z.literal("answer") }),
 ]);
 export type ViewMessage = z.infer<typeof ViewMessageSchema>;
 

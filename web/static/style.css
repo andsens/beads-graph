@@ -294,3 +294,15 @@ body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 2
 .acceptance li.item input { margin: 3px 0 0; flex: none; }
 .acceptance li.item.done span { color: var(--muted); }
 .acceptance li { padding: 1px 0; }
+/* Answering what a session asks (aim-fal.53) */
+.prompt .prompt-text { overflow-wrap: anywhere; }
+.prompt .choices { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 2px; }
+.prompt .choices button { padding: 2px 8px; }
+.prompt .question { margin: 2px 0 8px; }
+.prompt .question .chip { margin-bottom: 2px; display: inline-block; }
+#panel .prompt ul.options { display: grid; gap: 3px; margin: 4px 0 !important; }
+.prompt button.option { text-align: left; padding: 2px 8px; }
+.prompt button.option.on { color: var(--accent-text); background: var(--accent); border: 1px solid var(--accent); }
+.prompt textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; color: var(--text); background: transparent; border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; margin-top: 2px; }
+button[disabled] { opacity: 0.5; cursor: default; filter: none; }
+.decision-answer .send textarea { flex: 1; }

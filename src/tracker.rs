@@ -126,7 +126,13 @@ pub trait Tracker {
     fn comments(&self, id: &str) -> anyhow::Result<Vec<Comment>>;
     /// Adds a comment by the configured actor, with the steering marker when `steering`, and returns it.
     fn add_comment(&self, id: &str, text: &str, steering: bool) -> anyhow::Result<Comment>;
+    /// Answers an open decision (Anders, on aim-fal.53): the text as a comment by the configured actor, then the
+    /// [`OPEN_DECISION`] label off. Refuses an issue that isn't a decision or carries no such label.
+    fn answer_decision(&self, id: &str, text: &str) -> anyhow::Result<Comment>;
 }
+
+/// The label of a decision that waits on someone (contract section 1).
+pub const OPEN_DECISION: &str = "open-decision";
 
 /// The label that ties an issue to a repository: `repo:owner--name`, since labels can't hold a slash.
 pub fn repo_label(repo: &str) -> String {

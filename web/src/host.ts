@@ -1,9 +1,9 @@
 // The view side of docs/contracts.md, section 4. Without a parent window there is no host: read-only.
-import type { Capability, Session, ThemeMode } from "./types";
+import type { Answer, Capability, Session, ThemeMode } from "./types";
 
 const SOURCE = "beads-graph";
 const VERSION = 1;
-const KNOWN_CAPS: Capability[] = ["open-session", "start-session", "send-message", "sessions", "reorder"];
+const KNOWN_CAPS: Capability[] = ["open-session", "start-session", "send-message", "sessions", "reorder", "answer"];
 
 export interface HostEvents {
   hello(host: string, caps: Set<Capability>): void;
@@ -45,6 +45,11 @@ export class Host {
     if (this.can("send-message")) this.post("send-message", { sessionId, text });
   }
 
+  /** Answer a question or permission a session waits on (aim-fal.53). */
+  answer(answer: Answer): void {
+    if (this.can("answer")) this.post("answer", { ...answer });
+  }
+
   /** Ask the host for an agent that reorders the layout of a scope (`everything`, `repo:…`, `idea:…`). */
   reorder(scope: string): void {
     if (this.can("reorder")) this.post("reorder", { scope });
@@ -52,7 +57,7 @@ export class Host {
 
   private post(type: string, fields: Record<string, unknown>): void {
     if (!this.embedded) return;
-    // The contract fixes no host origin; the payloads carry node and session IDs and steering text only.
+    // The contract fixes no host origin; the payloads carry node and session IDs, steering text and answers only.
     window.parent.postMessage({ source: SOURCE, version: VERSION, type, ...fields }, "*");
   }
 

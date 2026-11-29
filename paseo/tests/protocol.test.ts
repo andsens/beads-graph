@@ -85,6 +85,7 @@ function setup(
     startSession: vi.fn(async () => {}),
     sendMessage: vi.fn(async () => {}),
     reorder: vi.fn(async () => {}),
+    answer: vi.fn(async () => {}),
     onError: vi.fn(),
   };
   return { posted, options, bridge: createHostBridge(options) };
@@ -154,6 +155,19 @@ describe("createHostBridge", () => {
     expect(offered.options.reorder).toHaveBeenCalledWith("idea:aim-fal");
     offered.bridge.receive(wrap({ type: "reorder", scope: "" }));
     expect(offered.options.reorder).toHaveBeenCalledTimes(1);
+  });
+
+  it("carries an answer only when it offers answering", () => {
+    const { options, bridge } = setup();
+    const answer = { sessionId: "a1", promptId: "p1", behavior: "allow", answers: { "Deploy now?": "Yes" } };
+    bridge.receive(wrap({ type: "answer", ...answer }));
+    expect(options.answer).not.toHaveBeenCalled();
+    const offered = setup(["sessions", "answer"]);
+    offered.bridge.receive(wrap({ type: "answer", ...answer }));
+    expect(offered.options.answer).toHaveBeenCalledWith(answer);
+    offered.bridge.receive(wrap({ type: "answer", sessionId: "a1", promptId: "p1", behavior: "maybe" }));
+    offered.bridge.receive(wrap({ type: "answer", sessionId: "a1", behavior: "deny" }));
+    expect(offered.options.answer).toHaveBeenCalledTimes(1);
   });
 
   it("ignores requests for capabilities it did not offer", () => {

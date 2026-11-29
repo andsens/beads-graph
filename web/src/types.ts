@@ -87,10 +87,41 @@ export interface Session {
   updatedAt?: string;
   /** While waiting: what the session asks, one entry per pending question or permission, plain text. */
   questions?: string[];
+  /** While waiting: the same, structured and answerable, one per pending question or permission (aim-fal.53). */
+  prompts?: Prompt[];
   /** When failed: the error the harness reports. */
   error?: string;
 }
 
-export type Capability = "open-session" | "start-session" | "send-message" | "sessions" | "reorder";
+/** A question or permission a session waits on, answerable from the view (contract section 4). */
+export interface Prompt {
+  id: string;
+  kind: "question" | "tool" | "plan" | "other" | string;
+  /** The plain-text form, as in `questions`. */
+  text: string;
+  questions?: PromptQuestion[];
+  actions?: { id: string; label: string; behavior: "allow" | "deny" }[];
+}
+
+export interface PromptQuestion {
+  question: string;
+  header?: string;
+  options: { label: string; description?: string }[];
+  multiSelect?: boolean;
+  /** A typed answer is taken besides the options. */
+  other?: boolean;
+}
+
+/** The view's answer to a prompt (`answer`, contract section 4). */
+export interface Answer {
+  sessionId: string;
+  promptId: string;
+  behavior: "allow" | "deny";
+  /** Question text to the answer: an option label, labels joined by ", " for a multiple choice, or typed text. */
+  answers?: Record<string, string>;
+  actionId?: string;
+}
+
+export type Capability = "open-session" | "start-session" | "send-message" | "sessions" | "reorder" | "answer";
 
 export type ThemeMode = "light" | "dark";

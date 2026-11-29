@@ -3,7 +3,30 @@
 import { postComment } from "./api";
 import { el } from "./dom";
 import type { Host } from "./host";
-import type { Session } from "./types";
+import type { Answer, Prompt, PromptQuestion, Session } from "./types";
+
+/** How long an answer shows as sent before the prompt can be answered again, should the session still ask it (the
+ *  host reports a refusal on its own side). */
+const SENT_HOLD_MS = 10_000;
+
+/** Whitespace folded, cut at a word to at most `max` characters. */
+function short(text: string, max: number): string {
+  const t = text.replace(/\s+/g, " ").trim();
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.–-]+$/, "")}…`;
+}
+
+/** The answer to one question: the typed text, or the picked label; for a multiple choice the picked labels in the
+ *  order of the options, then the typed text, joined by ", " (as Claude Code answers a multiSelect question). Empty
+ *  when there is none. */
+export function questionAnswer(q: PromptQuestion, picked: ReadonlySet<string>, typed: string): string {
+  const own = typed.trim();
+  const labels = q.options.map((o) => o.label).filter((l) => picked.has(l));
+  if (q.multiSelect) return [...labels, ...(own ? [own] : [])].join(", ");
+  return own || labels[0] || "";
+}
 
 /** How a session state reads: `waiting` is a session that needs you, which "blocked" (a node held up by its
  *  blockers) must not be confused with. */
@@ -36,6 +59,134 @@ export class SessionControls {
 
   /** Compact rows whose steering box was opened, per session. */
   private expanded = new Set<string>();
+
+  /** Picked options and typed answers of the questions being answered, per session, prompt and question. */
+  private picks = new Map<string, Set<string>>();
+  private typed = new Map<string, string>();
+  /** Prompts answered from here, per session and prompt, with when. */
+  private sent = new Map<string, number>();
+
+  /** Whether the view can answer what this session asks (aim-fal.53). */
+  answerable(s: Session): boolean {
+    return this.host.can("answer") && s.state === "waiting" && !!s.prompts?.length;
+  }
+
+  /** The prompts of a waiting session with their answer controls. `compact` (the card): an option or Allow/Deny
+   *  answers at once; what needs more (several questions, a multiple choice, a typed answer) opens the side panel
+   *  through `more`. */
+  promptsBlock(nodeId: string, s: Session, compact: boolean, more?: () => void, max = Infinity): HTMLElement[] {
+    const prompts = s.prompts ?? [];
+    const items = prompts.slice(0, max).map((p) => this.prompt(nodeId, s, p, compact, more));
+    if (prompts.length > max) items.push(el("li", { class: "ask waiting more" }, `${prompts.length - max} more`));
+    return items;
+  }
+
+  private prompt(nodeId: string, s: Session, p: Prompt, compact: boolean, more?: () => void): HTMLElement {
+    const key = `${s.id}\u0000${p.id}`;
+    const at = this.sent.get(key);
+    const sent = at !== undefined && Date.now() - at < SENT_HOLD_MS;
+    const send = (answer: Omit<Answer, "sessionId" | "promptId">) => {
+      this.host.answer({ sessionId: s.id, promptId: p.id, ...answer });
+      this.sent.set(key, Date.now());
+      for (const k of [...this.picks.keys(), ...this.typed.keys()]) {
+        if (k.startsWith(`${key}\u0000`)) {
+          this.picks.delete(k);
+          this.typed.delete(k);
+        }
+      }
+      this.changed(nodeId);
+      setTimeout(() => this.changed(nodeId), SENT_HOLD_MS + 50);
+    };
+    const button = (label: string, cls: string, title: string | undefined, onClick: () => void) => {
+      const b = el("button", { class: cls, ...(title ? { title } : {}) }, label);
+      if (sent) b.setAttribute("disabled", "");
+      b.addEventListener("click", onClick);
+      return b;
+    };
+    const textOf = (t: string) => (compact ? short(t, 140) : t);
+    const status = sent ? el("div", { class: "muted small" }, "Answer sent.") : null;
+    const qs = p.kind === "question" ? p.questions ?? [] : [];
+
+    // Named answers (a plan approval): one button each.
+    if (p.actions?.length) {
+      const buttons = p.actions.map((a) => button(a.label, a.behavior === "deny" ? "secondary" : "", undefined, () => send({ behavior: a.behavior, actionId: a.id })));
+      return el("li", { class: "ask waiting prompt" }, el("div", { class: "prompt-text" }, textOf(p.text)), el("div", { class: "choices" }, ...buttons), status);
+    }
+    // A permission, or a question without structured questions: allow or deny.
+    if (!qs.length) {
+      return el(
+        "li",
+        { class: "ask waiting prompt" },
+        el("div", { class: "prompt-text" }, textOf(p.text)),
+        el("div", { class: "choices" }, button("Allow", "", undefined, () => send({ behavior: "allow" })), button("Deny", "secondary", undefined, () => send({ behavior: "deny" }))),
+        status,
+      );
+    }
+    // One question with options to pick one of: on the card, a pick answers at once.
+    const q0 = qs[0]!;
+    if (compact && qs.length === 1 && !q0.multiSelect && q0.options.length) {
+      const buttons = q0.options.map((o) => button(o.label, "", o.description, () => send({ behavior: "allow", answers: { [q0.question]: o.label } })));
+      if (q0.other && more) buttons.push(button("Own answer…", "secondary", "Type an answer in the side panel", more));
+      return el("li", { class: "ask waiting prompt" }, el("div", { class: "prompt-text" }, textOf(q0.question)), el("div", { class: "choices" }, ...buttons), status);
+    }
+    if (compact) {
+      const open = more ? button("Answer…", "secondary", "Answer in the side panel", more) : null;
+      return el("li", { class: "ask waiting prompt" }, el("div", { class: "prompt-text" }, textOf(qs.map((q) => q.question).join(" · "))), open ? el("div", { class: "choices" }, open) : null, status);
+    }
+    // The side panel: every question, its options to pick, a typed answer where taken, then send or decline.
+    const answerOf = (q: PromptQuestion, i: number) => questionAnswer(q, this.picks.get(`${key}\u0000${i}`) ?? new Set(), this.typed.get(`${key}\u0000${i}`) ?? "");
+    const blocks = qs.map((q, i) => {
+      const qk = `${key}\u0000${i}`;
+      const picked = this.picks.get(qk) ?? new Set<string>();
+      const options = q.options.map((o) => {
+        const on = picked.has(o.label);
+        const b = button(o.label, on ? "option on" : "option secondary", o.description, () => {
+          const next = new Set(q.multiSelect ? picked : []);
+          if (on) next.delete(o.label);
+          else next.add(o.label);
+          this.picks.set(qk, next);
+          if (!q.multiSelect) this.typed.delete(qk);
+          this.changed(nodeId);
+        });
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+        return el("li", {}, b, o.description ? el("span", { class: "muted small" }, ` ${o.description}`) : null);
+      });
+      let own: HTMLElement | null = null;
+      if (q.other) {
+        const ta = el("textarea", { rows: "1", placeholder: q.options.length ? "Or your own answer" : "Your answer", "data-session": qk });
+        ta.value = this.typed.get(qk) ?? "";
+        if (sent) ta.setAttribute("disabled", "");
+        ta.addEventListener("input", () => {
+          const had = !!(this.typed.get(qk) ?? "").trim();
+          this.typed.set(qk, ta.value);
+          // a typed answer replaces the pick of a single choice; re-render only when that changes what shows
+          if (!q.multiSelect && picked.size && !had && ta.value.trim()) {
+            this.picks.delete(qk);
+            this.changed(nodeId);
+          } else if (had !== !!ta.value.trim()) this.changed(nodeId);
+        });
+        ta.addEventListener("keydown", (e) => e.stopPropagation());
+        own = ta;
+      }
+      return el(
+        "div",
+        { class: "question" },
+        q.header ? el("span", { class: "chip" }, q.header) : null,
+        el("div", { class: "prompt-text" }, q.question),
+        q.multiSelect ? el("div", { class: "muted small" }, "Pick any number") : null,
+        options.length ? el("ul", { class: "options" }, ...options) : null,
+        own,
+      );
+    });
+    const complete = qs.every((q, i) => answerOf(q, i) !== "");
+    const submit = button("Send answer", "", complete ? undefined : "Answer every question first", () => {
+      if (!qs.every((q, i) => answerOf(q, i) !== "")) return;
+      send({ behavior: "allow", answers: Object.fromEntries(qs.map((q, i) => [q.question, answerOf(q, i)])) });
+    });
+    if (!complete) submit.setAttribute("disabled", "");
+    const decline = button("Decline", "secondary", "Answer none of it: the session goes on without an answer", () => send({ behavior: "deny" }));
+    return el("li", { class: "ask waiting prompt" }, ...blocks, el("div", { class: "choices" }, submit, decline), status);
+  }
 
   /** The sessions on a node and the start control, or null when there is nothing to show. `compact`: one line per
    *  session (state, Open, Message), the steering box only for the rows whose Message was pressed, so many sessions
@@ -106,7 +257,7 @@ export class SessionControls {
         el("div", { class: "session-head" }, el("span", { class: `dot s-${s.state}` }), el("span", { class: "session-title" }, s.title || s.id), open),
         el("div", { class: "muted small" }, `${state} · ${s.harness} · ${s.where}`),
         // The side panel: in full what the card shows short (aim-fal.36).
-        details ? this.asks(s) : null,
+        details ? this.asks(nodeId, s) : null,
         form,
       );
     });
@@ -121,8 +272,10 @@ export class SessionControls {
     return el("section", { class: "sessions" }, el("h3", {}, "Sessions"), items.length ? el("ul", {}, ...items) : null, start);
   }
 
-  /** The questions of a waiting session or the error of a failed one, in full; null without either. */
-  private asks(s: Session): HTMLElement | null {
+  /** The questions of a waiting session or the error of a failed one, in full; null without either. Answerable
+   *  questions come with their controls (aim-fal.53). */
+  private asks(nodeId: string, s: Session): HTMLElement | null {
+    if (this.answerable(s)) return el("ul", { class: "asks" }, ...this.promptsBlock(nodeId, s, false));
     const texts = s.state === "waiting" ? s.questions ?? [] : s.state === "failed" && s.error ? [s.error] : [];
     if (!texts.length) return null;
     return el("ul", { class: "asks" }, ...texts.map((t) => el("li", { class: `ask ${s.state}` }, t)));

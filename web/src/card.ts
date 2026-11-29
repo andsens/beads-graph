@@ -88,15 +88,26 @@ export class Card {
   /** What waits on you, or what failed, short, with a link to the side panel for the full text (aim-fal.36): the
    *  questions of waiting sessions, the errors of failed ones. Null when there is neither. */
   private asks(id: string, sessions: Session[]): HTMLElement | null {
-    const questions = sessions.filter((s) => s.state === "waiting").flatMap((s) => s.questions ?? []);
+    // What the view can answer comes with its controls (aim-fal.53); the rest as text.
+    const answerable = sessions.filter((s) => this.controls.answerable(s));
+    const questions = sessions.filter((s) => s.state === "waiting" && !answerable.includes(s)).flatMap((s) => s.questions ?? []);
     const errors = sessions.filter((s) => s.state === "failed" && s.error).map((s) => s.error!);
     const waiting = sessions.some((s) => s.state === "waiting");
     const failed = sessions.some((s) => s.state === "failed");
     if (!waiting && !failed) return null;
     const items: HTMLElement[] = [];
-    for (const q of questions.slice(0, ASKS_MAX)) items.push(el("li", { class: "ask waiting" }, shorten(q, ASK_MAX)));
-    if (questions.length > ASKS_MAX) items.push(el("li", { class: "ask waiting more" }, `${questions.length - ASKS_MAX} more`));
-    if (waiting && !questions.length) items.push(el("li", { class: "ask waiting" }, "A session waits for you."));
+    let room = ASKS_MAX;
+    for (const s of answerable) {
+      if (room <= 0) {
+        items.push(el("li", { class: "ask waiting more" }, `${s.prompts!.length} more`));
+        continue;
+      }
+      items.push(...this.controls.promptsBlock(id, s, true, () => this.actions.more(id), room));
+      room -= s.prompts!.length;
+    }
+    for (const q of questions.slice(0, Math.max(0, room))) items.push(el("li", { class: "ask waiting" }, shorten(q, ASK_MAX)));
+    if (questions.length > Math.max(0, room)) items.push(el("li", { class: "ask waiting more" }, `${questions.length - Math.max(0, room)} more`));
+    if (waiting && !questions.length && !answerable.length) items.push(el("li", { class: "ask waiting" }, "A session waits for you."));
     for (const e of errors.slice(0, 1)) items.push(el("li", { class: "ask failed" }, shorten(e, ASK_MAX)));
     if (errors.length > 1) items.push(el("li", { class: "ask failed more" }, `${errors.length - 1} more failed`));
     if (failed && !errors.length) items.push(el("li", { class: "ask failed" }, "A session failed."));

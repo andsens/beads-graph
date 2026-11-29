@@ -21,7 +21,7 @@ use tokio_stream::wrappers::{BroadcastStream, IntervalStream};
 
 use crate::annotations::{self, NewNote, Note};
 use crate::dev::{self, Dev};
-use crate::tracker::{Comment, Graph, Tracker};
+use crate::tracker::{Comment, Graph, OPEN_DECISION, Tracker};
 
 /// The view, built by `npm run build` in web/ and embedded at compile time
 #[derive(rust_embed::Embed)]
@@ -646,6 +646,7 @@ where
             "/api/comments",
             get(get_comments::<T>).post(post_comment::<T>),
         )
+        .route("/api/decisions/answer", post(post_decision_answer::<T>))
         .route("/mcp", post(crate::mcp::post::<T>).get(crate::mcp::get))
         .fallback(view::<T>)
         .with_state(state))
@@ -1391,6 +1392,38 @@ where
         tokio::task::spawn_blocking(move || tracker.add_comment(&c.id, &c.text, c.steering))
             .await
             .context("filing the comment")??;
+    Ok(Json(comment).into_response())
+}
+
+#[derive(Deserialize)]
+struct DecisionAnswer {
+    id: String,
+    text: String,
+}
+
+/// Answers an open decision (contract section 2, Anders on aim-fal.53): the text goes on the issue as a comment and
+/// the `open-decision` label comes off, both through the tracker. 409 for an issue that isn't an open decision.
+async fn post_decision_answer<T>(
+    State(s): State<Arc<AppState<T>>>,
+    Json(a): Json<DecisionAnswer>,
+) -> Result<Response, ApiError>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    if a.text.trim().is_empty() {
+        return Ok((StatusCode::BAD_REQUEST, "text is required\n").into_response());
+    }
+    let graph = read_graph(&s.tracker).await?;
+    let Some(node) = graph.nodes.iter().find(|n| n.id == a.id) else {
+        return Ok((StatusCode::NOT_FOUND, format!("no issue {}\n", a.id)).into_response());
+    };
+    if node.kind != "decision" || !node.labels.iter().any(|l| l == OPEN_DECISION) {
+        return Ok((StatusCode::CONFLICT, format!("{} is not an open decision\n", a.id)).into_response());
+    }
+    let tracker = s.tracker.clone();
+    let comment = tokio::task::spawn_blocking(move || tracker.answer_decision(&a.id, &a.text))
+        .await
+        .context("answering the decision")??;
     Ok(Json(comment).into_response())
 }
 

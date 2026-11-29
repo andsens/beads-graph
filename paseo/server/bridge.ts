@@ -4,7 +4,8 @@ import {
   type BridgeSettings,
   type Session,
 } from "../shared/contracts";
-import { type AgentLike, SessionIndex } from "./sessions";
+import type { Answer } from "../shared/contracts";
+import { type AgentLike, SessionIndex, permissionResponse } from "./sessions";
 import { NODE_SESSION_PROMPT } from "../shared/node-session-prompt";
 import { withId } from "./titles";
 
@@ -187,4 +188,15 @@ export async function workspaceFor(
 
 export async function sendMessage(paseo: PaseoApi, sessionId: string, text: string): Promise<void> {
   await paseo.agents.ref(sessionId).send(text);
+}
+
+/**
+ * Answers a pending permission (aim-fal.53) through the agent handle's respondToPermission
+ * (@getpaseo/client 0.18.0, PaseoAgentHandle), which the MCP tool respond_to_permission also
+ * reaches. The daemon refuses a question allowed without an answer and keeps it pending.
+ */
+export async function answerPrompt(paseo: PaseoApi, answer: Answer): Promise<void> {
+  const response = permissionResponse(answer);
+  const agent = paseo.agents.ref(answer.sessionId);
+  await agent.respondToPermission({ requestId: answer.promptId, response });
 }

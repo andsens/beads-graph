@@ -6,7 +6,7 @@ import {
   terminateProcess,
 } from "@getpaseo/plugin/server";
 import { homedir, hostname } from "node:os";
-import { followSessions, sendMessage, startSession, watchAgents } from "./server/bridge";
+import { answerPrompt, followSessions, sendMessage, startSession, watchAgents } from "./server/bridge";
 import { DEFAULT_BINARY } from "./server/default-binary";
 import { Placers, followPlacement } from "./server/placer";
 import { ICON_BATCH, followIcons } from "./server/icons";
@@ -18,6 +18,7 @@ import {
   MCP_SERVER,
   NODE_LABEL,
   PLACER_LABEL,
+  answerRpc,
   bridgeSettings,
   reorderRpc,
   sendMessageRpc,
@@ -60,6 +61,11 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(sendMessageRpc, async ({ sessionId, text }, { paseo }) => {
     await sendMessage(paseo, sessionId, text);
+    return {};
+  });
+
+  server.handle(answerRpc, async (answer, { paseo }) => {
+    await answerPrompt(paseo, answer);
     return {};
   });
 

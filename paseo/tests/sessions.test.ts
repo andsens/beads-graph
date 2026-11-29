@@ -8,7 +8,7 @@ import {
   startSession,
   watchAgents,
 } from "../server/bridge";
-import { type AgentLike, SessionIndex, nodeIdOf, sessionState, toSession } from "../server/sessions";
+import { type AgentLike, SessionIndex, nodeIdOf, permissionResponse, sessionState, toPrompt, toSession } from "../server/sessions";
 import { NODE_LABEL, PLACER_LABEL } from "../shared/contracts";
 
 function agent(overrides: Partial<AgentLike> = {}): AgentLike {
@@ -294,5 +294,92 @@ describe("agentConfig", () => {
     expect(agentConfig({ ...base, provider: "codex/gpt", modeId: "auto" })).toEqual({ provider: "codex/gpt", modeId: "auto" });
     expect(() => agentConfig(base)).toThrow(/provider/);
     expect(() => agentConfig({ ...base, provider: "claude" })).toThrow(/provider\/model/);
+  });
+});
+
+describe("prompts (aim-fal.53)", () => {
+  const ask = {
+    id: "perm-1",
+    kind: "question",
+    name: "AskUserQuestion",
+    input: {
+      questions: [
+        {
+          question: "Which branch?",
+          header: "Branch",
+          options: [{ label: "main", description: "the default" }, { label: "dev" }, { nope: 1 }],
+          allowOther: true,
+        },
+        { question: "Which checks?", options: [{ label: "fmt" }, { label: "test" }], multiSelect: true },
+        { question: "Anything else?" },
+        { header: "no question" },
+      ],
+    },
+  };
+  const tool = { id: "perm-2", kind: "tool", name: "Bash", title: "Run nix flake check" };
+  const plan = {
+    id: "perm-3",
+    kind: "plan",
+    name: "ExitPlanMode",
+    title: "Plan",
+    actions: [
+      { id: "implement", label: "Implement", behavior: "allow" },
+      { id: "reject", label: "Reject", behavior: "deny" },
+      { id: "", label: "broken", behavior: "allow" },
+    ],
+  };
+
+  it("carries the questions with their options", () => {
+    expect(toPrompt(ask)).toEqual({
+      id: "perm-1",
+      kind: "question",
+      text: "Which branch?\nWhich checks?\nAnything else?",
+      questions: [
+        {
+          question: "Which branch?",
+          header: "Branch",
+          options: [{ label: "main", description: "the default" }, { label: "dev" }],
+          other: true,
+        },
+        { question: "Which checks?", options: [{ label: "fmt" }, { label: "test" }], multiSelect: true },
+        { question: "Anything else?", options: [], other: true },
+      ],
+    });
+  });
+
+  it("names the tool and its command when a permission has no title", () => {
+    const bash = { id: "p", kind: "tool", name: "Bash", description: "This command requires approval", input: { command: "echo answered" } };
+    expect(toPrompt(bash)?.text).toBe("Bash: echo answered");
+    expect(toPrompt({ id: "p", kind: "tool", name: "Bash", description: "This command requires approval" })?.text).toBe("This command requires approval");
+  });
+
+  it("carries a tool permission and the actions of a plan", () => {
+    expect(toPrompt(tool)).toEqual({ id: "perm-2", kind: "tool", text: "Run nix flake check" });
+    expect(toPrompt(plan)?.actions).toEqual([
+      { id: "implement", label: "Implement", behavior: "allow" },
+      { id: "reject", label: "Reject", behavior: "deny" },
+    ]);
+    expect(toPrompt({ kind: "mode", id: "m" })?.kind).toBe("other");
+    expect(toPrompt({ kind: "tool", name: "Bash" })).toBeNull();
+  });
+
+  it("puts the prompts on a waiting session", () => {
+    const s = toSession(agent({ status: "running", pendingPermissions: [ask, tool] }), "d");
+    expect(s?.prompts?.map((p) => p.id)).toEqual(["perm-1", "perm-2"]);
+    expect(toSession(agent({ status: "running" }), "d")?.prompts).toBeUndefined();
+  });
+
+  it("answers in Paseo's permission response shape", () => {
+    const base = { sessionId: "a", promptId: "perm-1" };
+    expect(permissionResponse({ ...base, behavior: "allow", answers: { "Which branch?": "main", "Anything else?": " " } })).toEqual({
+      behavior: "allow",
+      updatedInput: { answers: { "Which branch?": "main" } },
+    });
+    expect(permissionResponse({ ...base, behavior: "allow" })).toEqual({ behavior: "allow" });
+    expect(permissionResponse({ ...base, behavior: "deny" })).toEqual({ behavior: "deny" });
+    expect(permissionResponse({ ...base, behavior: "allow", actionId: "implement" })).toEqual({
+      behavior: "allow",
+      selectedActionId: "implement",
+    });
   });
 });

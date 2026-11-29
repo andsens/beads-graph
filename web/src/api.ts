@@ -231,3 +231,15 @@ export async function postComment(id: string, text: string, steering: boolean): 
   if (!res.ok) throw new Error((await res.text()).trim() || `POST api/comments: ${res.status}`);
   return (await res.json()) as Comment;
 }
+
+/** Answers an open decision through the core (contract section 2): the text becomes a comment and the
+ *  open-decision label comes off. Throws with the core's message when it refuses. */
+export async function answerDecision(id: string, text: string): Promise<Comment> {
+  const res = await fetch("api/decisions/answer", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id, text }),
+  });
+  if (!res.ok) throw new Error((await res.text()).trim() || `POST api/decisions/answer: ${res.status}`);
+  return (await res.json()) as Comment;
+}
