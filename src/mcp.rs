@@ -1,7 +1,7 @@
 //! The layout's MCP server (docs/contracts.md, section 6): agents read the layout around a node and place or move
 //! nodes, following the guidance in the server instructions and tool descriptions. Streamable HTTP at `POST /mcp`,
 //! stateless: every request is answered with one JSON body, and the server never opens a stream of its own.
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use axum::Json;
@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::placement::{self, Query, Region, Shape};
-use crate::serve::{AppState, Position, read_graph};
+use crate::serve::{AppState, LayoutChange, Position, Waypoint, read_graph, route_key};
 use crate::tracker::Tracker;
 
 /// Space around the asked nodes in a render, in layout units, unless the agent gives a margin or a region
@@ -53,19 +53,22 @@ tangle, the depth of the tree, `repo:` labels, and what the titles and descripti
 
 1. Spine with side branches. Signals: an epic or feature with one main thread of work (a long blocks chain) and \
 extras that hang off it. Geometry: the main thread on a straight line, in the order of the work; side issues at \
-right angles to it, beside the step they belong to.
+right angles to it, beside the step they belong to; a side edge that needs a bend leaves the spine at right \
+angles, then runs along.
 2. Timeline or pipeline. Signals: a plan of ordered steps, a blocks chain that covers most of the section. \
 Geometry: steps left to right in the order they happen, done steps towards the left; parallel steps of the same \
 stage stacked in one column.
 3. Swimlanes. Signals: work spread over several repos or components (`repo:` labels, component names in titles). \
 Geometry: one horizontal lane per repo or component; work inside a lane \
-left to right; edges between lanes run vertically.
+left to right; edges between lanes run vertically, and one that skips a lane goes along the gap between lanes, \
+not through the lane in between.
 4. Top-down tree. Signals: a deep breakdown (three levels or more), few blocks edges across branches. Geometry: \
 parent above its children, children in a row below it, each level one row lower; subtrees side by side, never \
-interleaved.
+interleaved. Parent links stay straight; route only the edges across branches.
 5. Layered dependency graph. Signals: many blocks edges with no main thread. Geometry: layers by dependency depth \
 (issues with no blocker in the first layer, then what waits only on those, and so on), layers as columns left to \
-right; order the nodes within each layer to cross as few edges as possible.
+right; order the nodes within each layer to cross as few edges as possible. An edge that spans more than one \
+layer gets one waypoint per layer it skips, in a free slot of that layer, so it doesn't cut through nodes.
 6. Matrix. Signals: the same steps repeated on N targets (titles like \"X for A\", \"X for B\"). Geometry: a grid, \
 one row per target and one column per step, so that a row reads as one target and a column as one step.
 7. Decision column. Signals: a section with several decisions. Geometry: its decisions in a column beside its work, \
@@ -87,7 +90,8 @@ How to reorder a tree:
 a. Read it (layout_read with its subtree, layout_metrics for the numbers before).
 b. Work out the sections and pick a scheme for each from its signals.
 c. Place section by section: work out the positions for the scheme, place them with layout_place, and fix what \
-the checks report; record the section with layout_section_set. Then arrange the sections relative to each other.
+the checks report; record the section with layout_section_set. Then arrange the sections relative to each other, \
+and route the edges that still cross a group or each other (rule 8).
 d. Measure again, and report per section: its nodes (or its top node), the scheme and the reason for it, then the \
 overlaps and crossings before and after.
 
@@ -103,7 +107,7 @@ about 30 units from it, or in the decision column of its section (scheme 7).
 the node it governs may sit closer (8).
 5. Cross as few edges as you can. Order siblings so their edges to other groups leave on the side those groups are \
 on. Put groups with many edges between them next to each other. An edge that has to cross a group goes round it, \
-not through it.
+not through it: route it (rule 8).
 6. When you place new nodes (not when you reorder), leave what is already placed where it is. A new node goes into \
 the free space of its section where the section's scheme puts it: the next step of a timeline, a new row of a \
 tree, its lane; add it to the section's ids with layout_section_set. The core already put each new node beside its parent by a simple rule; layout_unplaced lists them, \
@@ -111,11 +115,21 @@ and they stay unplaced until you place or move them. If there's no room, move th
 rather than piling up; leave other sections alone. A reorder may move every node of the scope it was given.
 7. Roots (issues without a parent) with their trees are islands. Keep islands apart from each other by at least \
 the width of a small group (about 150 units).
+8. Edges are drawn straight from centre to centre unless you route them. Route an edge with layout_route when its \
+straight line would cross a group it doesn't belong to, run through or close past a node, or cross other parent or \
+blocks edges that no placement removes. Give it waypoints that take it round, keeping 20 units from the rims it \
+passes. Prefer horizontal and vertical segments where the nodes allow them (leave a node sideways, run along, turn \
+into the target), and keep a route to two or three bends; there is no grid, so a diagonal is fine where a \
+right-angled route would need more bends. Leave edges inside a group straight: a fan reads best with straight \
+spokes. Routes between the same two groups run side by side about 10 units apart, not on top of each other. A route \
+moves along when both its nodes move together (layout_move of a subtree, or of both ids); placing or moving one end \
+on its own drops it, and the answer lists it in `unrouted`: route those again, or leave them straight where the new \
+spot no longer needs a detour.
 
-The checks: `overlaps` lists node pairs closer than rule 4 allows, `crossings` the edge pairs whose straight lines \
-cross. Only parent and `blocks` edges count: the view draws `related` and other edges only for a selected or hovered \
-node, so rule 5 is about parent and `blocks` edges. Every place and move answers with the checks for the nodes it \
-touched. Aim for no overlaps; crossings that remain should be the ones you couldn't avoid. To check a section as a \
+The checks: `overlaps` lists node pairs closer than rule 4 allows, `crossings` the edge pairs whose lines cross, \
+straight or along their waypoints. Only parent and `blocks` edges count: the view draws `related` and other edges only for a selected or hovered \
+node, so rule 5 is about parent and `blocks` edges. Every place, move and route answers with the checks for the \
+nodes it touched. Aim for no overlaps; crossings that remain should be the ones you couldn't avoid. To check a section as a \
 whole, layout_metrics gives the numbers as text; layout_render draws a small picture, for when the numbers don't \
 tell you enough.";
 
@@ -198,6 +212,38 @@ fn tools() -> Value {
                 "required": ["ids", "dx", "dy"]
             },
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+        },
+        {
+            "name": "layout_route",
+            "title": "Route edges",
+            "description": "\
+    Sets the bend points (waypoints) of edges, in layout units: the view draws an edge from its `from` node through \
+    the waypoints in order to its `to` node, with rounded corners, and straight when it has none. Key each edge \
+    \"<from> <to>\" as layout_read lists it (parent links run from the child); an empty list clears the route. Use \
+    it for an edge that would cross a group or other edges: route it round. The crossings checks count routed edges \
+    along their waypoints. A route moves along when both its nodes move by the same offset (a group move); when one \
+    end is placed or moved on its own the route is dropped, and that place or move names it in `unrouted`. The \
+    answer holds the checks for the edges' nodes.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "routes": {
+                        "type": "object",
+                        "additionalProperties": {
+                            "type": "array",
+                            "maxItems": 32,
+                            "items": {
+                                "type": "object",
+                                "properties": {"x": {"type": "number"}, "y": {"type": "number"}},
+                                "required": ["x", "y"]
+                            }
+                        },
+                        "description": "\"<from> <to>\" to its waypoints, e.g. {\"aim-fal.23 aim-fal\": [{\"x\": 40, \"y\": -80}, {\"x\": 120, \"y\": -80}]}"
+                    }
+                },
+                "required": ["routes"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         },
         {
             "name": "layout_metrics",
@@ -433,7 +479,8 @@ where
                 | "layout_render"
                 | "layout_unplaced"
                 | "layout_section_set"
-                | "layout_section_clear" => match call(s, name, args, agent).await {
+                | "layout_section_clear"
+                | "layout_route" => match call(s, name, args, agent).await {
                     Ok(Answer::Json(v)) => ok(id, text_result(&v, false)),
                     Ok(Answer::Text(t)) => ok(
                         id,
@@ -601,6 +648,23 @@ fn section_summary(sections: &crate::serve::Sections) -> Value {
         .iter()
         .map(|c| json!({"id": c.id, "label": c.label, "scheme": c.scheme, "nodes": c.ids.len()}))
         .collect()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RouteArgs {
+    routes: BTreeMap<String, Vec<Waypoint>>,
+}
+
+/// How many waypoints one edge may have
+const MAX_WAYPOINTS: usize = 32;
+
+/// Names the routes a place or move dropped because one end moved on its own (`unrouted`), when there are any
+fn unrouted(answer: &mut Value, change: &LayoutChange, asked: &LayoutChange) {
+    let dropped = change.unrouted(asked);
+    if !dropped.is_empty() {
+        answer["unrouted"] = json!(dropped);
+    }
 }
 
 fn unknown(ids: &[String]) -> Failure {
@@ -793,27 +857,29 @@ where
             {
                 return Err(Failure::Tool("x and y must be finite".into()));
             }
-            let changes = a
-                .positions
-                .iter()
-                .map(|(id, p)| {
-                    (
-                        id.clone(),
-                        Some(Position {
-                            x: p.x,
-                            y: p.y,
-                            pinned: true,
-                            auto: false,
-                        }),
-                    )
-                })
-                .collect();
-            let layout = s.patch_layout(&changes).await?;
+            let asked = LayoutChange::positions(
+                a.positions
+                    .iter()
+                    .map(|(id, p)| {
+                        (
+                            id.clone(),
+                            Some(Position {
+                                x: p.x,
+                                y: p.y,
+                                pinned: true,
+                                auto: false,
+                            }),
+                        )
+                    })
+                    .collect(),
+            );
+            let (layout, change) = s.patch_layout(&asked).await?;
             let ids: Vec<String> = a.positions.into_keys().collect();
             look(s, agent, name, None, &ids, &layout, true);
-            Ok(Answer::Json(
-                json!({"placed": ids.len(), "checks": placement::checks(&shape, &layout, &ids)}),
-            ))
+            let mut answer =
+                json!({"placed": ids.len(), "checks": placement::checks(&shape, &layout, &ids)});
+            unrouted(&mut answer, &change, &asked);
+            Ok(Answer::Json(answer))
         }
         "layout_move" => {
             let a: MoveArgs = args(raw)?;
@@ -863,8 +929,9 @@ where
             }
             // Read and write aren't one step: a place in between on the same nodes loses to this move, which is
             // what the agent that moved last asked for
-            let layout = s.patch_layout(&changes).await?;
-            let moved: Vec<String> = changes.into_keys().collect();
+            let asked = LayoutChange::positions(changes);
+            let (layout, change) = s.patch_layout(&asked).await?;
+            let moved: Vec<String> = asked.positions.keys().cloned().collect();
             // the frame covers where the nodes were and where they went
             let from: Vec<Position> = moved
                 .iter()
@@ -879,9 +946,90 @@ where
                 &layout,
                 true,
             );
-            Ok(Answer::Json(
-                json!({"moved": moved.len(), "skipped": skipped, "checks": placement::checks(&shape, &layout, &moved)}),
-            ))
+            let mut answer = json!({"moved": moved.len(), "skipped": skipped, "checks": placement::checks(&shape, &layout, &moved)});
+            unrouted(&mut answer, &change, &asked);
+            Ok(Answer::Json(answer))
+        }
+        "layout_route" => {
+            let a: RouteArgs = args(raw)?;
+            if a.routes.is_empty() {
+                return Err(Failure::Tool("routes: none given".into()));
+            }
+            let edges: HashSet<String> = graph
+                .edges
+                .iter()
+                .map(|e| route_key(&e.from, &e.to))
+                .collect();
+            let mut bad = Vec::new();
+            for k in a.routes.keys() {
+                if edges.contains(k) {
+                    continue;
+                }
+                let hint = match k.split_once(' ') {
+                    Some((f, t)) if edges.contains(&route_key(t, f)) => {
+                        format!("{k} (the edge runs \"{t} {f}\": from the issue that waits)")
+                    }
+                    _ => k.clone(),
+                };
+                bad.push(hint);
+            }
+            if !bad.is_empty() {
+                return Err(Failure::Tool(format!(
+                    "no such edge: {}. Keys are \"<from> <to>\" as layout_read lists the edges",
+                    bad.join(", ")
+                )));
+            }
+            if a.routes.values().flatten().any(|w| !w.is_valid()) {
+                return Err(Failure::Tool("x and y must be finite".into()));
+            }
+            if a.routes.values().any(|r| r.len() > MAX_WAYPOINTS) {
+                return Err(Failure::Tool(format!(
+                    "at most {MAX_WAYPOINTS} waypoints per edge"
+                )));
+            }
+            let asked = LayoutChange {
+                routes: a
+                    .routes
+                    .iter()
+                    .map(|(k, r)| (k.clone(), (!r.is_empty()).then(|| r.clone())))
+                    .collect(),
+                ..LayoutChange::default()
+            };
+            let (layout, _) = s.patch_layout(&asked).await?;
+            let mut ends: Vec<String> = Vec::new();
+            for k in a.routes.keys() {
+                for id in k.split(' ') {
+                    if !ends.iter().any(|e| e == id) {
+                        ends.push(id.to_string());
+                    }
+                }
+            }
+            let waypoints: Vec<Position> = a
+                .routes
+                .values()
+                .flatten()
+                .map(|w| Position {
+                    x: w.x,
+                    y: w.y,
+                    pinned: false,
+                    auto: false,
+                })
+                .collect();
+            look(
+                s,
+                agent,
+                name,
+                placement::bounds(&waypoints),
+                &ends,
+                &layout,
+                true,
+            );
+            let routed = a.routes.values().filter(|r| !r.is_empty()).count();
+            Ok(Answer::Json(json!({
+                "routed": routed,
+                "cleared": a.routes.len() - routed,
+                "checks": placement::checks(&shape, &layout, &ends),
+            })))
         }
         "layout_section_set" => {
             let a: SectionArgs = args(raw)?;

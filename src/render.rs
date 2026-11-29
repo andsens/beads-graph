@@ -117,17 +117,22 @@ pub fn svg(shape: &Shape, layout: &Layout, r: &Render) -> (String, u32, u32) {
 
     // Edges first, under the nodes; an edge shows when one end is drawn
     for e in shape.edges() {
-        let (Some(a), Some(b)) = (pos(&e.from), pos(&e.to)) else {
+        // through the route's waypoints, if it has one (aim-fal.23)
+        let Some(path) = crate::placement::edge_path(layout, &e.from, &e.to) else {
             continue;
         };
         if !drawn_set.contains(e.from.as_str()) && !drawn_set.contains(e.to.as_str()) {
             continue;
         }
-        let ((x1, y1), (x2, y2)) = (to_px(a), to_px(b));
+        let mut px: Vec<(f64, f64)> = path.iter().map(to_px).collect();
         // stop at the rim of the far end, so the arrowhead shows
         let rb = (shape.radius(&e.to) * scale).max(2.5) + 1.0;
+        let n = px.len();
+        let ((x1, y1), (x2, y2)) = (px[n - 2], px[n - 1]);
         let len = (x2 - x1).hypot(y2 - y1).max(1e-6);
-        let (x2, y2) = (x2 - (x2 - x1) / len * rb, y2 - (y2 - y1) / len * rb);
+        px[n - 1] = (x2 - (x2 - x1) / len * rb, y2 - (y2 - y1) / len * rb);
+        let points: Vec<String> = px.iter().map(|(x, y)| format!("{x:.1},{y:.1}")).collect();
+        let points = points.join(" ");
         let faded = !asked.contains(e.from.as_str()) && !asked.contains(e.to.as_str());
         let op = if faded { 0.35 } else { 1.0 };
         let style = match e.kind.as_str() {
@@ -137,7 +142,7 @@ pub fn svg(shape: &Shape, layout: &Layout, r: &Render) -> (String, u32, u32) {
         };
         let _ = writeln!(
             s,
-            r#"<line x1="{x1:.1}" y1="{y1:.1}" x2="{x2:.1}" y2="{y2:.1}" {style} opacity="{op}"/>"#
+            r#"<polyline points="{points}" fill="none" stroke-linejoin="round" {style} opacity="{op}"/>"#
         );
     }
 

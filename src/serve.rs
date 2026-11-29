@@ -41,11 +41,138 @@ pub struct Position {
     pub auto: bool,
 }
 
+/// A bend point of an edge route (aim-fal.23), in layout units
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Waypoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl Waypoint {
+    pub fn is_valid(&self) -> bool {
+        self.x.is_finite() && self.y.is_finite()
+    }
+}
+
+/// The key of an edge in [`Layout::routes`]: its two ends as in graph JSON, `from` first
+pub fn route_key(from: &str, to: &str) -> String {
+    format!("{from} {to}")
+}
+
 /// The body of `GET` and `PUT /api/layout`
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Layout {
     #[serde(default)]
     pub positions: BTreeMap<String, Position>,
+    /// Edge routes (aim-fal.23): [`route_key`] to the waypoints between the two ends, in order from `from`. An edge
+    /// without one is drawn straight. Routes of edges that left the graph stay, and nobody reads them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub routes: BTreeMap<String, Vec<Waypoint>>,
+}
+
+/// A change to the layout, as `PATCH /api/layout` takes it and `event: layout` sends it: positions and routes set,
+/// or dropped (`None`); what isn't named stays
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct LayoutChange {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub positions: BTreeMap<String, Option<Position>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub routes: BTreeMap<String, Option<Vec<Waypoint>>>,
+}
+
+impl LayoutChange {
+    pub fn positions(positions: BTreeMap<String, Option<Position>>) -> Self {
+        Self {
+            positions,
+            ..Self::default()
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.positions.is_empty() && self.routes.is_empty()
+    }
+
+    pub fn is_valid(&self) -> bool {
+        self.positions.values().flatten().all(Position::is_valid)
+            && self
+                .routes
+                .values()
+                .flatten()
+                .flatten()
+                .all(Waypoint::is_valid)
+    }
+
+    /// The routes this change drops that it wasn't asked to: an end moved on its own (see [`Layout::apply`])
+    pub fn unrouted(&self, asked: &LayoutChange) -> Vec<String> {
+        self.routes
+            .iter()
+            .filter(|(k, r)| r.is_none() && !asked.routes.contains_key(*k))
+            .map(|(k, _)| k.clone())
+            .collect()
+    }
+}
+
+impl Layout {
+    /// Applies `change` and answers what changed, with what follows from it for the routes (aim-fal.23, decided
+    /// 2026-11-29): a route whose ends both move by the same offset moves along; one whose end moves on its own,
+    /// or is dropped, is dropped. Routes the change names are set as given, after that.
+    pub fn apply(&mut self, change: &LayoutChange) -> LayoutChange {
+        let mut out = change.clone();
+        let delta = |id: &str| -> Option<Option<(f64, f64)>> {
+            let new = change.positions.get(id)?;
+            let old = self.positions.get(id);
+            Some(match (old, new) {
+                (Some(o), Some(n)) => Some((n.x - o.x, n.y - o.y)),
+                _ => None,
+            })
+        };
+        for (key, via) in &self.routes {
+            if change.routes.contains_key(key) {
+                continue;
+            }
+            let Some((from, to)) = key.split_once(' ') else {
+                continue;
+            };
+            let (df, dt) = (delta(from), delta(to));
+            let follow = match (df, dt) {
+                (None, None) => continue,
+                (Some(Some(a)), Some(Some(b)))
+                    if (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6 =>
+                {
+                    Some(a)
+                }
+                // an end that stays put: unchanged position named again
+                (Some(Some(a)), None) | (None, Some(Some(a))) if a.0 == 0.0 && a.1 == 0.0 => {
+                    continue;
+                }
+                _ => None,
+            };
+            let moved = follow.map(|(dx, dy)| {
+                via.iter()
+                    .map(|w| Waypoint {
+                        x: w.x + dx,
+                        y: w.y + dy,
+                    })
+                    .collect()
+            });
+            if moved.as_ref() != Some(via) {
+                out.routes.insert(key.clone(), moved);
+            }
+        }
+        for (id, p) in &out.positions {
+            match p {
+                Some(p) => self.positions.insert(id.clone(), *p),
+                None => self.positions.remove(id),
+            };
+        }
+        for (key, via) in &out.routes {
+            match via {
+                Some(v) if !v.is_empty() => self.routes.insert(key.clone(), v.clone()),
+                _ => self.routes.remove(key),
+            };
+        }
+        out
+    }
 }
 
 /// A section of the layout (aim-fal.44): nodes a placer laid out together by one scheme. The view draws a frame
@@ -145,18 +272,19 @@ impl LayoutStore {
         write_atomic(&self.path, &serde_json::to_vec(layout)?).await
     }
 
-    /// Merges `changes` into the stored layout in one read-modify-write: a position sets that node's, `None` drops
-    /// it, nodes not named keep theirs. Answers the layout as stored after the change.
-    pub async fn patch(&self, changes: &BTreeMap<String, Option<Position>>) -> Result<Layout> {
-        Ok(self.update(|_| changes.clone()).await?.0)
+    /// Merges `change` into the stored layout in one read-modify-write: a position or route sets that node's or
+    /// edge's, `None` drops it, what isn't named stays (routes follow their ends, [`Layout::apply`]). Answers the
+    /// layout as stored after the change, and the change with what followed from it.
+    pub async fn patch(&self, change: &LayoutChange) -> Result<(Layout, LayoutChange)> {
+        self.update(|_| change.clone()).await
     }
 
     /// Like [`patch`](Self::patch), with the change worked out from the stored layout under the same lock, so no
-    /// other write comes in between. Answers the layout after the change and the change.
+    /// other write comes in between.
     pub async fn update(
         &self,
-        f: impl FnOnce(&Layout) -> BTreeMap<String, Option<Position>>,
-    ) -> Result<(Layout, BTreeMap<String, Option<Position>>)> {
+        f: impl FnOnce(&Layout) -> LayoutChange,
+    ) -> Result<(Layout, LayoutChange)> {
         let _guard = self.lock.lock().await;
         let mut layout = match tokio::fs::read(&self.path).await {
             Ok(bytes) => serde_json::from_slice(&bytes)
@@ -164,18 +292,13 @@ impl LayoutStore {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Layout::default(),
             Err(e) => return Err(e).with_context(|| format!("reading {}", self.path.display())),
         };
-        let changes = f(&layout);
-        if changes.is_empty() {
-            return Ok((layout, changes));
+        let change = f(&layout);
+        if change.is_empty() {
+            return Ok((layout, change));
         }
-        for (id, p) in &changes {
-            match p {
-                Some(p) => layout.positions.insert(id.clone(), *p),
-                None => layout.positions.remove(id),
-            };
-        }
+        let change = layout.apply(&change);
         write_atomic(&self.path, &serde_json::to_vec(&layout)?).await?;
-        Ok((layout, changes))
+        Ok((layout, change))
     }
 
     /// The cameras of this graph's views, in a file beside the layout's (`<layout>.cameras.json`): `PUT
@@ -553,23 +676,30 @@ const RELOAD_EVENT: &str = "event: reload\ndata:\n\n";
 /// A comment now and then, so proxies and the client see the connection alive
 const KEEP_ALIVE: &str = ":\n\n";
 
-/// The body of `event: layout`: the positions that changed (`None`: dropped), or with `replace` the whole layout
+/// The body of `event: layout`: the positions and routes that changed (`None`: dropped), or with `replace` the whole
+/// layout. `positions` is always there (clients from before routes read it); `routes` only when one changed.
 #[derive(Serialize)]
 struct LayoutEvent<'a> {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     replace: bool,
     positions: &'a BTreeMap<String, Option<Position>>,
+    #[serde(skip_serializing_if = "routes_unchanged")]
+    routes: &'a BTreeMap<String, Option<Vec<Waypoint>>>,
+}
+
+fn routes_unchanged(r: &&BTreeMap<String, Option<Vec<Waypoint>>>) -> bool {
+    r.is_empty()
 }
 
 impl<T> AppState<T> {
-    /// Tells every `/api/events` client which positions changed
-    pub(crate) fn layout_changed(
-        &self,
-        positions: &BTreeMap<String, Option<Position>>,
-        replace: bool,
-    ) {
-        let data = serde_json::to_string(&LayoutEvent { replace, positions })
-            .expect("positions serialise");
+    /// Tells every `/api/events` client what changed in the layout
+    pub(crate) fn layout_changed(&self, change: &LayoutChange, replace: bool) {
+        let data = serde_json::to_string(&LayoutEvent {
+            replace,
+            positions: &change.positions,
+            routes: &change.routes,
+        })
+        .expect("positions serialise");
         // no subscribers is fine: nobody is watching right now
         let _ = self
             .frames
@@ -595,20 +725,22 @@ impl<T> AppState<T> {
         let (_, changes) = self
             .layout
             .update(|layout| {
-                if auto {
-                    crate::placement::beside_parents(&shape, layout)
-                } else {
-                    crate::placement::to_be_placed(&shape, layout)
-                }
-                .into_iter()
-                .map(|(id, p)| (id, Some(p)))
-                .collect()
+                LayoutChange::positions(
+                    if auto {
+                        crate::placement::beside_parents(&shape, layout)
+                    } else {
+                        crate::placement::to_be_placed(&shape, layout)
+                    }
+                    .into_iter()
+                    .map(|(id, p)| (id, Some(p)))
+                    .collect(),
+                )
             })
             .await?;
         if !changes.is_empty() {
             self.layout_changed(&changes, false);
         }
-        Ok(changes.len())
+        Ok(changes.positions.len())
     }
 
     /// The nodes of the graph that are unplaced, in graph order
@@ -642,16 +774,17 @@ impl<T> AppState<T> {
             .send(Bytes::from(format!("event: placement\ndata: {data}\n\n")));
     }
 
-    /// Merges `changes` into the stored layout and tells the clients
+    /// Merges `change` into the stored layout and tells the clients. Answers the layout after it and the change
+    /// with what followed from it (routes moved along or dropped).
     pub(crate) async fn patch_layout(
         &self,
-        changes: &BTreeMap<String, Option<Position>>,
-    ) -> Result<Layout> {
-        let layout = self.layout.patch(changes).await?;
-        if !changes.is_empty() {
-            self.layout_changed(changes, false);
+        change: &LayoutChange,
+    ) -> Result<(Layout, LayoutChange)> {
+        let (layout, change) = self.layout.patch(change).await?;
+        if !change.is_empty() {
+            self.layout_changed(&change, false);
         }
-        Ok(layout)
+        Ok((layout, change))
     }
 }
 
@@ -751,34 +884,37 @@ async fn put_layout<T>(
     State(s): State<Arc<AppState<T>>>,
     Json(layout): Json<Layout>,
 ) -> Result<Response, ApiError> {
-    if !layout.positions.values().all(Position::is_valid) {
+    if !layout.positions.values().all(Position::is_valid)
+        || !layout.routes.values().flatten().all(Waypoint::is_valid)
+    {
         return Ok((StatusCode::BAD_REQUEST, "x and y must be finite\n").into_response());
     }
     s.layout.store(&layout).await?;
-    let all = layout
-        .positions
-        .iter()
-        .map(|(id, p)| (id.clone(), Some(*p)))
-        .collect();
+    let all = LayoutChange {
+        positions: layout
+            .positions
+            .iter()
+            .map(|(id, p)| (id.clone(), Some(*p)))
+            .collect(),
+        routes: layout
+            .routes
+            .iter()
+            .map(|(k, r)| (k.clone(), Some(r.clone())))
+            .collect(),
+    };
     s.layout_changed(&all, true);
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// The body of `PATCH /api/layout`: the positions to set, `null` to drop one
-#[derive(Deserialize)]
-struct LayoutPatch {
-    #[serde(default)]
-    positions: BTreeMap<String, Option<Position>>,
-}
-
+/// `PATCH /api/layout`: a [`LayoutChange`], positions and routes to set, `null` to drop one
 async fn patch_layout<T>(
     State(s): State<Arc<AppState<T>>>,
-    Json(patch): Json<LayoutPatch>,
+    Json(patch): Json<LayoutChange>,
 ) -> Result<Response, ApiError> {
-    if !patch.positions.values().flatten().all(Position::is_valid) {
+    if !patch.is_valid() {
         return Ok((StatusCode::BAD_REQUEST, "x and y must be finite\n").into_response());
     }
-    s.patch_layout(&patch.positions).await?;
+    s.patch_layout(&patch).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 

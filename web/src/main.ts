@@ -206,9 +206,12 @@ async function applyLayout(e: LayoutEvent | undefined): Promise<void> {
   if (!e) {
     // Missed changes: take the layout whole.
     const layout = await fetchLayout();
-    e = { replace: true, positions: layout.positions };
+    e = { replace: true, positions: layout.positions, routes: layout.routes ?? {} };
   }
-  if (scene.applyStored(e.positions, e.replace)) invalidate();
+  // A replace replaces both; otherwise each part changes only when the event names it.
+  const moved = e.positions || e.replace ? scene.applyStored(e.positions ?? {}, e.replace) : false;
+  const rerouted = e.routes || e.replace ? scene.applyRoutes(e.routes ?? {}, e.replace) : false;
+  if (moved || rerouted) invalidate();
 }
 
 // Section frames (aim-fal.44): the list comes whole with every `event: sections`; without data (missed changes) and

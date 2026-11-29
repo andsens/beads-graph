@@ -75,9 +75,9 @@ bridge that starts it can read the URL.
 | `GET /api/graph` | Graph JSON, the whole graph |
 | `GET /api/graph?repo=<owner>/<name>` | Graph JSON, the part that belongs to that repository: nodes labelled `repo:<owner>--<name>`, their descendants without a `repo:` label of their own, and the ancestors of all of them |
 | `GET /api/events` | server-sent events; `event: graph` with an empty data line after every change to the graph, `event: layout` after every change to the layout (below), `event: placement` when unplaced nodes wait for a placer (below), `event: attention` after every layout MCP call that names a region or nodes (section 6), `event: sections` after every change to the sections (below), and in dev mode `event: reload` after every rebuild of the view |
-| `GET /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": false}}}` |
-| `PUT /api/layout` | the same shape; replaces the stored positions |
-| `PATCH /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": true}, "<id>": null}}`; sets the positions named, drops those given as `null`, keeps the rest |
+| `GET /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": false}}, "routes": {"<from> <to>": [{"x": 0.0, "y": 0.0}]}}`; `routes` left out when there are none |
+| `PUT /api/layout` | the same shape; replaces the stored positions and routes |
+| `PATCH /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": true}, "<id>": null}, "routes": {"<from> <to>": [{"x": 0.0, "y": 0.0}], "<from> <to>": null}}`, either part optional; sets the positions and routes named, drops those given as `null` (a route also as `[]`), keeps the rest; routes follow their ends (below) |
 | `GET /api/sections` | `{"sections": [{"id": "<name>", "label": "…", "scheme": "…", "ids": ["<id>", …]}]}`: the sections placers defined (below), in the order they were first set |
 | `PUT /api/placement` | `{"auto": true}` or `false`: the placement mode (below), stored beside the layout; applies to nodes that turn up from then on |
 | `GET /api/placement` | `{"unplaced": ["<id>", …], "auto": true, "workspace": "<dir>"}`: the unplaced nodes (below), in graph order, the placement mode, and the directory of the graph's br workspace (the one holding `.beads`), where a placer runs; `workspace` is left out when the core doesn't know it |
@@ -93,6 +93,16 @@ Positions are the view's state, not the tracker's: the core keeps them in its ow
 Coordinates are in layout units, x to the right and y downwards. `pinned` says someone placed the node (through MCP;
 the view writes no positions, aim-fal.24), as opposed to a position nobody chose. `auto: true` (left out when false) marks a
 spot the core chose by its simple rule (below).
+
+Edge routes (aim-fal.23, Anders, 2026-11-29): the agent that places nodes also routes edges, by storing bend points
+(waypoints) per edge in the same file, keyed `"<from> <to>"` with the edge's ends as in graph JSON (a parent link runs
+from the child). The view draws an edge from `from` through the waypoints in order to `to` as a polyline with rounded
+corners, and straight where it has none; either way it ends at the node outlines, along its first and last segment.
+Waypoints are free points, no grid; the guidance asks for horizontal and vertical segments where the nodes allow them.
+A route follows its ends (decided 2026-11-29): a write that moves both ends of a routed edge by the same offset moves
+its waypoints along; a write that moves or drops one end on its own (or moves the two by different offsets) drops
+the route. What followed is part of the write's change, in its `event: layout`. Routes of edges that left the graph
+stay stored, and nobody reads them.
 
 Unplaced nodes (Anders, A and B, 2026-11-29): a node is unplaced when it has no stored position or its position has
 `auto: true`. The 1341 positions stored before this (radial output, `pinned: false`, no `auto`) count as placed. After
@@ -117,8 +127,10 @@ of new nodes gets one placer.
 The layout has several writers: agents through MCP, and the core itself (its `auto` spots). The view writes none
 (aim-fal.24): nodes can't be dragged, and it only reads the layout and its events. A writer over HTTP sends only what
 it changed, with `PATCH`; `PUT` is for replacing the layout whole. After every write the core sends `event: layout` to every client, its data
-line the change as JSON on one line: `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": true}, "<id>": null}}`
-(`null`: dropped), or after a `PUT` `{"replace": true, "positions": {…}}` with the whole layout. A writer gets its own
+line the change as JSON on one line: `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": true}, "<id>": null},
+"routes": {"<from> <to>": [{"x": 0.0, "y": 0.0}], "<from> <to>": null}}` (`null`: dropped; `positions` always there,
+possibly empty; `routes` only when a route changed, also those that followed a move), or after a `PUT`
+`{"replace": true, "positions": {…}, "routes": {…}}` with the whole layout (`routes` left out when there are none). A writer gets its own
 change back too. An `event: layout` with an empty data line means the client missed changes (it fell behind the
 stream) and fetches `GET /api/layout` whole. A client applies layout events to what it shows and keeps them: a view
 that is open while an agent places nodes moves them there and never writes its older positions back over them.
@@ -287,15 +299,16 @@ tool descriptions. They are the place to change how agents lay out the graph; `s
 
 | Tool | Arguments | Answer |
 |---|---|---|
-| `layout_read` | any of `ids` (issue IDs), `around` (an issue ID) with `depth` (edges out, default 1, at most 6; parent links count), `subtree` (an issue ID: it and its descendants through `parent`), `repo` (`owner/name`: the nodes `GET /api/graph?repo=` answers), `all` (`true`: every node), `region` (`{x0, y0, x1, y1}`: every placed node inside); `margin` (default 150). At most 400 nodes | `nodes`: the named nodes with `x`, `y` (absent when not stored), `pinned`, `radius`, `title`, `type`, `status`, `parent`; `edges`: those with an end among them; `outside`: where the far ends of those edges are placed; `nearby`: other placed nodes in the named nodes' bounds grown by `margin`; `bounds`; `checks`; `sections`: the stored sections (section 2) with any of the named nodes, whole |
-| `layout_place` | `positions`: issue ID to `{x, y}` | stores them with `pinned: true` and no `auto`; `placed` (a count) and `checks` for those nodes |
-| `layout_move` | `ids`, `dx`, `dy`, `subtree` (default false: with it, each node's descendants through `parent` move too) | adds `dx`, `dy` to their stored positions, `pinned: true` and no `auto`; `moved` (a count), `skipped` (named nodes without a position) and `checks` for the moved nodes |
+| `layout_read` | any of `ids` (issue IDs), `around` (an issue ID) with `depth` (edges out, default 1, at most 6; parent links count), `subtree` (an issue ID: it and its descendants through `parent`), `repo` (`owner/name`: the nodes `GET /api/graph?repo=` answers), `all` (`true`: every node), `region` (`{x0, y0, x1, y1}`: every placed node inside); `margin` (default 150). At most 400 nodes | `nodes`: the named nodes with `x`, `y` (absent when not stored), `pinned`, `radius`, `title`, `type`, `status`, `parent`; `edges`: those with an end among them, each `from`, `to`, `type` and its route's `waypoints` when it has one; `outside`: where the far ends of those edges are placed; `nearby`: other placed nodes in the named nodes' bounds grown by `margin`; `bounds`; `checks`; `sections`: the stored sections (section 2) with any of the named nodes, whole |
+| `layout_place` | `positions`: issue ID to `{x, y}` | stores them with `pinned: true` and no `auto`; `placed` (a count), `checks` for those nodes, and `unrouted`, the routes the place dropped (section 2: an end moved on its own), left out when none |
+| `layout_move` | `ids`, `dx`, `dy`, `subtree` (default false: with it, each node's descendants through `parent` move too) | adds `dx`, `dy` to their stored positions, `pinned: true` and no `auto`; `moved` (a count), `skipped` (named nodes without a position), `checks` for the moved nodes, and `unrouted` as for a place. Routes with both ends among the moved nodes move along |
+| `layout_route` | `routes`: `"<from> <to>"` (an edge as `layout_read` lists it) to a list of `{x, y}`, at most 32; `[]` clears the route | stores them (section 2); `routed` and `cleared` (counts) and `checks` for the edges' end nodes. A key that is no edge in the graph is a tool error, with a hint when the edge runs the other way |
 
 | `layout_metrics` | the nodes, named as for `layout_read`, at most 5000 | text only, a few lines: how many nodes and which are unplaced, their bounds, `overlaps` and `crossings` (each listed, at most 12, then a count of the rest), the tightest rim-to-rim gaps to the nearest placed node (8, each pair once), the number and mean length of the parent and `blocks` edges at them and the 5 longest |
-| `layout_render` | the nodes, named as for `layout_read`, and `margin` (default 60) and `size` (long edge in pixels, 200 to 1200, default 560) | a PNG (image content) and a line of text with the counts and the key. Crops to `region`, else to the named nodes' bounds grown by `margin`, at least 200 units on the long edge. Schematic: white ground, node shapes by type (circle task and others, square feature, thick circle epic, diamond decision), fill by status (blue in progress, grey done, light grey deferred, white otherwise), edges as straight lines (arrow at the blocker for `blocks`, grey for parent links, dashed for the rest); the named nodes in full with their IDs (a prefix they all share left out and named in the footer), other placed nodes in the region lighter and without IDs, nodes in an overlap ringed red, the region's coordinates in the footer. No glow, no session marks. Text is DejaVu Sans, embedded (assets/) |
+| `layout_render` | the nodes, named as for `layout_read`, and `margin` (default 60) and `size` (long edge in pixels, 200 to 1200, default 560) | a PNG (image content) and a line of text with the counts and the key. Crops to `region`, else to the named nodes' bounds grown by `margin`, at least 200 units on the long edge. Schematic: white ground, node shapes by type (circle task and others, square feature, thick circle epic, diamond decision), fill by status (blue in progress, grey done, light grey deferred, white otherwise), edges as lines through their waypoints, straight without (arrow at the blocker for `blocks`, grey for parent links, dashed for the rest); the named nodes in full with their IDs (a prefix they all share left out and named in the footer), other placed nodes in the region lighter and without IDs, nodes in an overlap ringed red, the region's coordinates in the footer. No glow, no session marks. Text is DejaVu Sans, embedded (assets/) |
 
 Attention (aim-fal.34): after every successful call of `layout_read`, `layout_metrics`, `layout_render`,
-`layout_place` and `layout_move` the core sends `event: attention` to every `/api/events` client, so the view can show
+`layout_place`, `layout_move` and `layout_route` the core sends `event: attention` to every `/api/events` client, so the view can show
 where a placer is looking. Its data line, on one line:
 
 ```json
@@ -306,10 +319,10 @@ where a placer is looking. Its data line, on one line:
   puts it there, in Paseo the agent ID), else `placer`.
 - `box`, in layout units: for a read, metrics or render the `region` named (a render's crop), joined with the bounds of
   the named nodes that are placed; for a place the bounds of the new positions; for a move the bounds of where the
-  nodes were and where they went. A call with no box (none of its nodes placed) sends nothing; so does
+  nodes were and where they went; for a route the bounds of the waypoints and the edges' end nodes. A call with no box (none of its nodes placed) sends nothing; so does
   `layout_unplaced`, which names nothing, and a call that failed.
-- `ids`: the nodes the call named (placed or moved, for those), at most 400; `more` counts the rest and is left out
-  when there are none. `moving`: the call placed or moved them; left out otherwise.
+- `ids`: the nodes the call named (placed or moved, for those; the edges' end nodes for a route), at most 400; `more`
+  counts the rest and is left out when there are none. `moving`: the call placed, moved or routed; left out otherwise.
 
 Nothing is stored and nothing is sent at rest. The view draws a viewfinder frame over the box, one per `agent`, with a
 small tag (`placer`, or `agent on <node>` for a session on a node), gliding to the next box of the same agent; it
@@ -326,8 +339,9 @@ check and the render the second.
 | `layout_unplaced` | — | `unplaced`: the unplaced nodes with `id`, `title`, `type`, `parent`, and `x`, `y` where the core put them |
 
 `checks`: `overlaps`, pairs of nodes (`a`, `b`, `distance`, `needed`) closer than their radii plus 20 units (8 between a
-decision and a node it shares an edge with); `crossings`, pairs of edges (`a`, `b`, each `[from, to]`) whose straight
-lines between centres cross, edges sharing an end excepted, of the edges the view always draws: `parent-child` and
+decision and a node it shares an edge with); `crossings`, pairs of edges (`a`, `b`, each `[from, to]`, the pair's
+ends in sorted order) whose lines cross, taken as the view draws them: between centres, through the route's waypoints
+where there is one (two straight edges from one node never cross; routed ones can), of the edges the view always draws: `parent-child` and
 `blocks` (aim-fal.22; `related` and every other type show only for a selected or hovered node); `unplaced`, named nodes without a position. A check covers
 the named nodes against every placed node and their edges against every edge with both ends placed.
 
@@ -336,5 +350,6 @@ of a tree with children, a decision without children 4.5, three quarters of that
 
 Answers come as `structuredContent` and as the same JSON in a text block. The agent's mistakes (an ID not in the
 graph, missing or malformed arguments, too many nodes for one read: more than 400) are tool results with
-`isError: true` and change nothing; unknown tools and methods are JSON-RPC errors. Every place and move is a `PATCH` of
-the layout, with its `event: layout`; every set or clear that changes the sections sends `event: sections`.
+`isError: true` and change nothing; unknown tools and methods are JSON-RPC errors. Every place, move and route is a
+`PATCH` of the layout, with its `event: layout`; every set or clear that changes the sections sends `event: sections`.
+Edge lengths in `layout_metrics` are measured along the route.

@@ -639,6 +639,7 @@ async fn mcp_handshake() {
             "layout_read",
             "layout_place",
             "layout_move",
+            "layout_route",
             "layout_metrics",
             "layout_render",
             "layout_section_set",
@@ -754,6 +755,110 @@ async fn mcp_places_moves_and_reads() {
     assert!(r["error"].as_str().unwrap().contains("t-nope"), "{r}");
     let (err, _) = tool(&app, "layout_read", serde_json::json!({})).await;
     assert!(err);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_routes_edges() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let epic = create(t, "plan", |i| i.kind = Some("epic".into()));
+    let a = create(t, "a", |i| i.parent = Some(epic.clone()));
+    let b = create(t, "b", |i| i.parent = Some(epic.clone()));
+    let app = app(&ws);
+    let (err, r) = tool(
+        &app,
+        "layout_place",
+        serde_json::json!({"positions": {epic.clone(): {"x": 0, "y": 0}, a.clone(): {"x": 100, "y": 0}, b.clone(): {"x": 0, "y": 100}}}),
+    )
+    .await;
+    assert!(!err, "{r}");
+
+    // a parent link runs from the child; the reverse key is refused with a hint
+    let mut ev = events(&app).await;
+    let key = format!("{a} {epic}");
+    let (err, r) = tool(
+        &app,
+        "layout_route",
+        serde_json::json!({"routes": {key.clone(): [{"x": 100, "y": -50}, {"x": 0, "y": -50}]}}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    assert_eq!(
+        (r["routed"].as_u64(), r["cleared"].as_u64()),
+        (Some(1), Some(0)),
+        "{r}"
+    );
+    expect_frame(
+        &mut ev,
+        &format!(r#""routes":{{"{key}":[{{"x":100.0,"y":-50.0}},{{"x":0.0,"y":-50.0}}]}}"#),
+    )
+    .await;
+    let (err, r) = tool(
+        &app,
+        "layout_route",
+        serde_json::json!({"routes": {format!("{epic} {a}"): [{"x": 1, "y": 1}]}}),
+    )
+    .await;
+    assert!(err);
+    assert!(
+        r["error"].as_str().unwrap().contains("the edge runs"),
+        "{r}"
+    );
+
+    // read lists the waypoints with the edge
+    let (_, r) = tool(&app, "layout_read", serde_json::json!({"ids": [a.clone()]})).await;
+    let e = r["edges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["from"] == a.as_str())
+        .unwrap();
+    assert_eq!(
+        e["waypoints"],
+        serde_json::json!([{"x": 100.0, "y": -50.0}, {"x": 0.0, "y": -50.0}])
+    );
+
+    // both ends move together: the route moves along
+    let (err, r) = tool(
+        &app,
+        "layout_move",
+        serde_json::json!({"ids": [epic.clone()], "dx": 10, "dy": 20, "subtree": true}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    assert!(r.get("unrouted").is_none(), "{r}");
+    assert_eq!(
+        layout_of(&app).await["routes"][&key],
+        serde_json::json!([{"x": 110.0, "y": -30.0}, {"x": 10.0, "y": -30.0}])
+    );
+
+    // one end moves on its own: the route is dropped and named
+    let (err, r) = tool(
+        &app,
+        "layout_move",
+        serde_json::json!({"ids": [a.clone()], "dx": 5, "dy": 0}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    assert_eq!(r["unrouted"], serde_json::json!([key.clone()]), "{r}");
+    assert!(layout_of(&app).await.get("routes").is_none());
+
+    // an empty list clears a route
+    tool(
+        &app,
+        "layout_route",
+        serde_json::json!({"routes": {key.clone(): [{"x": 0, "y": 0}]}}),
+    )
+    .await;
+    let (err, r) = tool(
+        &app,
+        "layout_route",
+        serde_json::json!({"routes": {key.clone(): []}}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    assert_eq!(r["cleared"], 1);
+    assert!(layout_of(&app).await.get("routes").is_none());
 }
 
 #[tokio::test(flavor = "multi_thread")]

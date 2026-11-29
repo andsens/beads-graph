@@ -53,8 +53,16 @@ export interface Section {
   ids: string[];
 }
 
+/** A bend point of an edge route (aim-fal.23), in layout units. */
+export interface Waypoint {
+  x: number;
+  y: number;
+}
+
 export interface Layout {
   positions: Record<string, StoredPosition>;
+  /** Edge routes: `"<from> <to>"` to the waypoints between the two ends, from `from`; left out when there are none. */
+  routes?: Record<string, Waypoint[]>;
 }
 
 export type SessionState = "running" | "waiting" | "idle" | "failed" | "done";

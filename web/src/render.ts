@@ -1,6 +1,7 @@
 // Drawing the scene on canvas, and hit-testing against the same geometry.
 import type { Camera } from "./camera";
 import type { Point } from "./layout";
+import { polyline, routeKey, trace, trim, visible as routeVisible } from "./route";
 import type { ModelNode } from "./model";
 import type { Scene } from "./scene";
 import type { Palette } from "./theme";
@@ -148,9 +149,17 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
         if ((m.dim || model.nodes.get(m.parent)!.dim) !== dimPass) continue;
         const a = S(m.parent);
         const b = S(id);
-        if (!segVisible(a, b)) continue;
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
+        // A parent link is the edge child -> parent in graph JSON: its route runs from the child.
+        const via = scene.routes.get(routeKey(id, m.parent));
+        if (!via) {
+          if (!segVisible(a, b)) continue;
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          continue;
+        }
+        const pts = polyline(a, via.map((p) => cam.toScreen(p)).reverse(), b);
+        if (!routeVisible(pts, width, height, M)) continue;
+        trace(ctx, pts);
       }
       ctx.stroke();
     }
@@ -162,7 +171,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   // the selected or hovered node (aim-fal.22: they carry the least structure and made most of the clutter).
   // Those at the hovered or selected node are emphasised (aim-fal.37): fully opaque (within their fade or dimming)
   // and thicker. Batched into one path per style and opacity.
-  const groups = new Map<string, { blocks: boolean; hot: boolean; alpha: number; lines: number[]; arrows: number[] }>();
+  const groups = new Map<string, { blocks: boolean; hot: boolean; alpha: number; lines: Point[][]; arrows: number[] }>();
   for (const e of model.edges) {
     if (e.type === "parent-child") continue;
     if (e.type !== "blocks" && !isFocused(st, e.from) && !isFocused(st, e.to)) continue;
@@ -170,28 +179,42 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const to = model.nodes.get(e.to)!;
     const a = S(e.to);
     const b = S(e.from);
-    if (!segVisible(a, b)) continue;
+    // Drawn from `to` towards `from`, where the arrow is; the route is stored from `from`.
+    const via = scene.routes.get(routeKey(e.from, e.to));
+    const pts = polyline(a, via?.map((p) => cam.toScreen(p)).reverse(), b);
+    if (via ? !routeVisible(pts, width, height, M) : !segVisible(a, b)) continue;
     const quiet = from.visual === "done" && to.visual === "done";
     const blocks = e.type === "blocks";
     const hot = isFocused(st, e.from) || isFocused(st, e.to);
     // At rest a blocks edge weighs what a parent link does (the tree colour, 1px), told apart by its arrow (aim-fal.38).
     const al = Math.round(Math.min(alpha(e.from), alpha(e.to)) * (hot ? 1 : quiet ? 0.5 : blocks ? 1 : 0.6) * 20) / 20;
     if (al <= 0) continue;
-    const dx = b.x - a.x, dy = b.y - a.y;
-    const len = Math.hypot(dx, dy);
-    if (len === 0) continue;
-    const ux = dx / len, uy = dy / len;
+    // Each end meets its node's outline (circle, or box with ?nodes=box) along its own segment: towards the first
+    // or last bend, or the other node when straight.
+    const n = pts.length;
+    const dir = (p: Point, q: Point): [number, number] => {
+      const l = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+      return [(q.x - p.x) / l, (q.y - p.y) / l];
+    };
+    const [ax, ay] = dir(pts[0]!, pts[1]!);
+    const [bx, by] = dir(pts[n - 2]!, pts[n - 1]!);
     const boxFrom = screenBox(from, cam), boxTo = screenBox(to, cam);
-    const rb = boxFrom ? rimAlong(boxFrom, ux, uy) : screenRadius(from, cam);
-    const ra = boxTo ? rimAlong(boxTo, ux, uy) : screenRadius(to, cam);
-    if (len < ra + rb + 2) continue;
-    const sx = a.x + ux * ra, sy = a.y + uy * ra;
-    const ex = b.x - ux * (rb + 2), ey = b.y - uy * (rb + 2);
+    const ra = boxTo ? rimAlong(boxTo, ax, ay) : screenRadius(to, cam);
+    const rb = boxFrom ? rimAlong(boxFrom, bx, by) : screenRadius(from, cam);
+    const line = trim(pts, ra, rb + 2);
+    if (!line) continue;
     const key = `${blocks ? 1 : 0}|${hot ? 1 : 0}|${al}`;
     let g = groups.get(key);
     if (!g) groups.set(key, (g = { blocks, hot, alpha: al, lines: [], arrows: [] }));
-    g.lines.push(sx, sy, ex, ey);
-    if (blocks && len > 14) g.arrows.push(ex, ey, ex - ux * 8 - uy * 4, ey - uy * 8 + ux * 4, ex - ux * 8 + uy * 4, ey - uy * 8 - ux * 4);
+    g.lines.push(line);
+    const end = line[line.length - 1]!, prev = line[line.length - 2]!;
+    const dx = end.x - prev.x, dy = end.y - prev.y;
+    const len = Math.hypot(dx, dy);
+    // As before for a straight edge (centres more than 14 apart); a routed one gets its arrow whatever its last leg.
+    if (blocks && len > 0.5 && (via || Math.hypot(b.x - a.x, b.y - a.y) > 14)) {
+      const ux = dx / len, uy = dy / len, ex = end.x, ey = end.y;
+      g.arrows.push(ex, ey, ex - ux * 8 - uy * 4, ey - uy * 8 + ux * 4, ex - ux * 8 + uy * 4, ey - uy * 8 - ux * 4);
+    }
   }
   for (const g of groups.values()) {
     ctx.globalAlpha = g.alpha;
@@ -200,10 +223,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     ctx.lineWidth = g.hot ? (g.blocks ? HOT_WIDTH + 0.4 : HOT_WIDTH) : 1;
     ctx.setLineDash(g.blocks || st.moving ? [] : [4, 4]);
     ctx.beginPath();
-    for (let k = 0; k < g.lines.length; k += 4) {
-      ctx.moveTo(g.lines[k]!, g.lines[k + 1]!);
-      ctx.lineTo(g.lines[k + 2]!, g.lines[k + 3]!);
-    }
+    for (const line of g.lines) trace(ctx, line);
     ctx.stroke();
     if (g.arrows.length) {
       ctx.setLineDash([]);

@@ -1,5 +1,5 @@
 // The core HTTP API of docs/contracts.md, section 2. Paths are relative so the view works under any prefix.
-import type { Comment, Graph, Layout, Section, StoredPosition } from "./types";
+import type { Comment, Graph, Layout, Section, StoredPosition, Waypoint } from "./types";
 
 /** The whole graph, or with `repo` the part of it that belongs to that repository, as the JSON text the core
  *  sent: the caller compares it with the last one before parsing. */
@@ -13,11 +13,11 @@ export async function fetchGraphText(repo?: string): Promise<string> {
 export async function fetchLayout(): Promise<Layout> {
   try {
     const res = await fetch("api/layout");
-    if (!res.ok) return { positions: {} };
+    if (!res.ok) return { positions: {}, routes: {} };
     const body = (await res.json()) as Layout;
-    return { positions: body.positions ?? {} };
+    return { positions: body.positions ?? {}, routes: body.routes ?? {} };
   } catch {
-    return { positions: {} };
+    return { positions: {}, routes: {} };
   }
 }
 
@@ -45,7 +45,9 @@ export type LayoutChange = Record<string, StoredPosition | null>;
 
 export interface LayoutEvent {
   replace?: boolean;
-  positions: LayoutChange;
+  positions?: LayoutChange;
+  /** Edge routes set, or dropped (`null`); with `replace`, all of them. */
+  routes?: Record<string, Waypoint[] | null>;
 }
 
 /** The graph's br workspace and the repository it is in (contract section 2); empty when the core can't say. */
@@ -107,7 +109,8 @@ export function watchEvents(
     } catch {
       e = undefined;
     }
-    onLayout(e && typeof e.positions === "object" && e.positions ? e : undefined);
+    const part = (v: unknown) => v === undefined || (typeof v === "object" && v !== null);
+    onLayout(e && typeof e === "object" && part(e.positions) && part(e.routes) ? e : undefined);
   });
   es.addEventListener("reload", () => onReload());
   if (onSections)

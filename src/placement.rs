@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use serde::Serialize;
 
-use crate::serve::{Layout, Position};
+use crate::serve::{Layout, Position, Waypoint, route_key};
 use crate::tracker::Graph;
 
 /// Space to keep between the rims of two nodes, in layout units, so their labels (drawn centred below) stay apart
@@ -246,6 +246,40 @@ pub struct EdgeReport {
     pub to: String,
     #[serde(rename = "type")]
     pub kind: String,
+    /// The route's bend points, from `from` (aim-fal.23); absent when the edge is drawn straight
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waypoints: Option<Vec<Waypoint>>,
+}
+
+/// The line an edge is drawn along: from the centre of `from` through its route's waypoints to the centre of `to`.
+/// None when an end has no position.
+pub fn edge_path(layout: &Layout, from: &str, to: &str) -> Option<Vec<Position>> {
+    let pos = |id: &str| layout.positions.get(id).filter(|p| p.is_valid()).copied();
+    let (a, b) = (pos(from)?, pos(to)?);
+    let mut out = vec![a];
+    if let Some(via) = layout.routes.get(&route_key(from, to)) {
+        out.extend(via.iter().filter(|w| w.is_valid()).map(|w| Position {
+            x: w.x,
+            y: w.y,
+            pinned: false,
+            auto: false,
+        }));
+    }
+    out.push(b);
+    Some(out)
+}
+
+/// The length of a path
+pub fn path_length(path: &[Position]) -> f64 {
+    path.windows(2)
+        .map(|w| (w[1].x - w[0].x).hypot(w[1].y - w[0].y))
+        .sum()
+}
+
+/// Whether two paths cross: any of their segments cross properly
+fn paths_cross(a: &[Position], b: &[Position]) -> bool {
+    a.windows(2)
+        .any(|s| b.windows(2).any(|t| cross(s[0], s[1], t[0], t[1])))
 }
 
 /// The answer of `read`
@@ -398,6 +432,7 @@ pub fn read(shape: &Shape, layout: &Layout, ids: &[String], margin: Option<f64>)
             from: e.from.clone(),
             to: e.to.clone(),
             kind: e.kind.clone(),
+            waypoints: layout.routes.get(&route_key(&e.from, &e.to)).cloned(),
         });
         if !f {
             far.insert(e.from.as_str());
@@ -442,8 +477,8 @@ pub fn read(shape: &Shape, layout: &Layout, ids: &[String], margin: Option<f64>)
 }
 
 /// The overlaps and crossings that involve `ids`: each of them against every placed node, each edge at one of them
-/// against every edge whose ends are placed. Edges are taken as straight lines between centres, which is how the view
-/// draws most of them. Only the edges the view always draws count: parent-child and blocks. The rest (related and
+/// against every edge whose ends are placed. Edges are taken as the view draws them: straight lines between centres,
+/// or through their route's waypoints (aim-fal.23). Only the edges the view always draws count: parent-child and blocks. The rest (related and
 /// the like) show only for a selected or hovered node (aim-fal.22).
 pub fn checks(shape: &Shape, layout: &Layout, ids: &[String]) -> Checks {
     let pos = |id: &str| layout.positions.get(id).filter(|p| p.is_valid()).copied();
@@ -498,10 +533,11 @@ pub fn checks(shape: &Shape, layout: &Layout, ids: &[String]) -> Checks {
         }
     }
 
-    // Crossings: each placed edge once, undirected, parent links included once
-    let mut segments: BTreeMap<(&str, &str), (Position, Position)> = BTreeMap::new();
+    // Crossings: each placed edge once, undirected, parent links included once. Edges that share a node are compared
+    // too: two straight lines from one node never cross properly, routed ones can.
+    let mut segments: BTreeMap<(&str, &str), Vec<Position>> = BTreeMap::new();
     for e in shape.graph.edges.iter().filter(|e| drawn_always(&e.kind)) {
-        let (Some(a), Some(b)) = (pos(&e.from), pos(&e.to)) else {
+        let Some(path) = edge_path(layout, &e.from, &e.to) else {
             continue;
         };
         let key = if e.from < e.to {
@@ -509,7 +545,13 @@ pub fn checks(shape: &Shape, layout: &Layout, ids: &[String]) -> Checks {
         } else {
             (e.to.as_str(), e.from.as_str())
         };
-        segments.insert(key, (a, b));
+        // a route stored on either of two edges between the same pair stands for the pair
+        match segments.get(&key) {
+            Some(p) if p.len() > path.len() => {}
+            _ => {
+                segments.insert(key, path);
+            }
+        }
     }
     let mine: Vec<_> = segments
         .iter()
@@ -518,11 +560,11 @@ pub fn checks(shape: &Shape, layout: &Layout, ids: &[String]) -> Checks {
     let mut seen_crossings = HashSet::new();
     for (ka, sa) in &mine {
         for (kb, sb) in &segments {
-            if *ka == kb || ka.0 == kb.0 || ka.0 == kb.1 || ka.1 == kb.0 || ka.1 == kb.1 {
+            if *ka == kb {
                 continue;
             }
             let pair = if *ka < kb { (**ka, *kb) } else { (*kb, **ka) };
-            if seen_crossings.contains(&pair) || !cross(sa.0, sa.1, sb.0, sb.1) {
+            if seen_crossings.contains(&pair) || !paths_cross(sa, sb) {
                 continue;
             }
             seen_crossings.insert(pair);
@@ -625,9 +667,8 @@ pub fn metrics(shape: &Shape, layout: &Layout, ids: &[String]) -> String {
         .filter(|e| drawn_always(&e.kind))
         .filter(|e| asked.contains(e.from.as_str()) || asked.contains(e.to.as_str()))
         .filter_map(|e| {
-            let (a, b) = (pos(&e.from)?, pos(&e.to)?);
             Some((
-                (a.x - b.x).hypot(a.y - b.y),
+                path_length(&edge_path(layout, &e.from, &e.to)?),
                 e.from.as_str(),
                 e.to.as_str(),
                 e.kind.as_str(),
@@ -1021,7 +1062,89 @@ mod tests {
                 .iter()
                 .map(|&(id, x, y)| (id.to_string(), at(x, y)))
                 .collect(),
+            ..Layout::default()
         }
+    }
+
+    fn wp(x: f64, y: f64) -> Waypoint {
+        Waypoint { x, y }
+    }
+
+    #[test]
+    fn crossings_follow_routes() {
+        // a-b and c-d cross in an X as straight lines
+        let g = Graph {
+            nodes: ["a", "b", "c", "d"]
+                .iter()
+                .map(|id| node(id, "task", None))
+                .collect(),
+            edges: vec![edge("a", "b", "blocks"), edge("c", "d", "blocks")],
+        };
+        let s = Shape::new(&g);
+        let mut l = layout(&[
+            ("a", 0.0, 0.0),
+            ("b", 200.0, 200.0),
+            ("c", 0.0, 200.0),
+            ("d", 200.0, 0.0),
+        ]);
+        assert_eq!(checks(&s, &l, &["a".into()]).crossings.len(), 1);
+        // c-d routed round the far side of b: no crossing
+        l.routes.insert(
+            route_key("c", "d"),
+            vec![wp(0.0, 300.0), wp(300.0, 300.0), wp(300.0, 0.0)],
+        );
+        assert!(checks(&s, &l, &["a".into()]).crossings.is_empty());
+        // two edges from one node cross when one is routed over the other
+        let g = Graph {
+            nodes: ["a", "b", "c"]
+                .iter()
+                .map(|id| node(id, "task", None))
+                .collect(),
+            edges: vec![edge("a", "b", "blocks"), edge("a", "c", "blocks")],
+        };
+        let s = Shape::new(&g);
+        let mut l = layout(&[("a", 0.0, 0.0), ("b", 200.0, 0.0), ("c", 200.0, 100.0)]);
+        assert!(checks(&s, &l, &["a".into()]).crossings.is_empty());
+        l.routes.insert(
+            route_key("a", "c"),
+            vec![wp(100.0, -50.0), wp(150.0, 150.0)],
+        );
+        assert_eq!(checks(&s, &l, &["a".into()]).crossings.len(), 1);
+        // metrics measure along the route
+        assert!(
+            metrics(&s, &l, &["c".into()]).contains("mean length 389"),
+            "{}",
+            metrics(&s, &l, &["c".into()])
+        );
+    }
+
+    #[test]
+    fn routes_follow_their_ends() {
+        use crate::serve::LayoutChange;
+        let mut l = layout(&[("a", 0.0, 0.0), ("b", 100.0, 0.0), ("c", 0.0, 100.0)]);
+        l.routes.insert(route_key("a", "b"), vec![wp(50.0, -50.0)]);
+        l.routes.insert(route_key("c", "a"), vec![wp(-50.0, 50.0)]);
+        let moved = |ps: &[(&str, f64, f64)]| {
+            LayoutChange::positions(
+                ps.iter()
+                    .map(|&(id, x, y)| (id.to_string(), Some(at(x, y))))
+                    .collect(),
+            )
+        };
+        // a and b move together: a-b moves along; c-a loses its route, its other end stayed
+        let asked = moved(&[("a", 10.0, 10.0), ("b", 110.0, 10.0)]);
+        let out = l.apply(&asked);
+        assert_eq!(l.routes[&route_key("a", "b")], vec![wp(60.0, -40.0)]);
+        assert!(!l.routes.contains_key(&route_key("c", "a")));
+        assert_eq!(out.unrouted(&asked), vec![route_key("c", "a")]);
+        // a node named again where it already is changes nothing
+        let out = l.apply(&moved(&[("b", 110.0, 10.0)]));
+        assert!(out.routes.is_empty());
+        assert_eq!(l.routes.len(), 1);
+        // a dropped end drops the route
+        let out = l.apply(&LayoutChange::positions([("b".to_string(), None)].into()));
+        assert_eq!(out.routes, [(route_key("a", "b"), None)].into());
+        assert!(l.routes.is_empty());
     }
 
     #[test]

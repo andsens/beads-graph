@@ -2,7 +2,7 @@
 import { easeInOut } from "./camera";
 import { fallbackSpot, type Point } from "./layout";
 import type { Model } from "./model";
-import type { Layout, Section, StoredPosition } from "./types";
+import type { Layout, Section, StoredPosition, Waypoint } from "./types";
 
 const REFLOW_MS = 700;
 const FADE_MS = 500;
@@ -24,8 +24,32 @@ export class Scene {
   private animStart = 0;
   private animating = false;
 
+  /** Edge routes (aim-fal.23): `"<from> <to>"` to the waypoints between the ends, kept current by layout events. */
+  routes = new Map<string, Point[]>();
+
   loadStored(layout: Layout): void {
     this.stored = new Map(Object.entries(layout.positions));
+    this.routes = new Map();
+    this.applyRoutes(layout.routes ?? {});
+  }
+
+  /** Routes from the core: set, or dropped (`null`, or no waypoints). True when one changed. */
+  applyRoutes(routes: Record<string, Waypoint[] | null>, replace = false): boolean {
+    let changed = replace && this.routes.size > 0;
+    if (replace) this.routes = new Map();
+    for (const [key, via] of Object.entries(routes)) {
+      const pts = Array.isArray(via) ? via.filter((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y)).map((p) => ({ x: p.x, y: p.y })) : [];
+      const had = this.routes.get(key);
+      if (!pts.length) {
+        changed ||= had !== undefined;
+        this.routes.delete(key);
+        continue;
+      }
+      changed ||= !had || had.length !== pts.length || had.some((p, i) => p.x !== pts[i]!.x || p.y !== pts[i]!.y);
+      this.routes.set(key, pts);
+    }
+    if (changed) this.version++;
+    return changed;
   }
 
   /** A layout change from the core (an agent placed nodes, another tab moved them): keep it, and move what it
