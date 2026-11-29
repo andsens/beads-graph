@@ -199,6 +199,9 @@ pub struct Sections {
 pub struct Icons {
     #[serde(default)]
     pub icons: BTreeMap<String, String>,
+    /// The base colour chosen with each icon, `#rrggbb` (Anders, 2026-11-29: the icon model picks it)
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub colors: BTreeMap<String, String>,
 }
 
 /// The body of `GET` and `PUT /api/camera`: the layout point at the centre of the canvas, and CSS pixels per layout
@@ -364,13 +367,29 @@ impl LayoutStore {
         }
     }
 
-    /// Sets the icon of `id` (`None` drops it); answers whether anything changed
-    pub async fn store_icon(&self, id: &str, svg: Option<String>) -> Result<bool> {
+    /// Sets the icon of `id` and its base colour (`None` drops both, and a colour of `None` drops the colour);
+    /// answers whether anything changed
+    pub async fn store_icon(
+        &self,
+        id: &str,
+        svg: Option<String>,
+        color: Option<String>,
+    ) -> Result<bool> {
         let mut icons = self.icons().await?;
         let _guard = self.lock.lock().await;
         let changed = match svg {
-            Some(svg) => icons.icons.insert(id.to_string(), svg.clone()).as_ref() != Some(&svg),
-            None => icons.icons.remove(id).is_some(),
+            Some(svg) => {
+                let a = icons.icons.insert(id.to_string(), svg.clone()).as_ref() != Some(&svg);
+                let b = match color {
+                    Some(c) => icons.colors.insert(id.to_string(), c.clone()).as_ref() != Some(&c),
+                    None => icons.colors.remove(id).is_some(),
+                };
+                a || b
+            }
+            None => {
+                let a = icons.icons.remove(id).is_some();
+                icons.colors.remove(id).is_some() || a
+            }
         };
         if changed {
             write_atomic(&self.icons_path(), &serde_json::to_vec(&icons)?).await?;
@@ -872,7 +891,12 @@ impl<T> AppState<T> {
 
     /// `event: highlight`: `agent` highlights `data` (its box, IDs, label) for `seconds` once a view reports the user
     /// active, beside the highlights it already has. Answers the new highlight's ID.
-    pub(crate) fn highlight(&self, agent: &str, mut data: serde_json::Value, seconds: u64) -> String {
+    pub(crate) fn highlight(
+        &self,
+        agent: &str,
+        mut data: serde_json::Value,
+        seconds: u64,
+    ) -> String {
         let mut hs = self.highlights.lock().expect("highlights lock");
         let now = std::time::Instant::now();
         hs.all.retain(|_, h| h.showing(now));
@@ -903,7 +927,8 @@ impl<T> AppState<T> {
         let mut hs = self.highlights.lock().expect("highlights lock");
         let now = std::time::Instant::now();
         hs.all.retain(|_, h| h.showing(now));
-        let is = |id: &str, n: u64| id.strip_prefix('h').and_then(|x| x.parse::<u64>().ok()) == Some(n);
+        let is =
+            |id: &str, n: u64| id.strip_prefix('h').and_then(|x| x.parse::<u64>().ok()) == Some(n);
         let mut gone = Vec::new();
         hs.all.retain(|n, h| {
             let hit = match which {
@@ -933,7 +958,8 @@ impl<T> AppState<T> {
         let mut hs = self.highlights.lock().expect("highlights lock");
         let now = std::time::Instant::now();
         hs.all.retain(|_, h| h.showing(now));
-        hs.all.values()
+        hs.all
+            .values()
             .map(|h| {
                 let mut v = h.data.clone();
                 let (left, held) = match h.left {
@@ -1141,7 +1167,7 @@ where
         .filter(|id| shape.is_base(id) && !icons.icons.contains_key(*id))
         .collect();
     Ok(Json(
-        serde_json::json!({ "icons": icons.icons, "missing": missing }),
+        serde_json::json!({ "icons": icons.icons, "colors": icons.colors, "missing": missing }),
     ))
 }
 

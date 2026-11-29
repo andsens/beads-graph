@@ -45,7 +45,11 @@ fn graph() {
     assert_eq!(nb.parent.as_deref(), Some(epic.as_str()));
     assert_eq!(nb.description.as_deref(), Some("the second step"));
     assert_eq!(nb.acceptance.as_deref(), Some("- [ ] one\n- [x] two"));
-    assert_eq!(node(&g, &a).acceptance, None, "acceptance is left out when empty");
+    assert_eq!(
+        node(&g, &a).acceptance,
+        None,
+        "acceptance is left out when empty"
+    );
     assert!(!nb.ready, "step b is blocked: {nb:?}");
     assert!(nb.blocked, "step b not in br's blocked set: {nb:?}");
     assert!(node(&g, &a).ready);
@@ -150,7 +154,10 @@ fn comments_through_br() {
     let a = create(t, "a", |_| {});
     assert!(t.comments(&a).unwrap().is_empty());
     let plain = t.add_comment(&a, "a note", false).unwrap();
-    assert_eq!((plain.author.as_str(), plain.text.as_str(), plain.steering), ("test", "a note", false));
+    assert_eq!(
+        (plain.author.as_str(), plain.text.as_str(), plain.steering),
+        ("test", "a note", false)
+    );
     let held = t.add_comment(&a, "  stop after the tests  ", true).unwrap();
     assert!(held.steering);
     assert_eq!(held.text, "stop after the tests");
@@ -158,10 +165,16 @@ fn comments_through_br() {
     assert_eq!(list.len(), 2);
     assert_eq!(list[0].text, "a note");
     assert!(list[1].steering);
-    assert!(t.add_comment(&a, "  ", false).is_err(), "an empty comment got through");
+    assert!(
+        t.add_comment(&a, "  ", false).is_err(),
+        "an empty comment got through"
+    );
     assert!(t.add_comment("t-nope", "x", false).is_err());
     assert!(t.comments("t-nope").is_err());
     // br stores the marker, so `br show` tells an agent the message was held back
     let jsonl = std::fs::read_to_string(&ws.jsonl).unwrap();
-    assert!(jsonl.contains("Steering held back while the node is blocked: stop after the tests"), "{jsonl}");
+    assert!(
+        jsonl.contains("Steering held back while the node is blocked: stop after the tests"),
+        "{jsonl}"
+    );
 }

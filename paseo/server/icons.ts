@@ -14,7 +14,7 @@ export const ICON_BATCH = 5;
 export function iconPrompt(ids: string[]): string {
   return [
     `Make the project icons of these ideas in the beads graph: ${ids.join(", ")}.`,
-    "Use the beads-graph MCP server. For each idea, read what it and its children are about with layout_read and `subtree` set to its ID (the titles are enough; don't read anything else), then draw one icon for it as an SVG and set it with graph_icon_set, following that tool's description. Pick a colour per icon that suits its subject, so neighbouring projects differ.",
+    "Use the beads-graph MCP server. For each idea, read what it and its children are about with layout_read and `subtree` set to its ID (the titles are enough; don't read anything else), then draw one icon for it as an SVG and choose its base colour, and set both with graph_icon_set (`svg` and `color`), following that tool's description. Pick a colour per project that suits its subject, so neighbouring projects differ.",
     "Change nothing else: no layout, no issues. You're done when every one of these ideas has its icon.",
   ].join("\n\n");
 }

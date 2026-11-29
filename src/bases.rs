@@ -131,171 +131,229 @@ pub fn outline(rects: &[Rect]) -> Arc<Outline> {
     o
 }
 
-/// Closing radii tried in turn until the nodes make one shape: concavities narrower than about the radius fill in,
-/// and groups up to twice the radius apart join. Past the last, the convex hull.
-const CLOSING: [f64; 4] = [90.0, 180.0, 360.0, 720.0];
+/// How far a node's blob reaches, as a multiple of its ellipse (box plus margin): blobs of nodes nearer than about
+/// this blend into one shape, swelling between them; farther apart, a neck joins them
+const BLEND: f64 = 1.7;
+/// Half the width of a neck between groups of nodes too far apart to blend
+const NECK: f64 = 24.0;
 /// The finest grid cell, and the most cells along a side
 const CELL: f64 = 4.0;
 const MAX_SIDE: f64 = 700.0;
+/// Spacing of the points of the drawn outline and of the coarse one the push tests, in layout units
+const DRAWN_STEP: f64 = 5.0;
+const COARSE_STEP: f64 = 12.0;
 
+/// The blob kernel over a squared normalised distance: 1 at the centre, 0 from `BLEND` on, smooth in between
+fn kernel(r2: f64) -> f64 {
+    let t = 1.0 - r2 / (BLEND * BLEND);
+    if t > 0.0 { t * t } else { 0.0 }
+}
+
+/// The outline as an iso line of a blended field (Anders, 2026-11-29: no straight lines, organic): each node adds an
+/// elliptical blob, its box grown by the margin, so a lone node gets the margin all round and its base is an ellipse;
+/// near nodes blend into one shape that bulges round each node and dips between them, filling narrow gaps. Groups
+/// too far apart to blend are joined by necks along the shortest links between them (a spanning tree), so a base is
+/// always one shape and never a hull.
 fn compute_outline(rects: &[Rect]) -> Outline {
     let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    let mut half = 0.0f64;
     for r in rects {
         x0 = x0.min(r.cx - r.hw);
         y0 = y0.min(r.cy - r.hh);
         x1 = x1.max(r.cx + r.hw);
         y1 = y1.max(r.cy + r.hh);
+        half = half.max(r.hw).max(r.hh);
     }
-    for radius in CLOSING {
-        let pad = radius + MARGIN;
-        let cell = CELL.max(((x1 - x0).max(y1 - y0) + 2.0 * pad) / MAX_SIDE);
-        // two cells of outside round the padded area, so every contour closes
-        let ox = x0 - pad - 2.0 * cell;
-        let oy = y0 - pad - 2.0 * cell;
-        let nx = (((x1 - x0) + 2.0 * pad) / cell).ceil() as usize + 5;
-        let ny = (((y1 - y0) + 2.0 * pad) / cell).ceil() as usize + 5;
-        let mut occupied = vec![false; nx * ny];
-        for r in rects {
-            let i0 = (((r.cx - r.hw) - ox) / cell).floor().max(0.0) as usize;
-            let i1 = ((((r.cx + r.hw) - ox) / cell).ceil() as usize).min(nx - 1);
-            let j0 = (((r.cy - r.hh) - oy) / cell).floor().max(0.0) as usize;
-            let j1 = ((((r.cy + r.hh) - oy) / cell).ceil() as usize).min(ny - 1);
+    let pad = BLEND * (half + MARGIN);
+    let cell = CELL.max(((x1 - x0).max(y1 - y0) + 2.0 * pad) / MAX_SIDE);
+    // two cells of outside round the padded area, so every contour closes
+    let ox = x0 - pad - 2.0 * cell;
+    let oy = y0 - pad - 2.0 * cell;
+    let nx = (((x1 - x0) + 2.0 * pad) / cell).ceil() as usize + 5;
+    let ny = (((y1 - y0) + 2.0 * pad) / cell).ceil() as usize + 5;
+    let threshold = kernel(1.0);
+    let mut field = vec![-threshold; nx * ny];
+    let span = |lo: f64, hi: f64, n: usize, o: f64| {
+        let a = ((lo - o) / cell).floor().max(0.0) as usize;
+        let b = (((hi - o) / cell).ceil().max(0.0) as usize).min(n - 1);
+        (a, b)
+    };
+    for r in rects {
+        let (a, b) = (r.hw + MARGIN, r.hh + MARGIN);
+        let (i0, i1) = span(r.cx - BLEND * a, r.cx + BLEND * a, nx, ox);
+        let (j0, j1) = span(r.cy - BLEND * b, r.cy + BLEND * b, ny, oy);
+        for j in j0..=j1 {
+            let dy = (oy + j as f64 * cell - r.cy) / b;
+            for i in i0..=i1 {
+                let dx = (ox + i as f64 * cell - r.cx) / a;
+                field[j * nx + i] += kernel(dx * dx + dy * dy);
+            }
+        }
+    }
+    // necks between groups that didn't blend, until it is one shape
+    for _ in 0..4 {
+        let (label, n) = labels(&field, nx, ny);
+        if n <= 1 {
+            break;
+        }
+        let group = |r: &Rect| {
+            let i = (((r.cx - ox) / cell).round() as usize).min(nx - 1);
+            let j = (((r.cy - oy) / cell).round() as usize).min(ny - 1);
+            label[j * nx + i]
+        };
+        let groups: Vec<i32> = rects.iter().map(group).collect();
+        for (p, q) in spanning_links(rects, &groups) {
+            let (a, b) = (rects[p], rects[q]);
+            let (ax, ay, bx, by) = (a.cx, a.cy, b.cx, b.cy);
+            let reach = BLEND * NECK;
+            let (i0, i1) = span(ax.min(bx) - reach, ax.max(bx) + reach, nx, ox);
+            let (j0, j1) = span(ay.min(by) - reach, ay.max(by) + reach, ny, oy);
             for j in j0..=j1 {
                 for i in i0..=i1 {
-                    let (x, y) = (ox + i as f64 * cell, oy + j as f64 * cell);
-                    if (x - r.cx).abs() <= r.hw + cell * 0.5
-                        && (y - r.cy).abs() <= r.hh + cell * 0.5
-                    {
-                        occupied[j * nx + i] = true;
-                    }
+                    let pt = Pt {
+                        x: ox + i as f64 * cell,
+                        y: oy + j as f64 * cell,
+                    };
+                    let d2 = seg_dist2(pt, Pt { x: ax, y: ay }, Pt { x: bx, y: by });
+                    field[j * nx + i] += kernel(d2 / (NECK * NECK));
                 }
             }
         }
-        // dilate by the radius, then erode by the radius less the margin: a closing that leaves the margin
-        let near = edt(&occupied, nx, ny);
-        let r_cells = radius / cell;
-        let outside: Vec<bool> = near.iter().map(|d| *d > r_cells * r_cells).collect();
-        let deep = edt(&outside, nx, ny);
-        let erode = (radius - MARGIN) / cell;
-        let field: Vec<f64> = deep.iter().map(|d| d.sqrt() - erode).collect();
-        if components(&field, nx, ny) > 1 && radius < CLOSING[CLOSING.len() - 1] {
-            continue;
-        }
-        if components(&field, nx, ny) > 1 {
-            break;
-        }
-        let loops = contours(&field, nx, ny);
-        let Some(best) = loops
-            .into_iter()
-            .max_by(|a, b| area(a).abs().total_cmp(&area(b).abs()))
-        else {
-            break;
-        };
-        let pts: Vec<Pt> = best
-            .iter()
-            .map(|&(i, j)| Pt {
-                x: ox + i * cell,
-                y: oy + j * cell,
-            })
-            .collect();
-        let coarse = simplify(&pts, cell * 0.75);
-        let drawn = chaikin(&simplify(&pts, cell * 0.35), 2);
+    }
+    let loops = contours(&field, nx, ny);
+    let Some(best) = loops
+        .into_iter()
+        .max_by(|a, b| area(a).abs().total_cmp(&area(b).abs()))
+    else {
+        let hull = rounded_hull(rects, MARGIN);
         return Outline {
-            drawn: orient(drawn),
-            coarse: orient(coarse),
+            drawn: hull.clone(),
+            coarse: hull,
         };
-    }
-    let hull = rounded_hull(rects, MARGIN);
-    Outline {
-        drawn: hull.clone(),
-        coarse: hull,
-    }
-}
-
-/// Squared Euclidean distance, in cells, from every cell to the nearest `true` cell (Felzenszwalb and Huttenlocher)
-fn edt(features: &[bool], nx: usize, ny: usize) -> Vec<f64> {
-    const INF: f64 = 1e20;
-    let mut d: Vec<f64> = features
+    };
+    let pts: Vec<Pt> = best
         .iter()
-        .map(|&f| if f { 0.0 } else { INF })
+        .map(|&(i, j)| Pt {
+            x: ox + i * cell,
+            y: oy + j * cell,
+        })
         .collect();
-    let n = nx.max(ny);
-    let mut f = vec![0.0; n];
-    let mut out = vec![0.0; n];
-    let mut v = vec![0usize; n];
-    let mut z = vec![0.0; n + 1];
-    for j in 0..ny {
-        f[..nx].copy_from_slice(&d[j * nx..(j + 1) * nx]);
-        edt_1d(&f[..nx], &mut out[..nx], &mut v, &mut z);
-        d[j * nx..(j + 1) * nx].copy_from_slice(&out[..nx]);
+    // even spacing, then a light smoothing pass for the grid's steps
+    let drawn = smooth(&resample(&pts, DRAWN_STEP.max(cell)), 2);
+    let coarse = resample(&drawn, COARSE_STEP.max(cell * 2.0));
+    Outline {
+        drawn: orient(drawn),
+        coarse: orient(coarse),
     }
-    for i in 0..nx {
-        for j in 0..ny {
-            f[j] = d[j * nx + i];
-        }
-        edt_1d(&f[..ny], &mut out[..ny], &mut v, &mut z);
-        for j in 0..ny {
-            d[j * nx + i] = out[j];
-        }
-    }
-    d
 }
 
-fn edt_1d(f: &[f64], d: &mut [f64], v: &mut [usize], z: &mut [f64]) {
-    let n = f.len();
-    let mut k = 0usize;
-    v[0] = 0;
-    z[0] = f64::NEG_INFINITY;
-    z[1] = f64::INFINITY;
-    for q in 1..n {
-        loop {
-            let p = v[k];
-            let s =
-                ((f[q] + (q * q) as f64) - (f[p] + (p * p) as f64)) / (2.0 * (q as f64 - p as f64));
-            if s <= z[k] && k > 0 {
-                k -= 1;
+/// The links that join every group of nodes to the rest: a spanning tree over the groups (Prim), each link between
+/// the closest pair of node centres of two groups. Nodes in no group (label -1) count as a group of their own each.
+fn spanning_links(rects: &[Rect], groups: &[i32]) -> Vec<(usize, usize)> {
+    let mut ids: Vec<i32> = Vec::new();
+    for (k, &g) in groups.iter().enumerate() {
+        let g = if g < 0 { -(k as i32) - 2 } else { g };
+        if !ids.contains(&g) {
+            ids.push(g);
+        }
+    }
+    let gid = |k: usize| {
+        if groups[k] < 0 {
+            -(k as i32) - 2
+        } else {
+            groups[k]
+        }
+    };
+    let mut joined: HashSet<i32> = HashSet::from([ids[0]]);
+    let mut out = Vec::new();
+    while joined.len() < ids.len() {
+        let mut best: Option<(f64, usize, usize)> = None;
+        for p in 0..rects.len() {
+            if !joined.contains(&gid(p)) {
                 continue;
             }
-            if s <= z[k] {
-                // k == 0 and the new parabola wins everywhere left of z[0]
-                v[0] = q;
-                z[1] = f64::INFINITY;
-                break;
+            for q in 0..rects.len() {
+                if joined.contains(&gid(q)) {
+                    continue;
+                }
+                let d = (rects[p].cx - rects[q].cx).powi(2) + (rects[p].cy - rects[q].cy).powi(2);
+                if best.is_none_or(|b| d < b.0) {
+                    best = Some((d, p, q));
+                }
             }
-            k += 1;
-            v[k] = q;
-            z[k] = s;
-            z[k + 1] = f64::INFINITY;
-            break;
         }
+        let Some((_, p, q)) = best else { break };
+        joined.insert(gid(q));
+        out.push((p, q));
     }
-    k = 0;
-    for (q, dq) in d.iter_mut().enumerate().take(n) {
-        while z[k + 1] < q as f64 {
-            k += 1;
-        }
-        let p = v[k];
-        *dq = (q as f64 - p as f64).powi(2) + f[p];
-    }
+    out
 }
 
-/// How many 4-connected groups of cells have `field > 0`
-fn components(field: &[f64], nx: usize, ny: usize) -> usize {
-    let mut seen = vec![false; field.len()];
-    let mut count = 0;
+/// Points along a closed ring at even spacing `step`
+fn resample(ring: &[Pt], step: f64) -> Vec<Pt> {
+    let n = ring.len();
+    if n < 3 {
+        return ring.to_vec();
+    }
+    let total: f64 = (0..n)
+        .map(|k| dist2(ring[k], ring[(k + 1) % n]).sqrt())
+        .sum();
+    let count = ((total / step).round() as usize).max(12);
+    let step = total / count as f64;
+    let mut out = Vec::with_capacity(count);
+    let (mut target, mut acc) = (0.0, 0.0);
+    for k in 0..n {
+        let (a, b) = (ring[k], ring[(k + 1) % n]);
+        let len = dist2(a, b).sqrt();
+        while target <= acc + len && out.len() < count {
+            let t = if len > 0.0 { (target - acc) / len } else { 0.0 };
+            out.push(Pt {
+                x: a.x + t * (b.x - a.x),
+                y: a.y + t * (b.y - a.y),
+            });
+            target += step;
+        }
+        acc += len;
+    }
+    out
+}
+
+/// Averages each point of a closed ring with its neighbours (1 2 1), `rounds` times
+fn smooth(ring: &[Pt], rounds: usize) -> Vec<Pt> {
+    let mut cur = ring.to_vec();
+    let n = cur.len();
+    for _ in 0..rounds {
+        cur = (0..n)
+            .map(|k| {
+                let (a, b, c) = (cur[(k + n - 1) % n], cur[k], cur[(k + 1) % n]);
+                Pt {
+                    x: (a.x + 2.0 * b.x + c.x) / 4.0,
+                    y: (a.y + 2.0 * b.y + c.y) / 4.0,
+                }
+            })
+            .collect();
+    }
+    cur
+}
+
+/// The 4-connected groups of cells with `field > 0`: a label per cell (-1 outside) and how many groups
+fn labels(field: &[f64], nx: usize, ny: usize) -> (Vec<i32>, usize) {
+    let mut label = vec![-1i32; field.len()];
+    let mut count = 0usize;
     let mut stack = Vec::new();
     for start in 0..field.len() {
-        if seen[start] || field[start] <= 0.0 {
+        if label[start] >= 0 || field[start] <= 0.0 {
             continue;
         }
+        let id = count as i32;
         count += 1;
-        seen[start] = true;
+        label[start] = id;
         stack.push(start);
         while let Some(c) = stack.pop() {
             let (i, j) = (c % nx, c / nx);
             let mut visit = |n: usize| {
-                if !seen[n] && field[n] > 0.0 {
-                    seen[n] = true;
+                if label[n] < 0 && field[n] > 0.0 {
+                    label[n] = id;
                     stack.push(n);
                 }
             };
@@ -313,7 +371,7 @@ fn components(field: &[f64], nx: usize, ny: usize) -> usize {
             }
         }
     }
-    count
+    (label, count)
 }
 
 /// The closed contours of `field = 0` (marching squares over the cell centres), in cell coordinates
@@ -446,71 +504,6 @@ fn orient(mut ring: Vec<Pt>) -> Vec<Pt> {
         ring.reverse();
     }
     ring
-}
-
-/// Douglas-Peucker on a closed ring
-fn simplify(ring: &[Pt], eps: f64) -> Vec<Pt> {
-    if ring.len() < 8 {
-        return ring.to_vec();
-    }
-    // split at the point farthest from the first, so both halves are open polylines
-    let far = (1..ring.len())
-        .max_by(|&a, &b| dist2(ring[0], ring[a]).total_cmp(&dist2(ring[0], ring[b])))
-        .unwrap_or(ring.len() / 2);
-    let mut a: Vec<Pt> = ring[..=far].to_vec();
-    let mut b: Vec<Pt> = ring[far..].to_vec();
-    b.push(ring[0]);
-    a = dp(&a, eps);
-    b = dp(&b, eps);
-    a.pop();
-    b.pop();
-    a.extend(b);
-    a
-}
-
-fn dp(line: &[Pt], eps: f64) -> Vec<Pt> {
-    if line.len() < 3 {
-        return line.to_vec();
-    }
-    let (a, b) = (line[0], line[line.len() - 1]);
-    let (mut worst, mut at) = (0.0, 0);
-    for (k, p) in line.iter().enumerate().take(line.len() - 1).skip(1) {
-        let d = seg_dist2(*p, a, b);
-        if d > worst {
-            worst = d;
-            at = k;
-        }
-    }
-    if worst <= eps * eps {
-        return vec![a, b];
-    }
-    let mut left = dp(&line[..=at], eps);
-    let right = dp(&line[at..], eps);
-    left.pop();
-    left.extend(right);
-    left
-}
-
-/// Chaikin's corner cutting on a closed ring, `rounds` times: a smooth curve inside the polygon's corners
-fn chaikin(ring: &[Pt], rounds: usize) -> Vec<Pt> {
-    let mut cur = ring.to_vec();
-    for _ in 0..rounds {
-        let n = cur.len();
-        let mut next = Vec::with_capacity(2 * n);
-        for k in 0..n {
-            let (p, q) = (cur[k], cur[(k + 1) % n]);
-            next.push(Pt {
-                x: 0.75 * p.x + 0.25 * q.x,
-                y: 0.75 * p.y + 0.25 * q.y,
-            });
-            next.push(Pt {
-                x: 0.25 * p.x + 0.75 * q.x,
-                y: 0.25 * p.y + 0.75 * q.y,
-            });
-        }
-        cur = next;
-    }
-    cur
 }
 
 /// The convex hull of the outlines, grown by `by` with rounded corners
@@ -1163,7 +1156,7 @@ mod tests {
             ("b", 170.0, 0.0),
             ("b.1", 170.0, 0.0),
             // a lone root right of b
-            ("c", 290.0, 0.0),
+            ("c", 275.0, 0.0),
             // d overlaps a from the start, below it
             ("d", 0.0, 40.0),
             ("d.1", 0.0, 40.0),

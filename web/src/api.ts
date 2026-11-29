@@ -144,16 +144,22 @@ export async function fetchBases(): Promise<Base[]> {
   }
 }
 
-/** The project icons (aim-fal.46): root ID to SVG text; empty when the core can't say. */
-export async function fetchIcons(): Promise<Map<string, string>> {
+/** The project icons (aim-fal.46): root ID to SVG text, and root ID to the base colour (`#rrggbb`) chosen with
+ *  the icon; empty when the core can't say. */
+export async function fetchIcons(): Promise<{ icons: Map<string, string>; colors: Map<string, string> }> {
+  const strings = (v: unknown, ok: (s: string) => boolean = () => true) =>
+    new Map(
+      v && typeof v === "object"
+        ? Object.entries(v as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string" && ok(e[1]))
+        : [],
+    );
   try {
     const res = await fetch("api/icons");
-    if (!res.ok) return new Map();
-    const icons = ((await res.json()) as { icons?: unknown }).icons;
-    if (!icons || typeof icons !== "object") return new Map();
-    return new Map(Object.entries(icons as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string"));
+    if (!res.ok) return { icons: new Map(), colors: new Map() };
+    const body = (await res.json()) as { icons?: unknown; colors?: unknown };
+    return { icons: strings(body.icons), colors: strings(body.colors, (c) => /^#[0-9a-f]{6}$/i.test(c)) };
   } catch {
-    return new Map();
+    return { icons: new Map(), colors: new Map() };
   }
 }
 

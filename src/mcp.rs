@@ -391,12 +391,16 @@ fn tools() -> Value {
     from the subject matter, what the idea and its children are about (layout_read with `subtree` gives their \
     titles), never the name in letters. Draw one simple pictogram: `viewBox=\"0 0 64 64\"`, a few bold filled \
     shapes (paths, circles, rects) that still read when small, in one or two strong colours that suit the subject; \
-    no text, gradients, filters, images or links; at most 12 kB. Setting it again replaces it; `svg` empty drops it.",
+    no text, gradients, filters, images or links; at most 12 kB. With it, `color`: the colour of the base, \
+    `#rrggbb`, chosen with the icon to suit the subject (usually the icon's main colour); the view fills the base with \
+    it faintly in both themes, so pick a clear, saturated colour, distinct from the neighbouring projects. Setting it \
+    again replaces both; `svg` empty drops both.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "id": {"type": "string", "description": "The idea's issue ID"},
-                    "svg": {"type": "string", "description": "The icon: one <svg> element with a viewBox"}
+                    "svg": {"type": "string", "description": "The icon: one <svg> element with a viewBox"},
+                    "color": {"type": "string", "description": "The base colour, #rrggbb"}
                 },
                 "required": ["id"]
             },
@@ -782,6 +786,18 @@ struct IconArgs {
     id: String,
     #[serde(default)]
     svg: Option<String>,
+    #[serde(default)]
+    color: Option<String>,
+}
+
+/// A base colour as the core stores it: `#rrggbb`, lower case
+fn check_color(c: &str) -> Result<String, String> {
+    let hex = c.strip_prefix('#').unwrap_or("");
+    if hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(format!("#{}", hex.to_ascii_lowercase()))
+    } else {
+        Err(format!("color: #rrggbb, e.g. #2a9d8f (is {c:?})"))
+    }
 }
 
 /// The most an icon may weigh, in bytes
@@ -1009,7 +1025,8 @@ where
                 }
                 Some(ClearHighlights::Ids(ids)) => {
                     let gone = s.clear_highlights(crate::serve::Clear::AgentIds(agent, ids));
-                    let missing: Vec<&String> = ids.iter().filter(|id| !gone.contains(id)).collect();
+                    let missing: Vec<&String> =
+                        ids.iter().filter(|id| !gone.contains(id)).collect();
                     let mut answer = json!({"cleared": gone});
                     if !missing.is_empty() {
                         answer["missing"] = json!(missing);
@@ -1075,7 +1092,11 @@ where
                 })?,
             };
             let mut v = json!({"box": b, "ids": ids});
-            if let Some(l) = a.label.map(|l| short(&l, LABEL_CHARS)).filter(|l| !l.is_empty()) {
+            if let Some(l) = a
+                .label
+                .map(|l| short(&l, LABEL_CHARS))
+                .filter(|l| !l.is_empty())
+            {
                 v["label"] = json!(l);
             }
             if let Some(f) = a.from.map(|f| short(&f, 40)).filter(|f| !f.is_empty()) {
@@ -1083,7 +1104,8 @@ where
             }
             let seconds = a.seconds.unwrap_or(30).clamp(5, 3600);
             let id = s.highlight(agent, v, seconds);
-            let mut answer = json!({"id": id, "highlighted": ids.len(), "box": b, "seconds": seconds});
+            let mut answer =
+                json!({"id": id, "highlighted": ids.len(), "box": b, "seconds": seconds});
             if !unplaced.is_empty() {
                 answer["unplaced"] = json!(unplaced);
             }
@@ -1364,8 +1386,12 @@ where
                 None | Some("") => None,
                 Some(svg) => Some(check_svg(svg).map_err(Failure::Tool)?),
             };
+            let color = match a.color.as_deref().map(str::trim) {
+                None | Some("") => None,
+                Some(c) => Some(check_color(c).map_err(Failure::Tool)?),
+            };
             let set = svg.is_some();
-            if s.layout.store_icon(&a.id, svg).await? {
+            if s.layout.store_icon(&a.id, svg, color).await? {
                 s.icons_changed(&a.id);
             }
             Ok(Answer::Json(if set {

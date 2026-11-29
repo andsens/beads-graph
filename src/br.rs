@@ -408,7 +408,11 @@ impl Tracker for BrTracker {
                 require_issue(storage, id)?;
                 storage.set_pending_event_attribution(attribution());
                 let c = storage.add_comment(id, actor, &Comment::tracker_text(text, steering))?;
-                Ok(Comment::from_tracker(c.author, c.body, c.created_at.to_rfc3339()))
+                Ok(Comment::from_tracker(
+                    c.author,
+                    c.body,
+                    c.created_at.to_rfc3339(),
+                ))
             })
         })
     }

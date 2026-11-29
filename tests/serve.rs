@@ -601,7 +601,12 @@ async fn tool(app: &Router, name: &str, args: serde_json::Value) -> (bool, serde
 }
 
 /// [`tool`] as the agent `agent` (`/mcp?agent=`)
-async fn tool_as(app: &Router, agent: &str, name: &str, args: serde_json::Value) -> (bool, serde_json::Value) {
+async fn tool_as(
+    app: &Router,
+    agent: &str,
+    name: &str,
+    args: serde_json::Value,
+) -> (bool, serde_json::Value) {
     let (status, body) = post_json(
         app,
         &format!("/mcp?agent={agent}"),
@@ -1388,7 +1393,13 @@ async fn mcp_highlight_sends_and_keeps_it() {
     );
 
     // a second one of the same agent stays beside the first
-    let (err, r) = tool_as(&app, "orch", "graph_highlight", serde_json::json!({"ids": [b.clone()]})).await;
+    let (err, r) = tool_as(
+        &app,
+        "orch",
+        "graph_highlight",
+        serde_json::json!({"ids": [b.clone()]}),
+    )
+    .await;
     assert!(!err, "{r}");
     assert_eq!(next_event(&mut ev, "highlight").await["id"], "h2");
 
@@ -1406,7 +1417,13 @@ async fn mcp_highlight_sends_and_keeps_it() {
     assert_eq!(v["highlights"][1]["id"], "h2");
 
     // a view reports activity: they count down; the log pointed at: they hold again
-    let countdown = |run: bool| post_json(&app, "/api/highlights/countdown", serde_json::json!({ "run": run }));
+    let countdown = |run: bool| {
+        post_json(
+            &app,
+            "/api/highlights/countdown",
+            serde_json::json!({ "run": run }),
+        )
+    };
     assert_eq!(countdown(true).await.0, StatusCode::NO_CONTENT);
     let (_, body) = get(&app, "/api/highlights").await;
     let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
@@ -1428,28 +1445,64 @@ async fn mcp_highlight_sends_and_keeps_it() {
 
     // a view drops one for every view; again, it is gone
     let delete = |uri: &str| Request::delete(uri).body(Body::empty()).unwrap();
-    assert_eq!(send(&app, delete("/api/highlights/h1")).await.0, StatusCode::NO_CONTENT);
-    assert_eq!(next_event(&mut ev, "highlight").await, serde_json::json!({"clear": ["h1"]}));
-    assert_eq!(send(&app, delete("/api/highlights/h1")).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        send(&app, delete("/api/highlights/h1")).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        next_event(&mut ev, "highlight").await,
+        serde_json::json!({"clear": ["h1"]})
+    );
+    assert_eq!(
+        send(&app, delete("/api/highlights/h1")).await.0,
+        StatusCode::NOT_FOUND
+    );
     let (_, body) = get(&app, "/api/highlights").await;
     let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(v["highlights"].as_array().unwrap().len(), 1, "{v}");
 
     // clear drops every one of the agent, and only those
-    let (err, _) = tool_as(&app, "other", "graph_highlight", serde_json::json!({"ids": [a.clone()]})).await;
+    let (err, _) = tool_as(
+        &app,
+        "other",
+        "graph_highlight",
+        serde_json::json!({"ids": [a.clone()]}),
+    )
+    .await;
     assert!(!err);
     assert_eq!(next_event(&mut ev, "highlight").await["id"], "h3");
-    let (err, r) = tool_as(&app, "orch", "graph_highlight", serde_json::json!({"ids": [a.clone()]})).await;
+    let (err, r) = tool_as(
+        &app,
+        "orch",
+        "graph_highlight",
+        serde_json::json!({"ids": [a.clone()]}),
+    )
+    .await;
     assert!(!err, "{r}");
     assert_eq!(next_event(&mut ev, "highlight").await["id"], "h4");
-    let (err, r) = tool_as(&app, "orch", "graph_highlight", serde_json::json!({"ids": [b.clone()]})).await;
+    let (err, r) = tool_as(
+        &app,
+        "orch",
+        "graph_highlight",
+        serde_json::json!({"ids": [b.clone()]}),
+    )
+    .await;
     assert!(!err, "{r}");
     assert_eq!(next_event(&mut ev, "highlight").await["id"], "h5");
 
     // clear with IDs drops those of the agent; another agent's ID stays and comes back as missing
-    let (err, r) = tool_as(&app, "orch", "graph_highlight", serde_json::json!({"clear": ["h5", "h3"]})).await;
+    let (err, r) = tool_as(
+        &app,
+        "orch",
+        "graph_highlight",
+        serde_json::json!({"clear": ["h5", "h3"]}),
+    )
+    .await;
     assert!(!err, "{r}");
-    assert_eq!(next_event(&mut ev, "highlight").await, serde_json::json!({"clear": ["h5"]}));
+    assert_eq!(
+        next_event(&mut ev, "highlight").await,
+        serde_json::json!({"clear": ["h5"]})
+    );
     assert_eq!(r, serde_json::json!({"cleared": ["h5"], "missing": ["h3"]}));
     let (status, body) = post_json(
         &app,
@@ -1459,15 +1512,24 @@ async fn mcp_highlight_sends_and_keeps_it() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
-    assert_eq!(next_event(&mut ev, "highlight").await, serde_json::json!({"clear": ["h2", "h4"]}));
+    assert_eq!(
+        next_event(&mut ev, "highlight").await,
+        serde_json::json!({"clear": ["h2", "h4"]})
+    );
     let (_, body) = get(&app, "/api/highlights").await;
     let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(v["highlights"].as_array().unwrap().len(), 1, "{v}");
     assert_eq!(v["highlights"][0]["id"], "h3");
 
     // Clear all drops the rest, for every view
-    assert_eq!(send(&app, delete("/api/highlights")).await.0, StatusCode::NO_CONTENT);
-    assert_eq!(next_event(&mut ev, "highlight").await, serde_json::json!({"clear": ["h3"]}));
+    assert_eq!(
+        send(&app, delete("/api/highlights")).await.0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        next_event(&mut ev, "highlight").await,
+        serde_json::json!({"clear": ["h3"]})
+    );
     let (_, body) = get(&app, "/api/highlights").await;
     assert_eq!(
         serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
@@ -1642,7 +1704,14 @@ async fn bases_push_their_neighbours_and_carry_icons() {
     let (err, r) = tool(
         &app,
         "graph_icon_set",
-        serde_json::json!({"id": a.clone(), "svg": svg}),
+        serde_json::json!({"id": a.clone(), "svg": svg, "color": "red"}),
+    )
+    .await;
+    assert!(err, "{r}");
+    let (err, r) = tool(
+        &app,
+        "graph_icon_set",
+        serde_json::json!({"id": a.clone(), "svg": svg, "color": "#2A9D8F"}),
     )
     .await;
     assert!(!err, "{r}");
@@ -1657,5 +1726,6 @@ data: {{"id":"{a}"}}"#
     let (_, body) = get(&app, "/api/icons").await;
     let icons: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(icons["icons"][&a], svg);
+    assert_eq!(icons["colors"][&a], "#2a9d8f");
     assert_eq!(icons["missing"], serde_json::json!([b]));
 }

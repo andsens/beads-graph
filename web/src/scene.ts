@@ -20,6 +20,8 @@ export class Scene {
   baseIds = new Set<string>();
   /** The project icons, decoded, by root ID. */
   icons = new Map<string, HTMLImageElement>();
+  /** The base colours chosen with the icons, `#rrggbb`, by root ID. */
+  baseColors = new Map<string, string>();
 
   setBases(list: Base[]): void {
     this.bases = list;

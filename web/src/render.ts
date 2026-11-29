@@ -119,37 +119,25 @@ export function hitTest(scene: Scene, cam: Camera, sx: number, sy: number): stri
       bestD = d;
     }
   }
-  return best ?? baseAt(scene, cam.toWorld(sx, sy));
+  return best ?? baseTitleAt(sx, sy);
 }
 
-/** The project base under a layout point (aim-fal.46): its root's ID; of several, the smallest. */
-export function baseAt(scene: Scene, p: Point): string | undefined {
-  let best: string | undefined;
-  let bestArea = Infinity;
-  for (const b of scene.bases) {
-    if (!scene.model?.nodes.has(b.id) || !inPolygon(p, b.outline)) continue;
-    const a = Math.abs(polygonArea(b.outline));
-    if (a < bestArea) {
-      best = b.id;
-      bestArea = a;
-    }
+/** Where the base titles were drawn in the last frame, on screen: the only part of a base that takes clicks
+ *  (Anders, 2026-11-29: the base itself isn't interactive; a click on its title opens the root's card). */
+let baseTitles: { id: string; x0: number; y0: number; x1: number; y1: number }[] = [];
+
+/** The project root whose base title is under screen point (sx, sy), if any. */
+export function baseTitleAt(sx: number, sy: number): string | undefined {
+  for (let i = baseTitles.length - 1; i >= 0; i--) {
+    const t = baseTitles[i]!;
+    if (sx >= t.x0 && sx <= t.x1 && sy >= t.y0 && sy <= t.y1) return t.id;
   }
-  return best;
+  return undefined;
 }
 
-function inPolygon(p: Point, ring: [number, number][]): boolean {
-  let c = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i]!, [xj, yj] = ring[j]!;
-    if (yi > p.y !== yj > p.y && p.x < ((xj - xi) * (p.y - yi)) / (yj - yi) + xi) c = !c;
-  }
-  return c;
-}
-
-function polygonArea(ring: [number, number][]): number {
-  let a = 0;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += ring[j]![0] * ring[i]![1] - ring[i]![0] * ring[j]![1];
-  return a / 2;
+/** Whether `root` is a project root and `m` a node on its base (aim-fal.46): an edge between them isn't drawn. */
+function onOwnBase(scene: Scene, root: string, m: ModelNode): boolean {
+  return scene.baseIds.has(root) && m.root === root && m.node.id !== root;
 }
 
 /** The point of a base outline nearest to `toward`, on screen: where an edge at a project root ends (aim-fal.46). */
@@ -223,6 +211,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     blobs.show(scene, cam, pal, pal === palettes.dark, states, mix, !!st.moving);
   } else blobs.hide();
 
+  baseTitles = [];
   if (scene.bases.length) drawBases(ctx, scene, cam, pal, st);
   if (SECTION_FRAMES && scene.sections.length) drawSections(ctx, scene, cam, pal, scr);
 
@@ -274,6 +263,8 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     if (e.type !== "blocks" && !isFocused(st, e.from) && !isFocused(st, e.to)) continue;
     const from = model.nodes.get(e.from)!;
     const to = model.nodes.get(e.to)!;
+    // An edge between a project root and a node on its own base is implicit: the node sits in it (Anders, 2026-11-29).
+    if (onOwnBase(scene, e.from, to) || onOwnBase(scene, e.to, from)) continue;
     const a = S(e.to);
     const b = S(e.from);
     // Drawn from `to` towards `from`, where the arrow is; the route is stored from `from`.
@@ -435,6 +426,11 @@ const blobs = new Blobs(document.getElementById("blobs")!);
 
 /** How strong a base's icon shows, and the font of its title on the top edge. */
 const ICON_ALPHA = 0.2;
+/** A base in its own colour: the fill and the border, by theme. */
+const BASE_FILL_LIGHT = 0.1;
+const BASE_FILL_DARK = 0.13;
+const BASE_STROKE_LIGHT = 0.35;
+const BASE_STROKE_DARK = 0.4;
 const BASE_FONT = "600 12px system-ui, sans-serif";
 
 /** Traces a base outline on screen as a smooth closed curve: quadratic pieces through the midpoints of its sides. */
@@ -473,10 +469,14 @@ function drawBases(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal
     const strength = (m.dim ? DIM : 1) * (m.faded ? FADED : 1);
     ctx.globalAlpha = strength;
     basePath(ctx, pts);
-    ctx.fillStyle = pal.baseFill;
+    // The colour chosen with the icon, faint (Anders, 2026-11-29: "Let Haiku decide together with the icon"); the
+    // neutral placeholder without one.
+    const color = scene.baseColors.get(b.id);
+    const dark = pal === palettes.dark;
+    ctx.fillStyle = color ? withAlpha(color, dark ? BASE_FILL_DARK : BASE_FILL_LIGHT) : pal.baseFill;
     ctx.fill();
     ctx.lineWidth = 1;
-    ctx.strokeStyle = pal.baseStroke;
+    ctx.strokeStyle = color ? withAlpha(color, dark ? BASE_STROKE_DARK : BASE_STROKE_LIGHT) : pal.baseStroke;
     ctx.stroke();
     const icon = scene.icons.get(b.id);
     if (icon && x1 - x0 > 24) {
@@ -489,10 +489,11 @@ function drawBases(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal
       ctx.drawImage(icon, (x0 + x1) / 2 - s / 2, (y0 + y1) / 2 - s / 2, s, s);
       ctx.restore();
     }
-    if (isFocused(st, b.id)) {
+    // The selected root outlines its base; hovering shows nothing (Anders, 2026-11-29).
+    if (st.selected === b.id) {
       ctx.globalAlpha = 1;
       ctx.strokeStyle = pal.selection;
-      ctx.lineWidth = st.selected === b.id ? 2 : 1;
+      ctx.lineWidth = 2;
       basePath(ctx, pts);
       ctx.stroke();
     }
@@ -517,6 +518,7 @@ function drawBases(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal
     ctx.strokeText(text, tx, top.y);
     ctx.fillStyle = m.visual === "done" ? pal.textMuted : pal.text;
     ctx.fillText(text, tx, top.y);
+    baseTitles.push({ id: b.id, x0: tx - w / 2 - 3, y0: top.y - 9, x1: tx + w / 2 + 3, y1: top.y + 9 });
   }
   ctx.globalAlpha = 1;
   ctx.lineWidth = 1;
@@ -1236,8 +1238,8 @@ export function edgeEnds(scene: Scene, cam: Camera, id: string): EdgeEnd[] {
   }
   for (const e of model.edges) {
     if (e.type === "parent-child") continue;
-    if (e.from === id) list.push([e.to, routeKey(e.from, e.to), true]);
-    else if (e.to === id) list.push([e.from, routeKey(e.from, e.to), false]);
+    if (e.from === id && !onOwnBase(scene, e.to, m)) list.push([e.to, routeKey(e.from, e.to), true]);
+    else if (e.to === id && !onOwnBase(scene, e.from, m)) list.push([e.from, routeKey(e.from, e.to), false]);
   }
   const c = cam.toScreen(p);
   const out: EdgeEnd[] = [];
