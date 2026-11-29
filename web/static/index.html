@@ -12,19 +12,25 @@
 <div id="blobs" aria-hidden="true"></div>
 <canvas id="graph" aria-label="Issue graph"></canvas>
 <canvas id="overlay" aria-hidden="true"></canvas>
-<div id="toolbar">
-  <span id="search-box">
-    <input id="search" type="search" placeholder="Search  /" title="Search IDs, titles and text (/). Enter opens the top match in the side panel." aria-label="Search the graph" role="combobox" aria-controls="search-results" aria-expanded="false" autocomplete="off" spellcheck="false">
-    <ul id="search-results" role="listbox" hidden></ul>
+<span id="search-box">
+  <input id="search" type="search" placeholder="Search  /" title="Search IDs, titles and text (/). Enter opens the top match in the side panel." aria-label="Search the graph" role="combobox" aria-controls="search-results" aria-expanded="false" autocomplete="off" spellcheck="false">
+  <ul id="search-results" role="listbox" hidden></ul>
+</span>
+<div id="zoombar">
+  <button id="legend-toggle" title="Legend" aria-label="Legend" aria-controls="legend">?</button>
+  <span class="group">
+    <button id="zoom-out" title="Zoom out (−)" aria-label="Zoom out">−</button>
+    <span id="zoom-pips" role="slider" aria-label="Zoom" aria-orientation="horizontal"></span>
+    <button id="zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button>
   </span>
-  <span id="status"></span>
-  <button id="everything" title="Back to the whole graph" hidden>Everything</button>
-  <button id="zoom-out" title="Zoom out (−)" aria-label="Zoom out">−</button>
-  <button id="zoom-in" title="Zoom in (+)" aria-label="Zoom in">+</button>
-  <button id="fit" title="Fit everything (0)">Fit</button>
-  <button id="reorder" title="Have an agent lay out this part of the graph again" hidden>Reorder…</button>
-  <button id="marker" title="Marker: click to leave a note for whoever works on the view (m)" aria-pressed="false" hidden>✎ Note</button>
-  <button id="legend-toggle" title="Legend">?</button>
+  <span class="group">
+    <button id="fit" title="Fit everything (0)">Fit</button>
+  </span>
+  <span class="group">
+    <button id="marker" title="Marker: click to leave a note for whoever works on the view (m)" aria-pressed="false" hidden>✎ Note</button>
+    <button id="everything" title="Back to the whole graph" hidden>Everything</button>
+    <button id="reorder" title="Have an agent lay out this part of the graph again" hidden>Reorder…</button>
+  </span>
 </div>
 <form id="reorder-menu" hidden>
   <div class="title">Reorder the layout of</div>

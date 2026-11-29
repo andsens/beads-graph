@@ -64,25 +64,47 @@ button {
   font: inherit; color: var(--accent-text); background: var(--accent); border: 0; border-radius: 6px;
   padding: 4px 10px; cursor: pointer;
 }
-button.secondary, #toolbar button { color: var(--text); background: transparent; border: 1px solid var(--border); }
+button.secondary { color: var(--text); background: transparent; border: 1px solid var(--border); }
 button:hover { filter: brightness(1.08); }
 button.icon { background: transparent; color: var(--muted); font-size: 18px; line-height: 1; padding: 0 4px; border: 0; }
-#toolbar {
-  position: fixed; top: 10px; left: 10px; display: flex; gap: 6px; align-items: center;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 5px 6px 5px 10px; box-shadow: var(--shadow);
+/* The bar in the lower left (aim-fal.54, zoombar.ts): the legend toggle, − pips +, Fit, then what shows only at
+   times (the dev note marker, Everything, Reorder). Quiet: no shadow, borderless buttons, the surface a little
+   see-through. Groups are split by a thin line; a group with nothing showing goes. */
+#zoombar {
+  position: fixed; left: 10px; bottom: 10px; display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 3px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent); border: 1px solid var(--border); border-radius: 8px;
+  color: var(--muted); user-select: none;
 }
-#toolbar button { min-width: 28px; padding: 2px 8px; }
-#status { color: var(--muted); margin-right: 4px; white-space: nowrap; }
+#zoombar button {
+  color: var(--muted); background: transparent; border: 0; border-radius: 5px; min-width: 22px; height: 22px;
+  padding: 0 5px; line-height: 22px; font-size: 13px;
+}
+#zoombar button:hover { color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent); filter: none; }
+#zoombar #zoom-out, #zoombar #zoom-in { font-size: 15px; }
+#zoombar button[hidden] { display: none; }
+#zoombar button.on { background: var(--accent); color: var(--accent-text); }
+#zoombar button[aria-expanded="true"] { color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); }
+#zoombar .group { display: flex; align-items: center; gap: 2px; padding-left: 4px; margin-left: 2px; border-left: 1px solid var(--border); }
+#zoombar .group:not(:has(> :not([hidden]))) { display: none; }
+#zoom-pips { display: flex; align-items: center; gap: 2px; height: 22px; padding: 0 3px; cursor: pointer; touch-action: none; }
+#zoom-pips .pip { width: 2px; height: 6px; border-radius: 1px; background: var(--border); transition: background 120ms ease, height 120ms ease; }
+#zoom-pips .pip.on { background: color-mix(in srgb, var(--muted) 70%, transparent); }
+#zoom-pips .pip.one { height: 10px; }
+#zoom-pips .pip.here { background: var(--accent); height: 12px; }
+#zoom-pips:hover .pip { height: 8px; }
+#zoom-pips:hover .pip.one { height: 12px; }
+#zoom-pips:hover .pip.here { height: 14px; }
 /* The search box (aim-fal.48) and its dropdown of matches. */
-#search-box { position: relative; display: flex; }
+/* On its own in the upper left since aim-fal.54. */
+#search-box { position: fixed; top: 10px; left: 10px; display: flex; z-index: 6; }
 #search {
-  font: inherit; color: var(--text); background: transparent; border: 1px solid var(--border); border-radius: 6px;
-  padding: 2px 8px; width: 170px; transition: width 150ms ease;
+  font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 4px 10px; width: 190px; box-shadow: var(--shadow); transition: width 150ms ease;
 }
 #search:focus { width: 260px; outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -1px; }
 #search::placeholder { color: var(--muted); }
 #search-results {
-  position: absolute; top: calc(100% + 9px); left: -5px; width: min(440px, calc(100vw - 20px)); margin: 0; padding: 4px;
+  position: absolute; top: calc(100% + 6px); left: 0; width: min(440px, calc(100vw - 20px)); margin: 0; padding: 4px;
   list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); z-index: 6;
 }
 #search-results[hidden] { display: none; }
@@ -106,12 +128,12 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
 #search-results .field { font-style: italic; }
 #search-results mark { background: color-mix(in srgb, var(--me) 30%, transparent); color: inherit; border-radius: 2px; }
 #legend {
-  position: fixed; top: 52px; left: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  position: fixed; bottom: 46px; left: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
   padding: 8px 12px; box-shadow: var(--shadow); display: grid; gap: 3px; max-width: 260px;
 }
 #legend[hidden] { display: none; }
 #reorder-menu {
-  position: fixed; top: 52px; left: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  position: fixed; bottom: 46px; left: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
   padding: 8px 12px; box-shadow: var(--shadow); display: grid; gap: 6px; max-width: 320px; z-index: 5;
 }
 #reorder-menu[hidden] { display: none; }
@@ -220,10 +242,8 @@ body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 2
   flex: 1; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
   padding: 4px 6px; resize: vertical;
 }
-#toolbar button[hidden] { display: none; }
 .sw.act-running { border: 2px solid var(--s-running); border-left-color: transparent; border-right-color: transparent; }
 .sw.act-waiting { border: 2px solid var(--s-waiting); box-shadow: 0 0 0 2px color-mix(in srgb, var(--s-waiting) 35%, transparent); }
-#toolbar button.on { background: var(--accent); color: var(--accent-text); border-color: transparent; }
 #graph.marking { cursor: crosshair !important; }
 .note-box {
   position: fixed; width: 300px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;

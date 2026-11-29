@@ -166,8 +166,12 @@ export function flyPath(p0: [number, number, number], p1: [number, number, numbe
   };
 }
 
+/** The zoom range. */
+export const ZOOM_MIN = 0.03;
+export const ZOOM_MAX = 8;
+
 export function clampZoom(k: number): number {
-  return Math.max(0.03, Math.min(8, k));
+  return Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, k));
 }
 
 export function easeInOut(t: number): number {

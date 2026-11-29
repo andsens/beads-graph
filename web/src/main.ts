@@ -4,6 +4,7 @@ import { Camera, type ViewRect } from "./camera";
 import { Card } from "./card";
 import { Host } from "./host";
 import { Minimap } from "./minimap";
+import { ZOOM_STEP, ZoomBar } from "./zoombar";
 import { buildModel } from "./model";
 import { Panel } from "./panel";
 import { readParams, writeParams, type ViewParams } from "./params";
@@ -57,7 +58,6 @@ applyTheme();
 const host = new Host({
   hello() {
     document.getElementById("reorder")!.hidden = !host.can("reorder");
-    status();
     refreshPanel();
   },
   sessions(list) {
@@ -239,6 +239,7 @@ function activity(): void {
 
 const grid = new BackgroundGrid(document.getElementById("grid")!);
 const minimap = new Minimap(document.getElementById("minimap") as HTMLCanvasElement, cam, () => invalidate());
+const zoomBar = new ZoomBar(document.getElementById("zoom-pips")!, cam, () => invalidate());
 
 function select(id: string | undefined): void {
   // The second click of a double click lands here too: selecting what is selected changes nothing.
@@ -392,7 +393,7 @@ function setView(next: Partial<ViewParams>): Promise<void> {
   return load(true);
 }
 
-/** Why a repo scope opens as everything, while it does; shown in the status line. */
+/** Why a repo scope opens as everything, while it does. */
 let fallback: string | undefined;
 
 /** Why the repo scope of `repo` would show nothing useful: no issue belongs to it, or it is the repository that holds
@@ -407,7 +408,7 @@ async function load(first: boolean): Promise<void> {
     if (params.scope === "repo" && !params.repo) throw new Error("scope=repo needs a repo parameter (owner/name).");
     if (first && params.scope === "repo") {
       // The store's own repo opens as everything, the address following, so the camera and a reload are
-      // everything's too. A repo without issues stays: every node shows dim (aim-fal.28), the status line says why.
+      // everything's too. A repo without issues stays: every node shows dim (aim-fal.28), the view shows it dim.
       fallback = await repoFallback(params.repo!);
       if (fallback) {
         params.scope = "everything";
@@ -435,7 +436,6 @@ async function load(first: boolean): Promise<void> {
       applyView(model, v.inScope, v.faded);
     } else if (repoPart) {
       applyView(model, new Set(repoPart.nodes.map((n) => n.id)));
-      if (repoPart.nodes.length === 0) fallback = `${params.repo} has no issues`;
     }
     scene.setModel(model, false);
     const resume = initial ? takeResume() : undefined;
@@ -462,12 +462,19 @@ async function load(first: boolean): Promise<void> {
     writeParams(params);
     if (state.selected && !scene.model!.nodes.has(state.selected)) state.selected = undefined;
     refreshPanel();
-    status();
+    scopeState();
     showError(undefined);
   } catch (e) {
     showError(e instanceof Error ? e.message : String(e));
   }
   invalidate();
+}
+
+/** The Everything button, and the scope flag the renderer reads. (The status line that also said scope, issue count
+ *  and host went with aim-fal.54.) */
+function scopeState(): void {
+  state.everything = params.scope === "everything";
+  document.getElementById("everything")!.hidden = params.scope === "everything";
 }
 
 function showError(msg: string | undefined): void {
@@ -476,19 +483,7 @@ function showError(msg: string | undefined): void {
   box.textContent = msg ?? "";
 }
 
-function status(): void {
-  const m = scene.model;
-  const parts: string[] = [];
-  const scope = params.scope === "repo" ? `repo ${params.repo ?? "?"}` : params.scope === "idea" ? `idea ${params.id ?? "?"}` : "everything";
-  parts.push(fallback ? `${scope} (${fallback})` : scope);
-  state.everything = params.scope === "everything";
-  // The issues in scope; the rest are drawn dim (aim-fal.28)
-  if (m) parts.push(`${[...m.nodes.values()].filter((n) => !n.dim).length} issues`);
-  parts.push(host.embedded ? (host.name ? `host: ${host.name}` : "host: waiting…") : "read-only");
-  if (reorderNote && performance.now() < reorderNote.until) parts.push(reorderNote.text);
-  document.getElementById("status")!.textContent = parts.join(" · ");
-  document.getElementById("everything")!.hidden = params.scope === "everything";
-}
+
 
 // --- Canvas size and input -------------------------------------------------------------------------------
 
@@ -753,10 +748,10 @@ window.addEventListener("keydown", (e) => {
   switch (e.key) {
     case "+":
     case "=":
-      cam.zoomAt(c.x, c.y, 1.25);
+      cam.zoomAt(c.x, c.y, ZOOM_STEP);
       break;
     case "-":
-      cam.zoomAt(c.x, c.y, 0.8);
+      cam.zoomAt(c.x, c.y, 1 / ZOOM_STEP);
       break;
     case "0":
       fitAll();
@@ -792,11 +787,11 @@ window.addEventListener("keydown", (e) => {
 });
 
 document.getElementById("zoom-in")!.addEventListener("click", () => {
-  cam.zoomAt(cam.width / 2, cam.height / 2, 1.25);
+  cam.zoomAt(cam.width / 2, cam.height / 2, ZOOM_STEP);
   invalidate();
 });
 document.getElementById("zoom-out")!.addEventListener("click", () => {
-  cam.zoomAt(cam.width / 2, cam.height / 2, 0.8);
+  cam.zoomAt(cam.width / 2, cam.height / 2, 1 / ZOOM_STEP);
   invalidate();
 });
 document.getElementById("fit")!.addEventListener("click", () => fitAll());
@@ -855,7 +850,6 @@ async function loadDev(): Promise<void> {
 // selected node with its descendants, and everything.
 
 const reorderMenu = document.getElementById("reorder-menu") as HTMLFormElement;
-let reorderNote: { text: string; until: number } | undefined;
 
 function reorderScopes(): { scope: string; label: string }[] {
   const out: { scope: string; label: string }[] = [];
@@ -898,14 +892,12 @@ reorderMenu.addEventListener("submit", (e) => {
   if (!scope) return;
   host.reorder(scope);
   // The agent shows up in the host; its placements move the nodes here as they land.
-  reorderNote = { text: "reorder started", until: performance.now() + 10_000 };
-  status();
-  window.setTimeout(status, 10_100);
 });
 
 document.getElementById("legend-toggle")!.addEventListener("click", () => {
   const l = document.getElementById("legend")!;
   l.hidden = !l.hidden;
+  document.getElementById("legend-toggle")!.setAttribute("aria-expanded", String(!l.hidden));
 });
 
 // --- Frame loop ------------------------------------------------------------------------------------------
@@ -987,6 +979,7 @@ function frame(now: number): void {
   if (cam.x !== lastCam.x || cam.y !== lastCam.y || cam.k !== lastCam.k) {
     lastCam = { x: cam.x, y: cam.y, k: cam.k };
     lastCamMove = now;
+    zoomBar.update();
     scheduleCameraSave();
     window.clearTimeout(settleTimer);
     settleTimer = window.setTimeout(invalidate, MOTION_SETTLE);
@@ -1051,7 +1044,7 @@ function takeResume(): Resume | undefined {
   }
 }
 
-status();
+scopeState();
 void load(true).finally(() => {
   void loadDev();
   watchEvents(
