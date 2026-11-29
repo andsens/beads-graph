@@ -49,7 +49,7 @@ export const palettes: Record<ThemeMode, Palette> = {
     deferredStroke: "#8a909b",
     me: "#ea580c",
     selection: "#111827",
-    session: { running: "#16a34a", waiting: "#ea580c", idle: "#9ca3af", failed: "#dc2626", done: "#64748b" },
+    session: { running: "#16a34a", waiting: "#ea580c", idle: "#9ca3af", failed: "#dc2626", done: "#2563eb" },
     minimapView: "rgba(37,99,235,0.18)",
   },
   dark: {
@@ -72,7 +72,7 @@ export const palettes: Record<ThemeMode, Palette> = {
     deferredStroke: "#7f8693",
     me: "#fb923c",
     selection: "#f9fafb",
-    session: { running: "#4ade80", waiting: "#fb923c", idle: "#6b7280", failed: "#f87171", done: "#94a3b8" },
+    session: { running: "#4ade80", waiting: "#fb923c", idle: "#6b7280", failed: "#f87171", done: "#60a5fa" },
     minimapView: "rgba(96,165,250,0.20)",
   },
 };

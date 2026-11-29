@@ -560,6 +560,19 @@ function drawSessionBadge(ctx: CanvasRenderingContext2D, c: Point, r: number, se
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(label, x, y + 0.5);
+  } else if (top.state === "done") {
+    // A check mark: the session finished (blue, apart from idle grey).
+    ctx.strokeStyle = pal.bg;
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(x - 3, y);
+    ctx.lineTo(x - 0.8, y + 2.3);
+    ctx.lineTo(x + 3, y - 2.5);
+    ctx.stroke();
+    ctx.lineCap = "butt";
+    ctx.lineJoin = "miter";
   } else {
     // A play mark: a session works here.
     ctx.beginPath();
