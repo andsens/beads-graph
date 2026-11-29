@@ -396,16 +396,19 @@ fn tools() -> Value {
     from the subject matter, what the idea and its children are about (layout_read with `subtree` gives their \
     titles), never the name in letters. Draw one simple pictogram: `viewBox=\"0 0 64 64\"`, a few bold filled \
     shapes (paths, circles, rects) that still read when small, in one or two strong colours that suit the subject; \
-    no text, gradients, filters, images or links; at most 12 kB. With it, `color`: the colour of the base, \
-    `#rrggbb`, chosen with the icon to suit the subject (usually the icon's main colour); the view fills the base with \
-    it faintly in both themes, so pick a clear, saturated colour, distinct from the neighbouring projects. Setting it \
-    again replaces both; `svg` empty drops both.",
+    no text, gradients, filters, images or links; at most 12 kB. With it, two colours that go together, chosen with \
+    the icon to suit the subject: `color`, the colour of the base, `#rrggbb` (usually the icon's main colour); the \
+    view fills the base with it faintly in both themes, so pick a clear, saturated colour, distinct from the \
+    neighbouring projects; and `accent`, `#rrggbb`, a second colour that sets it off (a contrasting or complementary \
+    hue, as teal with amber), which the view uses for details of the base. The icon may use both. Setting it again \
+    replaces all three; `svg` empty drops them.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "id": {"type": "string", "description": "The idea's issue ID"},
                     "svg": {"type": "string", "description": "The icon: one <svg> element with a viewBox"},
-                    "color": {"type": "string", "description": "The base colour, #rrggbb"}
+                    "color": {"type": "string", "description": "The base colour, #rrggbb"},
+                    "accent": {"type": "string", "description": "The accent colour that goes with the base colour, #rrggbb"}
                 },
                 "required": ["id"]
             },
@@ -793,15 +796,17 @@ struct IconArgs {
     svg: Option<String>,
     #[serde(default)]
     color: Option<String>,
+    #[serde(default)]
+    accent: Option<String>,
 }
 
 /// A base colour as the core stores it: `#rrggbb`, lower case
-fn check_color(c: &str) -> Result<String, String> {
+fn check_color(field: &str, c: &str) -> Result<String, String> {
     let hex = c.strip_prefix('#').unwrap_or("");
     if hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
         Ok(format!("#{}", hex.to_ascii_lowercase()))
     } else {
-        Err(format!("color: #rrggbb, e.g. #2a9d8f (is {c:?})"))
+        Err(format!("{field}: #rrggbb, e.g. #2a9d8f (is {c:?})"))
     }
 }
 
@@ -1393,10 +1398,14 @@ where
             };
             let color = match a.color.as_deref().map(str::trim) {
                 None | Some("") => None,
-                Some(c) => Some(check_color(c).map_err(Failure::Tool)?),
+                Some(c) => Some(check_color("color", c).map_err(Failure::Tool)?),
+            };
+            let accent = match a.accent.as_deref().map(str::trim) {
+                None | Some("") => None,
+                Some(c) => Some(check_color("accent", c).map_err(Failure::Tool)?),
             };
             let set = svg.is_some();
-            if s.layout.store_icon(&a.id, svg, color).await? {
+            if s.layout.store_icon(&a.id, svg, color, accent).await? {
                 s.icons_changed(&a.id);
             }
             Ok(Answer::Json(if set {

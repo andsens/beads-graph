@@ -389,8 +389,9 @@ async function applyBases(): Promise<void> {
 // Project icons: SVG text from the core, decoded once into images; again after every `event: icons`.
 const iconText = new Map<string, string>();
 async function applyIcons(): Promise<void> {
-  const { icons, colors } = await fetchIcons();
+  const { icons, colors, accents } = await fetchIcons();
   scene.baseColors = colors;
+  scene.baseAccents = accents;
   for (const id of [...scene.icons.keys()]) if (!icons.has(id)) scene.icons.delete(id);
   for (const [id, svg] of icons) {
     if (iconText.get(id) === svg && scene.icons.has(id)) continue;

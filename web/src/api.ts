@@ -144,22 +144,23 @@ export async function fetchBases(): Promise<Base[]> {
   }
 }
 
-/** The project icons (aim-fal.46): root ID to SVG text, and root ID to the base colour (`#rrggbb`) chosen with
- *  the icon; empty when the core can't say. */
-export async function fetchIcons(): Promise<{ icons: Map<string, string>; colors: Map<string, string> }> {
+/** The project icons (aim-fal.46): root ID to SVG text, root ID to the base colour (`#rrggbb`) chosen with the icon,
+ *  and root ID to its accent colour (`#rrggbb`, none for icons drawn before accents); empty when the core can't say. */
+export async function fetchIcons(): Promise<{ icons: Map<string, string>; colors: Map<string, string>; accents: Map<string, string> }> {
   const strings = (v: unknown, ok: (s: string) => boolean = () => true) =>
     new Map(
       v && typeof v === "object"
         ? Object.entries(v as Record<string, unknown>).filter((e): e is [string, string] => typeof e[1] === "string" && ok(e[1]))
         : [],
     );
+  const hex = (c: string) => /^#[0-9a-f]{6}$/i.test(c);
   try {
     const res = await fetch("api/icons");
-    if (!res.ok) return { icons: new Map(), colors: new Map() };
-    const body = (await res.json()) as { icons?: unknown; colors?: unknown };
-    return { icons: strings(body.icons), colors: strings(body.colors, (c) => /^#[0-9a-f]{6}$/i.test(c)) };
+    if (!res.ok) return { icons: new Map(), colors: new Map(), accents: new Map() };
+    const body = (await res.json()) as { icons?: unknown; colors?: unknown; accents?: unknown };
+    return { icons: strings(body.icons), colors: strings(body.colors, hex), accents: strings(body.accents, hex) };
   } catch {
-    return { icons: new Map(), colors: new Map() };
+    return { icons: new Map(), colors: new Map(), accents: new Map() };
   }
 }
 

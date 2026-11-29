@@ -551,6 +551,11 @@ const BASE_FILL_LIGHT = 0.1;
 const BASE_FILL_DARK = 0.13;
 const BASE_STROKE_LIGHT = 0.35;
 const BASE_STROKE_DARK = 0.4;
+/** The rim of a base in its accent colour (Anders, 2026-11-30: "Could we have it decide on base and accent color?!"),
+ *  by theme, and its width in CSS pixels: a little stronger than a plain border, so the pair reads together. */
+const BASE_ACCENT_LIGHT = 0.6;
+const BASE_ACCENT_DARK = 0.65;
+const BASE_ACCENT_WIDTH = 1.5;
 const BASE_FONT = "600 12px system-ui, sans-serif";
 
 /** Traces a base outline on screen as a smooth closed curve: quadratic pieces through the midpoints of its sides. */
@@ -595,8 +600,14 @@ function drawBases(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal
     const dark = pal === palettes.dark;
     ctx.fillStyle = color ? withAlpha(color, dark ? BASE_FILL_DARK : BASE_FILL_LIGHT) : pal.baseFill;
     ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = color ? withAlpha(color, dark ? BASE_STROKE_DARK : BASE_STROKE_LIGHT) : pal.baseStroke;
+    // The rim in the accent colour where the icon came with one, else in the base colour.
+    const accent = color && scene.baseAccents.get(b.id);
+    ctx.lineWidth = accent ? BASE_ACCENT_WIDTH : 1;
+    ctx.strokeStyle = accent
+      ? withAlpha(accent, dark ? BASE_ACCENT_DARK : BASE_ACCENT_LIGHT)
+      : color
+        ? withAlpha(color, dark ? BASE_STROKE_DARK : BASE_STROKE_LIGHT)
+        : pal.baseStroke;
     ctx.stroke();
     const icon = scene.icons.get(b.id);
     if (icon && x1 - x0 > 24) {

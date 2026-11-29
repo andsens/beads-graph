@@ -1712,7 +1712,14 @@ async fn bases_push_their_neighbours_and_carry_icons() {
     let (err, r) = tool(
         &app,
         "graph_icon_set",
-        serde_json::json!({"id": a.clone(), "svg": svg, "color": "#2A9D8F"}),
+        serde_json::json!({"id": a.clone(), "svg": svg, "color": "#2a9d8f", "accent": "amber"}),
+    )
+    .await;
+    assert!(err, "{r}");
+    let (err, r) = tool(
+        &app,
+        "graph_icon_set",
+        serde_json::json!({"id": a.clone(), "svg": svg, "color": "#2A9D8F", "accent": "#E9A23B"}),
     )
     .await;
     assert!(!err, "{r}");
@@ -1728,5 +1735,13 @@ data: {{"id":"{a}"}}"#
     let icons: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(icons["icons"][&a], svg);
     assert_eq!(icons["colors"][&a], "#2a9d8f");
+    assert_eq!(icons["accents"][&a], "#e9a23b");
     assert_eq!(icons["missing"], serde_json::json!([b]));
+    // Set again without an accent (as icons drawn before it): the accent goes, the icon and colour stay
+    let (err, r) = tool(&app, "graph_icon_set", serde_json::json!({"id": a.clone(), "svg": svg, "color": "#2a9d8f"})).await;
+    assert!(!err, "{r}");
+    let (_, body) = get(&app, "/api/icons").await;
+    let icons: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(icons["colors"][&a], "#2a9d8f");
+    assert!(icons["accents"].get(&a).is_none(), "{icons}");
 }

@@ -80,7 +80,7 @@ bridge that starts it can read the URL.
 | `PATCH /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": true}, "<id>": null}, "routes": {"<from> <to>": [{"x": 0.0, "y": 0.0}], "<from> <to>": null}}`, either part optional; sets the positions and routes named, drops those given as `null` (a route also as `[]`), keeps the rest; routes follow their ends (below) |
 | `GET /api/sections` | `{"sections": [{"id": "<name>", "label": "…", "scheme": "…", "ids": ["<id>", …]}]}`: the sections placers defined (below), in the order they were first set |
 | `GET /api/bases` | `{"bases": [{"id": "<root>", "title": "…", "outline": [[0.0, 0.0], …], "nodes": 12}]}`: the project bases (below) as the layout has them now, in graph order; `outline` a closed polygon in layout units, `nodes` how many placed nodes are on it |
-| `GET /api/icons` | `{"icons": {"<root>": "<svg …>…</svg>"}, "colors": {"<root>": "#rrggbb"}, "missing": ["<root>", …]}`: the stored project icons and the base colours chosen with them (below), and the project roots without an icon, in graph order |
+| `GET /api/icons` | `{"icons": {"<root>": "<svg …>…</svg>"}, "colors": {"<root>": "#rrggbb"}, "accents": {"<root>": "#rrggbb"}, "missing": ["<root>", …]}`: the stored project icons, the base colours and the accent colours chosen with them (below; icons set before accents have none), and the project roots without an icon, in graph order |
 | `GET /api/highlights` | `{"highlights": [<the data of event: highlight>, …]}`: the highlights still showing, oldest first, each with the `seconds` it has left and `"held": true` while its countdown waits (section 6); kept in memory only, so a view that opens later shows them too |
 | `POST /api/highlights/countdown` | `{"run": true}`: the user is active on a view, every held highlight counts down from what it has left; `{"run": false}`: the user points at the log, every highlight counting down holds where it is (section 6); `204` |
 | `DELETE /api/highlights` | drops every highlight (the log's `Clear all`, section 6) and sends `event: highlight` with their IDs in `clear` (none when none showed); `204` |
@@ -182,7 +182,9 @@ The moves are part of the write: one `PATCH` with one `event: layout`; routes in
 between it and the rest are dropped (section 2).
 
 Project icons (aim-fal.46, aim-cxzq): one SVG per root (an issue at the top of a tree), and with it the colour of the
-base (`#rrggbb`, Anders, 2026-11-29: the icon model picks it), stored by the core in a file beside the layout
+base (`#rrggbb`, Anders, 2026-11-29: the icon model picks it) and an accent colour that goes with it (`#rrggbb`,
+Anders, 2026-11-30: "Could we have it decide on base and accent color?!"; the icon may use both, the view draws the
+rim of the base in it), stored by the core in a file beside the layout
 (`<layout>.icons.json`), set and dropped only through `graph_icon_set` (section 6). The core
 accepts one `<svg>` element with a viewBox, at most 12 kB, without scripts, event handlers, foreign objects, images,
 entities or links outside the file. The view shows it as an image (which runs and loads nothing) on the project's
@@ -367,8 +369,8 @@ couldn't apply in its report.
 Icon agents (aim-fal.46): when its icon model is set (a host setting, `provider/model` of a small model, empty by
 default), the host follows the core's projects without an icon (`GET /api/icons` when it connects, 20 s after a burst
 of `event: graph`, every 10 minutes) and starts one agent for the first five of them, one at a time, with a fixed
-prompt: read each idea's subtree titles (`layout_read`), draw its icon and choose its base colour, set both with
-`graph_icon_set`. In Paseo it
+prompt: read each idea's subtree titles (`layout_read`), draw its icon and choose its base and accent colours, set all
+three with `graph_icon_set`. In Paseo it
 carries the placer label `beads-graph.placer` with `icons`, in the core's workspace, with the core's MCP server as for
 a placer.
 
@@ -517,7 +519,7 @@ check and the render the second.
 
 | `layout_section_set` (on hold, not offered) | `id`, `label`, `scheme` (each some text), `ids` (issue IDs, at least one) | creates the section, or replaces the one with that `id` whole; duplicate IDs count once; `set` (the `id`) and `sections`: every stored section with `id`, `label`, `scheme` and `nodes` (a count) |
 | `layout_section_clear` (on hold, not offered) | `ids` (section IDs) | drops those sections, the nodes stay where they are; `cleared`, `missing` (named but not stored) and `sections` as for a set |
-| `graph_icon_set` | `id` (an issue at the top of a tree), `svg` (one `<svg>` element; empty or left out drops the icon and its colour), `color` (the base colour, `#rrggbb`; left out: none) | stores the project icon and base colour (section 2) and sends `event: icons`; `set` or `cleared` (the ID). An ID with a parent, an SVG or a colour the core refuses, is a tool error saying why |
+| `graph_icon_set` | `id` (an issue at the top of a tree), `svg` (one `<svg>` element; empty or left out drops the icon and its colours), `color` (the base colour, `#rrggbb`; left out: none), `accent` (the accent colour, `#rrggbb`; left out: none) | stores the project icon and its colours (section 2) and sends `event: icons`; `set` or `cleared` (the ID). An ID with a parent, an SVG or a colour the core refuses, is a tool error saying why |
 | `layout_unplaced` | — | `unplaced`: the unplaced nodes with `id`, `title`, `type`, `parent`, and `x`, `y` where the core put them |
 | `graph_highlight` | `ids` (issue IDs, at most 400) and/or `region` (`{x0, y0, x1, y1}`), `label` (optional, at most 20 characters, Anders, aim-fal.47), `from` (who highlights, at most 40), `seconds` (5 to 3600, default 30, Anders, aim-fal.47); or `clear`: `true`, or a list of highlight IDs | sends `event: highlight` (below) and keeps it for `seconds` once Anders is active, beside the agent's other highlights; `id`, `highlighted` (a count), `box`, `seconds`, and `unplaced` (named nodes without a position), left out when none; `clear: true` drops every highlight of the agent, `clear` with IDs those of the agent with these IDs (Anders, aim-fal.47); it answers `cleared`, their IDs, and with IDs `missing`, those named that showed no highlight of the agent, left out when none. Neither IDs nor a region, an ID not in the graph, or nothing placed to frame is a tool error. Changes nothing in the graph or the layout |
 

@@ -202,6 +202,10 @@ pub struct Icons {
     /// The base colour chosen with each icon, `#rrggbb` (Anders, 2026-11-29: the icon model picks it)
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub colors: BTreeMap<String, String>,
+    /// The accent colour chosen with the base colour, `#rrggbb` (Anders, 2026-11-30: "Could we have it decide on
+    /// base and accent color?!"); icons set before it have none
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub accents: BTreeMap<String, String>,
 }
 
 /// The body of `GET` and `PUT /api/camera`: the layout point at the centre of the canvas, and CSS pixels per layout
@@ -367,28 +371,33 @@ impl LayoutStore {
         }
     }
 
-    /// Sets the icon of `id` and its base colour (`None` drops both, and a colour of `None` drops the colour);
-    /// answers whether anything changed
+    /// Sets the icon of `id`, its base colour and its accent colour (`None` for the SVG drops all three; a colour of
+    /// `None` drops that colour); answers whether anything changed
     pub async fn store_icon(
         &self,
         id: &str,
         svg: Option<String>,
         color: Option<String>,
+        accent: Option<String>,
     ) -> Result<bool> {
         let mut icons = self.icons().await?;
         let _guard = self.lock.lock().await;
+        let put = |map: &mut BTreeMap<String, String>, value: Option<String>| match value {
+            Some(v) => map.insert(id.to_string(), v.clone()).as_ref() != Some(&v),
+            None => map.remove(id).is_some(),
+        };
         let changed = match svg {
             Some(svg) => {
-                let a = icons.icons.insert(id.to_string(), svg.clone()).as_ref() != Some(&svg);
-                let b = match color {
-                    Some(c) => icons.colors.insert(id.to_string(), c.clone()).as_ref() != Some(&c),
-                    None => icons.colors.remove(id).is_some(),
-                };
-                a || b
+                let a = put(&mut icons.icons, Some(svg));
+                let b = put(&mut icons.colors, color);
+                let c = put(&mut icons.accents, accent);
+                a || b || c
             }
             None => {
-                let a = icons.icons.remove(id).is_some();
-                icons.colors.remove(id).is_some() || a
+                let a = put(&mut icons.icons, None);
+                let b = put(&mut icons.colors, None);
+                let c = put(&mut icons.accents, None);
+                a || b || c
             }
         };
         if changed {
@@ -1167,7 +1176,7 @@ where
         .filter(|id| shape.is_base(id) && !icons.icons.contains_key(*id))
         .collect();
     Ok(Json(
-        serde_json::json!({ "icons": icons.icons, "colors": icons.colors, "missing": missing }),
+        serde_json::json!({ "icons": icons.icons, "colors": icons.colors, "accents": icons.accents, "missing": missing }),
     ))
 }
 

@@ -22,6 +22,8 @@ export class Scene {
   icons = new Map<string, HTMLImageElement>();
   /** The base colours chosen with the icons, `#rrggbb`, by root ID. */
   baseColors = new Map<string, string>();
+  /** The accent colours chosen with them, `#rrggbb`, by root ID (Anders, 2026-11-30); icons drawn before have none. */
+  baseAccents = new Map<string, string>();
 
   setBases(list: Base[]): void {
     this.bases = list;
