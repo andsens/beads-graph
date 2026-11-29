@@ -136,18 +136,19 @@ export interface StartInput {
 }
 
 /**
- * The agent config of the settings: `provider` is `provider/model` or a provider alone. The SDK's
- * create takes them apart (`AgentSessionConfig.provider` and `.model`); only Paseo's MCP tools
- * split a `provider/model` string themselves.
+ * The agent config of the settings. `provider` goes to the SDK whole: its create takes
+ * `provider/model` and splits it itself (parseProviderModel in @getpaseo/client 0.18.0), and
+ * refuses a provider without a model.
  */
-export function agentConfig(settings: BridgeSettings): { provider: string; model?: string; modeId?: string } {
-  const value = settings.provider.trim();
-  if (!value) throw new Error("No provider set for new sessions (beads-graph settings).");
-  const slash = value.indexOf("/");
-  const provider = slash > 0 ? value.slice(0, slash).trim() : value;
-  const model = slash > 0 ? value.slice(slash + 1).trim() : "";
+export function agentConfig(settings: BridgeSettings): { provider: string; modeId?: string } {
+  const provider = settings.provider.trim();
+  if (!provider) throw new Error("No provider set for new sessions (beads-graph settings).");
+  const slash = provider.indexOf("/");
+  if (slash <= 0 || slash === provider.length - 1) {
+    throw new Error(`beads-graph settings: provider must be provider/model, e.g. claude/claude-sonnet-5-5 (is "${provider}")`);
+  }
   const mode = settings.modeId.trim();
-  return { provider, ...(model ? { model } : {}), ...(mode ? { modeId: mode } : {}) };
+  return { provider, ...(mode ? { modeId: mode } : {}) };
 }
 
 /** Starts an agent on a node, its node ID in its label. Returns the agent ID. */

@@ -207,7 +207,7 @@ describe("startSession", () => {
     const id = await startSession(fake.paseo, settings, { nodeId: "aim-fal.4", workspaceId: "w1" });
     expect(id).toBe("ws-agent");
     expect(fake.workspaceCreate).toHaveBeenCalledWith({
-      config: { provider: "claude", model: "opus" },
+      config: { provider: "claude/opus" },
       title: "aim-fal.4",
       prompt: firstPrompt("aim-fal.4"),
       labels: { [NODE_LABEL]: "aim-fal.4" },
@@ -224,7 +224,7 @@ describe("startSession", () => {
     expect(fake.create).toHaveBeenCalledWith(
       expect.objectContaining({
         cwd: "/repo",
-        config: { provider: "claude", model: "opus", modeId: "bypassPermissions" },
+        config: { provider: "claude/opus", modeId: "bypassPermissions" },
       }),
     );
   });
@@ -248,9 +248,10 @@ describe("sendMessage", () => {
 
 describe("agentConfig", () => {
   const base = { provider: "", modeId: "", viewUrl: "", binary: "", db: "" };
-  it("splits provider/model, as the SDK takes them apart", () => {
-    expect(agentConfig({ ...base, provider: "claude/claude-sonnet-5-5" })).toEqual({ provider: "claude", model: "claude-sonnet-5-5" });
-    expect(agentConfig({ ...base, provider: " codex ", modeId: "auto" })).toEqual({ provider: "codex", modeId: "auto" });
+  it("passes provider/model whole, as the SDK splits it", () => {
+    expect(agentConfig({ ...base, provider: " claude/claude-sonnet-5-5 " })).toEqual({ provider: "claude/claude-sonnet-5-5" });
+    expect(agentConfig({ ...base, provider: "codex/gpt", modeId: "auto" })).toEqual({ provider: "codex/gpt", modeId: "auto" });
     expect(() => agentConfig(base)).toThrow(/provider/);
+    expect(() => agentConfig({ ...base, provider: "claude" })).toThrow(/provider\/model/);
   });
 });
