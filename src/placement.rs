@@ -300,6 +300,8 @@ pub struct Query {
     pub around: Option<(String, usize)>,
     /// A node and its descendants (through `parent`): the idea scope
     pub subtree: Option<String>,
+    /// Every node: the everything scope
+    pub all: bool,
     /// The part of the graph that belongs to a repository (`owner/name`), as `GET /api/graph?repo=` has it
     pub repo: Option<String>,
     pub region: Option<Region>,
@@ -333,6 +335,11 @@ pub fn select(shape: &Shape, layout: &Layout, q: &Query) -> Result<Vec<String>, 
     if let Some((id, depth)) = &q.around {
         for id in shape.around(id, *depth) {
             add(id, &mut out);
+        }
+    }
+    if q.all {
+        for id in shape.ids() {
+            add(id.to_string(), &mut out);
         }
     }
     if let Some(id) = &q.subtree {

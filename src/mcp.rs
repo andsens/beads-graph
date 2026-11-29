@@ -78,6 +78,7 @@ fn tools() -> Value {
                     "around": {"type": "string", "description": "An issue ID: it and its neighbours"},
                     "subtree": {"type": "string", "description": "An issue ID: it and its descendants (an idea's scope)"},
                     "repo": {"type": "string", "description": "owner/name: the nodes that belong to that repository"},
+                    "all": {"type": "boolean", "description": "Every node in the graph (too many for layout_read; for layout_metrics)"},
                     "depth": {"type": "integer", "minimum": 0, "maximum": 6, "description": "How many edges out from `around` (default 1)"},
                     "region": {
                         "type": "object",
@@ -152,6 +153,7 @@ fn tools() -> Value {
                     "around": {"type": "string", "description": "An issue ID: it and its neighbours"},
                     "subtree": {"type": "string", "description": "An issue ID: it and its descendants (an idea's scope)"},
                     "repo": {"type": "string", "description": "owner/name: the nodes that belong to that repository"},
+                    "all": {"type": "boolean", "description": "Every node in the graph (too many for layout_read; for layout_metrics)"},
                     "depth": {"type": "integer", "minimum": 0, "maximum": 6, "description": "How many edges out from `around` (default 1)"},
                     "region": {
                         "type": "object",
@@ -182,6 +184,7 @@ fn tools() -> Value {
                     "around": {"type": "string", "description": "An issue ID: it and its neighbours"},
                     "subtree": {"type": "string", "description": "An issue ID: it and its descendants (an idea's scope)"},
                     "repo": {"type": "string", "description": "owner/name: the nodes that belong to that repository"},
+                    "all": {"type": "boolean", "description": "Every node in the graph (too many for layout_read; for layout_metrics)"},
                     "depth": {"type": "integer", "minimum": 0, "maximum": 6, "description": "How many edges out from `around` (default 1)"},
                     "region": {
                         "type": "object",
@@ -383,6 +386,8 @@ struct ReadArgs {
     depth: Option<usize>,
     subtree: Option<String>,
     repo: Option<String>,
+    #[serde(default)]
+    all: bool,
     region: Option<RegionArg>,
     margin: Option<f64>,
 }
@@ -446,10 +451,11 @@ async fn selection<T>(
         && a.around.is_none()
         && a.subtree.is_none()
         && a.repo.is_none()
+        && !a.all
         && region.is_none()
     {
         return Err(Failure::Tool(
-            "name the nodes: ids, around, subtree, repo or region".into(),
+            "name the nodes: ids, around, subtree, repo, all or region".into(),
         ));
     }
     if a.depth.is_some_and(|d| d > 6) {
@@ -460,6 +466,7 @@ async fn selection<T>(
         ids: a.ids,
         around: a.around.map(|id| (id, a.depth.unwrap_or(1))),
         subtree: a.subtree,
+        all: a.all,
         repo: a.repo.filter(|r| !r.is_empty()),
         region,
         margin,
