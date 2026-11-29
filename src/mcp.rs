@@ -41,11 +41,7 @@ may use several schemes in different sections. Radial is one scheme among many (
 Sections. A section is a part of a tree that reads as one subject: a parent with its children, a blocks chain and \
 what hangs off it, the issues of one repo, a cluster of loose ideas. A small tree is one section; a big one has \
 several, usually one per child epic or feature, plus one for the loose leaves of the root. Give each section its \
-own area, with clear space between it and the next. Record each section with layout_section_set: an `id` that \
-starts with the root issue (`aim-fal/core`), a short `label` naming its subject, the `scheme` (spine, timeline, \
-lanes, tree, layered, matrix, decision-column, decision-tree, clusters, hub) and its node `ids`. The view draws it \
-as a framed box with the label. layout_read answers with the sections of the nodes it names; when you change the \
-sections of a tree, clear the ones that no longer fit with layout_section_clear.
+own area, with clear space between it and the next.
 
 The catalogue. Each entry gives the signals that call for it and its geometry. Signals to read: the type mix \
 (epics, features, tasks, decisions), how many `blocks` edges there are and whether they form one chain or a \
@@ -90,7 +86,7 @@ How to reorder a tree:
 a. Read it (layout_read with its subtree, layout_metrics for the numbers before).
 b. Work out the sections and pick a scheme for each from its signals.
 c. Place section by section: work out the positions for the scheme, place them with layout_place, and fix what \
-the checks report; record the section with layout_section_set. Then arrange the sections relative to each other, \
+the checks report. Then arrange the sections relative to each other, \
 and route the edges that still cross a group or each other (rule 8).
 d. Measure again, and report per section: its nodes (or its top node), the scheme and the reason for it, then the \
 overlaps and crossings before and after.
@@ -110,7 +106,7 @@ on. Put groups with many edges between them next to each other. An edge that has
 not through it: route it (rule 8).
 6. When you place new nodes (not when you reorder), leave what is already placed where it is. A new node goes into \
 the free space of its section where the section's scheme puts it: the next step of a timeline, a new row of a \
-tree, its lane; add it to the section's ids with layout_section_set. The core already put each new node beside its parent by a simple rule; layout_unplaced lists them, \
+tree, its lane. The core already put each new node beside its parent by a simple rule; layout_unplaced lists them, \
 and they stay unplaced until you place or move them. If there's no room, move the section's nodes apart a little \
 rather than piling up; leave other sections alone. A reorder may move every node of the scope it was given.
 7. Roots (issues without a parent) with their trees are islands. Keep islands apart from each other by at least \
