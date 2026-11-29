@@ -763,8 +763,8 @@ function frame(now: number): void {
   const sceneDirty = dirty || camMoving || sceneMoving;
   const dpr = window.devicePixelRatio || 1;
   const pal = palettes[theme()];
-  // The scene only when something changed. While the camera moves the frame is a lighter one (dashes and minor
-  // labels cost most of a frame at 1300 nodes); MOTION_SETTLE after it stops comes the full one.
+  // The scene only when something changed. While the camera moves the frame is a lighter one (no dashes);
+  // MOTION_SETTLE after it stops comes the full one.
   if (cam.x !== lastCam.x || cam.y !== lastCam.y || cam.k !== lastCam.k) {
     lastCam = { x: cam.x, y: cam.y, k: cam.k };
     lastCamMove = now;

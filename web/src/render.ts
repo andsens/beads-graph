@@ -13,8 +13,7 @@ export interface RenderState {
   /** Node to pulse after a focus, with the time the pulse started. */
   pulse?: { id: string; start: number };
   sessions: Map<string, Session[]>;
-  /** The camera is moving: draw a lighter frame (no dashes, only the most important labels); a full one
-   *  follows when it stops. */
+  /** The camera is moving: draw a lighter frame (no dashes); a full one follows when it stops. */
   moving?: boolean;
   /** Where placers look (aim-fal.34). */
   attention?: Attention;
@@ -609,8 +608,8 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.roundRect(x, y, w, h, r);
 }
 
+/** The order labels claim room in, and their style; the selected and hovered node go first whatever this says. */
 function labelPriority(m: ModelNode, st: RenderState): number {
-  if (st.selected === m.node.id || st.hovered === m.node.id) return 0;
   if (m.faded) return 9;
   if (!m.parent && !m.satelliteOf && m.children.length > 0) return 1;
   if (st.sessions.has(m.node.id) || m.waitsOnMe) return 2;
@@ -639,7 +638,7 @@ function textWidth(ctx: CanvasRenderingContext2D, font: string, text: string): n
 
 function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState, scr: Map<string, Point>): void {
   const model = scene.model!;
-  const candidates: { m: ModelNode; pri: number; c: Point }[] = [];
+  const candidates: { m: ModelNode; pri: number; focus: boolean; c: Point }[] = [];
   for (const id of scene.drawOrder()) {
     const m = model.nodes.get(id)!;
     // Out of scope: no label, unless it is the selected node
@@ -649,12 +648,11 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
     const pri = labelPriority(m, st);
     const r = nodeRadius(m) * cam.k;
     // Level of detail: the closer you zoom, the more labels show.
-    const show = st.moving
-      ? pri <= 1 && (pri === 0 || cam.k > 0.12)
-      : pri === 0 || (pri === 1 && cam.k > 0.12) || (pri <= 4 && r >= 4) || r >= 6.5 || (m.satelliteOf && r >= 3.5);
-    if (show) candidates.push({ m, pri, c });
+    const focus = isFocused(st, id);
+    const show = focus || (pri === 1 && cam.k > 0.12) || (pri <= 4 && r >= 4) || r >= 6.5 || (m.satelliteOf && r >= 3.5);
+    if (show) candidates.push({ m, pri, focus, c });
   }
-  candidates.sort((a, b) => a.pri - b.pri);
+  candidates.sort((a, b) => Number(b.focus) - Number(a.focus) || a.pri - b.pri);
   // Placed label boxes on a grid of 64 px cells, so a collision test looks at neighbours only.
   const CELL = 64;
   const grid = new Map<number, [number, number, number, number][]>();
@@ -663,33 +661,41 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
       for (let cy = Math.floor(b[1] / CELL); cy <= Math.floor(b[3] / CELL); cy++) if (f((cx + 1000) * 4096 + cy + 1000)) return true;
     return false;
   };
-  ctx.textAlign = "center";
   ctx.textBaseline = "top";
   ctx.lineWidth = 3;
   ctx.lineJoin = "round";
   ctx.strokeStyle = pal.bg;
-  for (const { m, pri, c } of candidates) {
+  for (const { m, pri, focus, c } of candidates) {
     const r = screenRadius(m, cam);
     const big = pri === 1;
     const font = `${big ? "600 13px" : m.satelliteOf ? "10.5px" : "11.5px"} system-ui, sans-serif`;
-    const max = pri === 0 ? 70 : big ? 40 : 32;
-    let text = m.node.title.length > max ? m.node.title.slice(0, max - 1).trimEnd() + "…" : m.node.title;
-    if (pri === 0) text = `${m.node.id} · ${text}`;
+    const max = big ? 40 : 32;
+    const text = m.node.title.length > max ? m.node.title.slice(0, max - 1).trimEnd() + "…" : m.node.title;
     const w = textWidth(ctx, font, text);
+    // The selected or hovered node gets its ID to the right, as in the session tabs; the title stays put (aim-fal.35).
+    const suffix = focus ? ` (${m.node.id})` : "";
+    const sw = suffix ? textWidth(ctx, font, suffix) : 0;
     const h = big ? 16 : 14;
-    const box: [number, number, number, number] = [c.x - w / 2 - 2, c.y + r + 3, c.x + w / 2 + 2, c.y + r + 3 + h];
+    const box: [number, number, number, number] = [c.x - w / 2 - 2, c.y + r + 3, c.x + w / 2 + sw + 2, c.y + r + 3 + h];
     const hit = (k: number) => grid.get(k)?.some((q) => box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1]);
-    if (pri !== 0 && cells(box, hit)) continue;
+    if (!focus && cells(box, hit)) continue;
     cells(box, (k) => {
       const l = grid.get(k);
       if (l) l.push(box);
       else grid.set(k, [box]);
     });
     ctx.font = font;
-    ctx.globalAlpha = (scene.alpha.get(m.node.id) ?? 1) * (m.visual === "done" || m.visual === "deferred" ? 0.7 : 1) * (m.faded && pri !== 0 ? 0.45 : 1);
+    ctx.globalAlpha = (scene.alpha.get(m.node.id) ?? 1) * (m.visual === "done" || m.visual === "deferred" ? 0.7 : 1) * (m.faded && !focus ? 0.45 : 1);
+    ctx.textAlign = "center";
     ctx.strokeText(text, c.x, box[1]);
     ctx.fillStyle = m.visual === "done" || m.visual === "deferred" ? pal.textMuted : pal.text;
     ctx.fillText(text, c.x, box[1]);
+    if (suffix) {
+      ctx.textAlign = "left";
+      ctx.strokeText(suffix, c.x + w / 2, box[1]);
+      ctx.fillStyle = pal.textMuted;
+      ctx.fillText(suffix, c.x + w / 2, box[1]);
+    }
   }
   ctx.globalAlpha = 1;
 }
