@@ -49,7 +49,7 @@ describe("Placers", () => {
     const placers = new Placers();
     expect(await placers.dispatch(paseo, settings, { kind: "placement", ids: ["a"] }, { cwd: "/w" })).toBe("p1");
     expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({ cwd: "/w", autoArchive: true, labels: { [PLACER_LABEL]: "placement" }, config: { provider: "claude/opus" } }),
+      expect.objectContaining({ cwd: "/w", autoArchive: true, labels: { [PLACER_LABEL]: "placement" }, config: { provider: "claude", model: "opus" } }),
     );
     // still running: skipped
     expect(await placers.dispatch(paseo, settings, { kind: "placement", ids: ["b"] }, { cwd: "/w" })).toBeNull();

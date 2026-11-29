@@ -1,5 +1,6 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { type BridgeSettings, PLACER_LABEL } from "../shared/contracts";
+import { agentConfig } from "./bridge";
 
 type PaseoApi = PluginHandlerContext["paseo"];
 
@@ -76,10 +77,8 @@ export class Placers {
     const key = jobKey(job);
     const last = this.running.get(key);
     if (last && (await stillRuns(paseo, last))) return null;
-    const provider = settings.provider.trim();
-    if (!provider) throw new Error("No provider set for new sessions (beads-graph settings).");
     const options = {
-      config: { provider, ...(settings.modeId.trim() ? { modeId: settings.modeId.trim() } : {}) },
+      config: agentConfig(settings),
       title: placerTitle(job),
       prompt: placerPrompt(job),
       labels: { [PLACER_LABEL]: key },

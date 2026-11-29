@@ -135,16 +135,29 @@ export interface StartInput {
   cwd?: string;
 }
 
+/**
+ * The agent config of the settings: `provider` is `provider/model` or a provider alone. The SDK's
+ * create takes them apart (`AgentSessionConfig.provider` and `.model`); only Paseo's MCP tools
+ * split a `provider/model` string themselves.
+ */
+export function agentConfig(settings: BridgeSettings): { provider: string; model?: string; modeId?: string } {
+  const value = settings.provider.trim();
+  if (!value) throw new Error("No provider set for new sessions (beads-graph settings).");
+  const slash = value.indexOf("/");
+  const provider = slash > 0 ? value.slice(0, slash).trim() : value;
+  const model = slash > 0 ? value.slice(slash + 1).trim() : "";
+  const mode = settings.modeId.trim();
+  return { provider, ...(model ? { model } : {}), ...(mode ? { modeId: mode } : {}) };
+}
+
 /** Starts an agent on a node, its node ID in its label. Returns the agent ID. */
 export async function startSession(
   paseo: PaseoApi,
   settings: BridgeSettings,
   input: StartInput,
 ): Promise<string> {
-  const provider = settings.provider.trim();
-  if (!provider) throw new Error("No provider set for new sessions (beads-graph settings).");
   const options = {
-    config: { provider, ...(settings.modeId.trim() ? { modeId: settings.modeId.trim() } : {}) },
+    config: agentConfig(settings),
     title: input.nodeId,
     prompt: firstPrompt(input.nodeId),
     labels: { [NODE_LABEL]: input.nodeId },
