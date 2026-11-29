@@ -18,8 +18,9 @@ export const repoOfRpc = defineRpc({
   output: z.object({ repo: z.string().nullable() }),
 });
 
-/** The view's URL parameters that a Paseo screen carries as its own params (contract section 3). */
-export const VIEW_PARAMS = ["scope", "repo", "id", "focus"] as const;
+/** The view's URL parameters that a Paseo screen carries as its own params (contract section 3); parallax so a
+ *  chat link can try the faux depth amount (aim-e2ux). */
+export const VIEW_PARAMS = ["scope", "repo", "id", "focus", "parallax"] as const;
 
 /** The plugin screen that shows the view; its params are the view's URL parameters. */
 export const GRAPH_SCREEN = "graph";
