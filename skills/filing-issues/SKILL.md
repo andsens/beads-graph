@@ -14,6 +14,12 @@ every issue you create or edit follows these rules.
 
 At most 40 characters. Say what the issue is, in your own words.
 
+Make the first word count: tabs and lists cut titles short. Lead with the
+distinctive thing, a noun or a name: "Upload retries", not "Retry failed
+uploads"; "Placer progress in the view", not "Show where a placer is looking".
+
+- No generic verb or filler first: "Add", "Fix", "Show", "Make", "The".
+- No prefix such as "View:" or "Bug:". The type and the parent say that.
 - No date: the issue already records when it was created.
 - No quote of the user or of an error message. Put quotes in the description.
 - Name the thing to do or to know, not the conversation it came from.
@@ -45,7 +51,7 @@ come with.
 
 ```sh
 br create --type task --parent bg-12 \
-  --title "Retry failed uploads" \
+  --title "Upload retries" \
   --description-file - <<'EOF'
 Uploads that fail on a network error are dropped; retry them three times with backoff.
 
