@@ -23,7 +23,11 @@ const GREY = 1;
 const WEIGHT = [1, 2, 3, 4, 6, 8];
 /** The fill opacity, and how much stronger the states that need you (or work) are drawn. */
 const OPACITY = { light: 0.3, dark: 0.34 };
-const BOOST = [1, 1, 1.6, 2.2, 2.2, 2.4];
+/** The purple of finished (closed) nodes, this much of the fill opacity: dimmer than the rest, so active work and the
+ *  tinted project bases stand out (Anders, on aim-fal.36: "It's *a lot* of purple right now"; it was 1). Where purple
+ *  meets another colour the opacities mix by density like the colours, so the blend stays seamless. */
+const FINISHED_STRENGTH = 0.5;
+const BOOST = [FINISHED_STRENGTH, 1, 1.6, 2.2, 2.2, 2.4];
 /** Spot width: 26 layout units, never under 7 px on screen. */
 const SIGMA_WORLD = 26;
 const SIGMA_MIN_PX = 7;
