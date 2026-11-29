@@ -17,7 +17,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "skill": "node scripts/build-skill.mjs"
+    "agent-text": "node scripts/build-agent-text.mjs"
   },
   "devDependencies": {
     "@getpaseo/plugin": "0.18.0",

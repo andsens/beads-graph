@@ -215,6 +215,7 @@ describe("startSession", () => {
       labels: { [NODE_LABEL]: "aim-fal.4" },
     });
     expect(firstPrompt("aim-fal.4")).toContain("br show aim-fal.4");
+    expect(firstPrompt("aim-fal.4")).not.toContain("<id>");
   });
 
   it("titles the agent with the issue title and the ID", async () => {

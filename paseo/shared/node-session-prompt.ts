@@ -1,0 +1,3 @@
+// Generated from memos/agent-text.memo by paseo/scripts/build-agent-text.mjs (npm run agent-text). Don't edit.
+// <id> stands for the ID of the issue.
+export const NODE_SESSION_PROMPT = "Work on <id>: `br show <id>` and the issues it links to hold the spec, and its acceptance items are what done means.\nClaim it first: `br update <id> --claim --actor claude --harness paseo --agent-name $PASEO_AGENT_ID`.\nWhen every acceptance item is met, close it with a reason naming what changed and how you checked it; otherwise leave it open with a comment on what remains.\nPut your report in a comment on the issue.";

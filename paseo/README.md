@@ -19,7 +19,9 @@ exists.
 | `server/view-server.ts` | Starting `beads-graph serve` once, reading its `listening` line, stopping it with the plugin |
 | `server/repo.ts` | `owner/name` from a git remote |
 | `server/titles.ts` | Issue titles from the core (`api/graph`), for agent titles `<issue title> (<id>)` |
-| `server/skill.ts`, `shared/filing-skill.ts` | The skill for filing issues (`skills/filing-issues/SKILL.md`, copied by `npm run skill`) as system prompt instructions |
+| `server/skill.ts`, `shared/filing-skill.ts` | The skill for filing issues (`skills/filing-issues/SKILL.md`, generated from `memos/agent-text.memo` by `npm run agent-text`) as system prompt instructions |
+| `shared/node-session-prompt.ts` | The first prompt of a session started on a node, generated from `memos/agent-text.memo` by `npm run agent-text` |
+| `scripts/build-agent-text.mjs` | Renders `memos/agent-text.memo` into the files above and `skills/filing-issues/SKILL.md`; `--check` fails when they differ |
 | `client/view-url.ts` | The iframe URL from the base URL, the view parameters and the theme; screen titles |
 | `client/graph-view.tsx` | The view in a frame with the host bridge, for the screen and the panel |
 | `client/graph-screen.tsx` | The screen `graph`: its params are the view's URL parameters (the deep link) |

@@ -5,6 +5,7 @@ import {
   type Session,
 } from "../shared/contracts";
 import { type AgentLike, SessionIndex } from "./sessions";
+import { NODE_SESSION_PROMPT } from "../shared/node-session-prompt";
 import { withId } from "./titles";
 
 /** The daemon's maximum page size for agent lists. */
@@ -124,10 +125,7 @@ export function followSessions(
 
 /** The first prompt of an agent started on a node. */
 export function firstPrompt(nodeId: string): string {
-  return [
-    `Work on ${nodeId}. Start with \`br show ${nodeId}\` and the issues it links to.`,
-    `Claim it first: \`br update ${nodeId} --claim --actor claude --harness paseo --agent-name $PASEO_AGENT_ID\`.`,
-  ].join("\n");
+  return NODE_SESSION_PROMPT.split("<id>").join(nodeId);
 }
 
 export interface StartInput {

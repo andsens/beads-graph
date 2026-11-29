@@ -24,6 +24,5 @@ frontmatter gives its `name` and a `description` that says when to use it.
 
 ## Changing it
 
-Edit `filing-issues/SKILL.md`, then run `npm run skill` in `paseo/`: the plugin is bundled without
-access to Markdown files, so it carries a copy in `paseo/shared/filing-skill.ts`. The plugin's tests
-fail while the two differ.
+`SKILL.md` is generated: the text lives in the memo store `memos/agent-text.memo` (see
+`memos/README.md`). Edit it there, then run `npm run agent-text` in `paseo/`.

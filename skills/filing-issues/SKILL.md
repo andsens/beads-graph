@@ -1,4 +1,5 @@
 ---
+# Generated from memos/agent-text.memo by paseo/scripts/build-agent-text.mjs (npm run agent-text). Don't edit.
 name: filing-issues
 description: How to write the title and description of a beads issue so the beads-graph view stays readable. Use whenever you create or retitle an issue in a beads store (br or bd, CLI or MCP).
 ---
