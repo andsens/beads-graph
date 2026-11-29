@@ -48,6 +48,12 @@ pick does: selected, with its side panel open, and a pulse when the camera gets 
 towards a node with a moving ring out of view takes clicks 22 px deep (`BAND_HIT`); under the pointer it gets
 brighter and 2.2 times as deep, and a click flies to its node.
 
+Edge ends (aim-fal.51): at the hovered or selected node, each of its edges (parent links, blocks, and the related ones
+that show there) gets a knob, a dot of radius 3.5 px in the edge colour with a rim of the background, 14 px out along
+the edge from the outline, past an arrow head. One knob per node at the other end; none on a box under 6 px half
+height (zoomed out). Under the pointer (9 px) the knob grows to 6 px in the selection colour and names the far node
+beside it ("→ title"); its node stays hovered, so its edges stay. A click flies to the far node and opens it.
+
 The address is the deep link (`history.replaceState`): `scope`, `repo`, `id` and `focus` follow as you click
 nodes, open a system ("Its system alone" in the details) or go back to "Everything".
 

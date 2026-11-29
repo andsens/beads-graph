@@ -30,6 +30,8 @@ export interface RenderState {
   quiet?: (key: string) => boolean;
   /** The node whose band on the canvas edge is under the pointer: a click flies there (aim-fal.50). */
   hoveredBand?: string;
+  /** The edge end under the pointer (aim-fal.51): its knob at `node` grows and names `far`, where a click flies. */
+  hoveredEnd?: { node: string; far: string };
 }
 
 /** Radius in layout units: of a decision, half the diagonal of its diamond over 1.25; of a box, a size for the
@@ -348,6 +350,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   ctx.globalAlpha = 1;
 
   drawLabels(ctx, scene, cam, pal, st, scr);
+  drawEdgeEnds(ctx, scene, cam, pal, st);
   if (st.notes?.length) {
     const shown = st.notes.filter((n) => (n.nodeId ? model.nodes.has(n.nodeId) && !model.nodes.get(n.nodeId)!.dim : st.everything));
     if (shown.length) drawNotes(ctx, scene, cam, pal, shown);
@@ -983,4 +986,141 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
 /** The selected or hovered node: the one whose related edges show (aim-fal.22). */
 function isFocused(st: { selected?: string; hovered?: string }, id: string): boolean {
   return st.selected === id || st.hovered === id;
+}
+
+// Edge ends (aim-fal.51): at the hovered or selected node, a knob on each of its edges where the edge meets it; a
+// click on one flies to the node at the other end of that edge.
+
+/** Knob radius at rest and under the pointer, how far it takes clicks, and how far out along the edge its centre
+ *  sits from the node outline, in CSS pixels. */
+export const KNOB_R = 3.5;
+export const KNOB_HOVER_R = 6;
+export const KNOB_HIT = 9;
+export const KNOB_OUT = 14;
+/** Below this half height on screen (a box) or radius (a diamond) a node shows no knobs: zoomed out they crowd. */
+const KNOB_MIN_SIZE = 6;
+
+export interface EdgeEnd {
+  /** The node the knob sits at, and the node at the other end of the edge. */
+  node: string;
+  far: string;
+  /** The knob centre on screen. */
+  at: Point;
+  /** Outwards along the edge from the node, a unit vector. */
+  ux: number;
+  uy: number;
+}
+
+/** The nodes that show knobs: selected, hovered, and the one whose knob is under the pointer. */
+function knobNodes(st: RenderState): string[] {
+  return [...new Set([st.selected, st.hovered, st.hoveredEnd?.node].filter((x): x is string => !!x))];
+}
+
+/** The ends of the edges drawn at node `id`, one per node at the other end, for the knobs. */
+export function edgeEnds(scene: Scene, cam: Camera, id: string): EdgeEnd[] {
+  const model = scene.model;
+  const m = model?.nodes.get(id);
+  const p = scene.pos.get(id);
+  if (!model || !m || !p || m.faded) return [];
+  const box = screenBox(m, cam);
+  const r = screenRadius(m, cam);
+  if ((box ? box.hh : r) < KNOB_MIN_SIZE) return [];
+  // Edges as drawn: parent links (none for satellites or faded nodes) and the graph edges; the related ones show at a
+  // focused node, which is where knobs are. Each as [far node, route key, whether the route runs from this node].
+  const list: [string, string, boolean][] = [];
+  if (m.parent && !m.satelliteOf) list.push([m.parent, routeKey(id, m.parent), true]);
+  for (const c of m.children) {
+    const cm = model.nodes.get(c);
+    if (cm && !cm.satelliteOf && !cm.faded) list.push([c, routeKey(c, id), false]);
+  }
+  for (const e of model.edges) {
+    if (e.type === "parent-child") continue;
+    if (e.from === id) list.push([e.to, routeKey(e.from, e.to), true]);
+    else if (e.to === id) list.push([e.from, routeKey(e.from, e.to), false]);
+  }
+  const c = cam.toScreen(p);
+  const out: EdgeEnd[] = [];
+  const seen = new Set<string>();
+  for (const [far, key, fromHere] of list) {
+    const fp = scene.pos.get(far);
+    if (seen.has(far) || far === id || !fp || !model.nodes.has(far)) continue;
+    seen.add(far);
+    const via = scene.routes.get(key)?.map((q) => cam.toScreen(q));
+    const next = via?.length ? (fromHere ? via[0]! : via[via.length - 1]!) : cam.toScreen(fp);
+    // Where the edge meets the outline: a box side for a routed edge coming in square, else cut along its first leg.
+    let start = c;
+    if (via?.length) start = attach(c, box, next).at;
+    const dx = next.x - start.x, dy = next.y - start.y;
+    const len = Math.hypot(dx, dy);
+    if (len < 1) continue;
+    const ux = dx / len, uy = dy / len;
+    const rim = start !== c ? 0 : box ? rimAlong(box, ux, uy) : (r * 1.25) / (Math.abs(ux) + Math.abs(uy));
+    // Out along the first leg, past an arrow head; never past the leg's end.
+    const d = Math.min(rim + KNOB_OUT, len - 2);
+    if (d < rim + KNOB_R) continue;
+    out.push({ node: id, far, at: { x: start.x + ux * d, y: start.y + uy * d }, ux, uy });
+  }
+  return out;
+}
+
+/** The edge end whose knob is under screen point (sx, sy), if any: the nearest within KNOB_HIT. */
+export function edgeEndAt(scene: Scene, cam: Camera, st: RenderState, sx: number, sy: number): EdgeEnd | undefined {
+  let best: EdgeEnd | undefined;
+  let bestD = KNOB_HIT;
+  for (const id of knobNodes(st)) {
+    for (const e of edgeEnds(scene, cam, id)) {
+      const d = Math.hypot(e.at.x - sx, e.at.y - sy);
+      if (d <= bestD) {
+        best = e;
+        bestD = d;
+      }
+    }
+  }
+  return best;
+}
+
+/** The knobs: small dots in the edge colour with a rim of the background. The one under the pointer grows, takes the
+ *  selection colour, and names the node it leads to beside it. */
+function drawEdgeEnds(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState): void {
+  const hov = st.hoveredEnd;
+  let label: EdgeEnd | undefined;
+  ctx.save();
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = pal.bg;
+  for (const id of knobNodes(st)) {
+    for (const e of edgeEnds(scene, cam, id)) {
+      const hot = hov?.node === e.node && hov.far === e.far;
+      if (hot) label = e;
+      ctx.fillStyle = hot ? pal.selection : pal.edgeBlocks;
+      ctx.globalAlpha = hot ? 1 : 0.85;
+      ctx.beginPath();
+      ctx.arc(e.at.x, e.at.y, hot ? KNOB_HOVER_R : KNOB_R, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+  const far = label && scene.model?.nodes.get(label.far);
+  if (label && far) {
+    // The far node's title, cut short, beside the knob on the side away from the node.
+    const t = far.node.title.length > 48 ? far.node.title.slice(0, 47) + "\u2026" : far.node.title;
+    const text = `\u2192 ${t}`;
+    ctx.font = "500 11px system-ui, sans-serif";
+    const w = ctx.measureText(text).width;
+    const h = 18;
+    const gap = KNOB_HOVER_R + 6;
+    let x = label.at.x + label.ux * gap + (label.ux < -0.3 ? -w - 12 : Math.abs(label.ux) <= 0.3 ? -(w + 12) / 2 : 0);
+    let y = label.at.y + label.uy * gap + (label.uy < -0.3 ? -h : Math.abs(label.uy) <= 0.3 ? -h / 2 : 0);
+    x = Math.max(4, Math.min(cam.width - w - 16, x));
+    y = Math.max(4, Math.min(cam.height - h - 4, y));
+    ctx.fillStyle = pal.selection;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w + 12, h, 4);
+    ctx.fill();
+    ctx.fillStyle = pal.bg;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(text, x + 6, y + h / 2 + 0.5);
+  }
+  ctx.restore();
 }

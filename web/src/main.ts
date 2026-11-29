@@ -7,7 +7,7 @@ import { Minimap } from "./minimap";
 import { buildModel } from "./model";
 import { Panel } from "./panel";
 import { readParams, writeParams, type ViewParams } from "./params";
-import { decisionKey, edgeBandAt, hitTest, quietKey, render, renderOverlay, type RenderState } from "./render";
+import { decisionKey, edgeBandAt, edgeEndAt, hitTest, quietKey, render, renderOverlay, type RenderState } from "./render";
 import { Scene } from "./scene";
 import { SessionControls } from "./session-controls";
 import { BackgroundGrid } from "./background";
@@ -470,7 +470,8 @@ resize();
 const pointers = new Map<number, { x: number; y: number }>();
 // A drag pans, wherever it starts: on a node too (aim-fal.24, nodes are the agents' to place). `id` is the node under
 // the press, selected when the press ends without moving.
-// `fly` is the node a press on its band at the canvas edge flies to, when the press ends without moving (aim-fal.50).
+// `fly` is the node a press flies to when it ends without moving: on its band at the canvas edge (aim-fal.50), or on the
+// knob of an edge end at the near node (aim-fal.51).
 let gesture: { kind: "pan" | "pinch"; id?: string; fly?: string; moved: boolean; startX: number; startY: number; dist?: number } | undefined;
 // With the space bar held, moving the mouse pans without a button (as in drawing apps; aim-fal.24).
 let spaceHeld = false;
@@ -491,7 +492,7 @@ canvas.addEventListener("pointerdown", (e) => {
     gesture = { kind: "pinch", moved: true, startX: 0, startY: 0, dist: Math.hypot(a.x - b.x, a.y - b.y) };
     return;
   }
-  const fly = edgeBandAt(scene, cam, state, p.x, p.y);
+  const fly = edgeBandAt(scene, cam, state, p.x, p.y) ?? edgeEndAt(scene, cam, state, p.x, p.y)?.far;
   const id = fly ? undefined : hitTest(scene, cam, p.x, p.y);
   gesture = { kind: "pan", id, fly, moved: false, startX: p.x, startY: p.y };
 });
@@ -508,10 +509,15 @@ canvas.addEventListener("pointermove", (e) => {
       return;
     }
     const band = edgeBandAt(scene, cam, state, p.x, p.y);
-    const h = band ? undefined : hitTest(scene, cam, p.x, p.y);
-    if (h !== state.hovered || band !== state.hoveredBand) {
+    const end = band ? undefined : edgeEndAt(scene, cam, state, p.x, p.y);
+    // Over a knob its node stays hovered, so its edges and knobs stay.
+    const h = band ? undefined : end ? end.node : hitTest(scene, cam, p.x, p.y);
+    const endKey = end && `${end.node} ${end.far}`;
+    const hovEnd = state.hoveredEnd && `${state.hoveredEnd.node} ${state.hoveredEnd.far}`;
+    if (h !== state.hovered || band !== state.hoveredBand || endKey !== hovEnd) {
       state.hovered = h;
       state.hoveredBand = band;
+      state.hoveredEnd = end && { node: end.node, far: end.far };
       canvas.style.cursor = cursorAt();
       invalidate();
     }
@@ -542,9 +548,12 @@ const endPointer = (e: PointerEvent) => {
     return;
   }
   lastGestureMoved = gesture.moved;
+  lastGestureFly = !!gesture.fly;
   if (!gesture.moved && gesture.fly) {
-    // Its node comes into view and the band goes.
+    // Its node comes into view and the band goes; the camera moves away from the knob.
     state.hoveredBand = undefined;
+    state.hoveredEnd = undefined;
+    state.hovered = undefined;
     flyTo(gesture.fly);
   }
   else if (!gesture.moved && markerOn) void annotate(gesture.startX, gesture.startY, gesture.id);
@@ -558,8 +567,9 @@ canvas.addEventListener("pointerup", endPointer);
 // A double click on a node opens its session in the host, or starts one when it has none (contract section 4).
 // The single clicks before it only select the node, once.
 let lastGestureMoved = false;
+let lastGestureFly = false;
 canvas.addEventListener("dblclick", (e) => {
-  if (markerOn || lastGestureMoved) return;
+  if (markerOn || lastGestureMoved || lastGestureFly) return;
   const p = local(e);
   const id = hitTest(scene, cam, p.x, p.y);
   if (!id) return;
@@ -638,9 +648,10 @@ function forgetRecovered(list: Session[]): void {
 canvas.addEventListener("pointercancel", endPointer);
 canvas.addEventListener("pointerleave", () => {
   lastMove = undefined;
-  if ((state.hovered || state.hoveredBand) && !gesture) {
+  if ((state.hovered || state.hoveredBand || state.hoveredEnd) && !gesture) {
     state.hovered = undefined;
     state.hoveredBand = undefined;
+    state.hoveredEnd = undefined;
     invalidate();
   }
 });
