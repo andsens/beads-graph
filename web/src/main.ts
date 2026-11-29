@@ -16,6 +16,7 @@ import { applyView, ideaView } from "./scope";
 import { palettes } from "./theme";
 import { Attention, parseAttention, parseHighlight } from "./attention";
 import { Notes } from "./notes";
+import { Search } from "./search";
 import type { Section, Session, ThemeMode } from "./types";
 
 const params = readParams(location.search);
@@ -128,6 +129,28 @@ const notes = new Notes(document.getElementById("notes")!, (t) => {
   cam.frame(t.box.x0, t.box.y0, t.box.x1, t.box.y1, false, 1.5);
   invalidate();
 });
+
+// The search box (aim-fal.48): an exact ID opens the side panel on its node, as if More was pressed on its card; a
+// match picked from the dropdown opens its card, as a click on it does. Either way the camera moves to the node.
+const search = new Search(document.getElementById("search") as HTMLInputElement, document.getElementById("search-results")!, {
+  model: () => scene.model,
+  exact(id) {
+    panelOpen = true;
+    select(id);
+    refreshPanel();
+    showFound(id);
+  },
+  pick(id) {
+    openCard(id);
+    showFound(id);
+  },
+});
+
+function showFound(id: string): void {
+  centreOn(id);
+  state.pulse = { id, start: performance.now() + 400 };
+  invalidate();
+}
 
 function updateNotes(): void {
   notes.update(state.attention!.targets(cam, sessions, performance.now()));
@@ -652,6 +675,10 @@ window.addEventListener("keydown", (e) => {
     case "0":
       fitAll();
       break;
+    case "/":
+      e.preventDefault();
+      search.focus();
+      return;
     case "Escape":
       if (markerOn) setMarker(false);
       else select(undefined);

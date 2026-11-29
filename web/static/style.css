@@ -67,6 +67,38 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
 }
 #toolbar button { min-width: 28px; padding: 2px 8px; }
 #status { color: var(--muted); margin-right: 4px; white-space: nowrap; }
+/* The search box (aim-fal.48) and its dropdown of matches. */
+#search-box { position: relative; display: flex; }
+#search {
+  font: inherit; color: var(--text); background: transparent; border: 1px solid var(--border); border-radius: 6px;
+  padding: 2px 8px; width: 170px; transition: width 150ms ease;
+}
+#search:focus { width: 260px; outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -1px; }
+#search::placeholder { color: var(--muted); }
+#search-results {
+  position: absolute; top: calc(100% + 9px); left: -5px; width: min(440px, calc(100vw - 20px)); margin: 0; padding: 4px;
+  list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); z-index: 6;
+}
+#search-results[hidden] { display: none; }
+#search-results li {
+  display: grid; grid-template-columns: 10px auto 1fr auto; column-gap: 8px; align-items: baseline;
+  padding: 4px 8px; border-radius: 6px; cursor: pointer;
+}
+#search-results li[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+#search-results li.dim { opacity: 0.6; }
+#search-results li.none { display: block; color: var(--muted); cursor: default; }
+#search-results .dot { width: 8px; height: 8px; border-radius: 50%; align-self: center; background: var(--waiting); }
+#search-results .v-ready .dot { background: var(--ready); }
+#search-results .v-active .dot { background: var(--active); }
+#search-results .v-done .dot { background: var(--done); }
+#search-results .v-waiting .dot { background: transparent; border: 1.5px solid var(--waiting); }
+#search-results .v-deferred .dot { background: transparent; border: 1.5px dashed var(--deferred); }
+#search-results .id { font-family: ui-monospace, monospace; font-size: 12px; color: var(--muted); white-space: nowrap; }
+#search-results .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#search-results .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; white-space: nowrap; }
+#search-results .snippet { grid-column: 3 / -1; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#search-results .field { font-style: italic; }
+#search-results mark { background: color-mix(in srgb, var(--me) 30%, transparent); color: inherit; border-radius: 2px; }
 #legend {
   position: fixed; top: 52px; left: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
   padding: 8px 12px; box-shadow: var(--shadow); display: grid; gap: 3px; max-width: 260px;
