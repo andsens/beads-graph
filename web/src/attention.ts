@@ -3,6 +3,10 @@
 // the edge band points at a frame out of view. A frame of a placer the host reports running (`placers`, contract
 // section 4) stays, dimmer between calls, until the placer finishes (aim-fal.41); any other frame fades a few
 // seconds after its last call.
+//
+// Highlights (aim-fal.45): an agent points the user to part of the graph with `graph_highlight`; the core sends
+// `event: highlight`, the overlay draws it as a viewfinder frame with the agent's label, until it runs out. A
+// highlight out of view, and the frame of a running placer out of view, also get a note at the top (notes.ts).
 import type { Camera } from "./camera";
 import type { Point } from "./layout";
 import type { Scene } from "./scene";
@@ -17,6 +21,37 @@ export interface AttentionEvent {
   ids: string[];
   more?: number;
   moving?: boolean;
+}
+
+/** The data of `event: highlight` (contract section 6), and an entry of `GET /api/highlights`. */
+export interface HighlightEvent {
+  agent: string;
+  box: { x0: number; y0: number; x1: number; y1: number };
+  ids: string[];
+  label?: string;
+  from?: string;
+  seconds: number;
+  clear?: boolean;
+}
+
+/** Something out of view that a note at the top points to. `key` stays the same for as long as it means the same
+ *  thing: one highlight, or one placer at work. */
+export interface Target {
+  key: string;
+  kind: "highlight" | "placer";
+  text: string;
+  box: Box;
+}
+
+interface Highlight {
+  key: string;
+  box: Box;
+  ids: string[];
+  label?: string;
+  from?: string;
+  /** When it came, and when it starts to fade. */
+  start: number;
+  until: number;
 }
 
 interface Box {
@@ -61,8 +96,28 @@ export function parseAttention(data: string): AttentionEvent | undefined {
   }
 }
 
+export function parseHighlight(v: unknown): HighlightEvent | undefined {
+  const e = v as HighlightEvent | null;
+  if (!e || typeof e.agent !== "string" || !e.agent) return undefined;
+  if (e.clear === true) return { agent: e.agent, box: { x0: 0, y0: 0, x1: 0, y1: 0 }, ids: [], seconds: 0, clear: true };
+  const b = e.box;
+  if (!b || ![b.x0, b.y0, b.x1, b.y1].every(Number.isFinite)) return undefined;
+  const text = (t: unknown) => (typeof t === "string" && t.trim() ? t.trim() : undefined);
+  return {
+    agent: e.agent,
+    box: b,
+    ids: Array.isArray(e.ids) ? e.ids.filter((x): x is string => typeof x === "string") : [],
+    label: text(e.label),
+    from: text(e.from),
+    seconds: Number.isFinite(e.seconds) && e.seconds > 0 ? e.seconds : 120,
+  };
+}
+
 export class Attention {
   private frames = new Map<string, Frame>();
+  /** One highlight per agent. */
+  private highlights = new Map<string, Highlight>();
+  private seq = 0;
   private rings = new Map<string, number>();
   /** The placers the host reports running. */
   private running = new Set<string>();
@@ -74,6 +129,38 @@ export class Attention {
     const from = f && this.strength(e.agent, f, now) > 0 ? current(f, now) : to;
     this.frames.set(e.agent, { from, to, moved: now, last: now });
     if (e.moving) for (const id of e.ids) this.rings.set(id, now);
+  }
+
+  /** An agent highlights (or, with `clear`, stops). Answers when the highlight starts to fade, so the overlay can be
+   *  woken then; a held highlight keeps no frame loop going. */
+  highlight(e: HighlightEvent, now: number): number | undefined {
+    if (e.clear) {
+      const h = this.highlights.get(e.agent);
+      // Fades from where it is.
+      if (h && h.until > now) h.until = now;
+      return undefined;
+    }
+    const box = { x0: e.box.x0 - PAD, y0: e.box.y0 - PAD, x1: e.box.x1 + PAD, y1: e.box.y1 + PAD };
+    const until = now + e.seconds * 1000;
+    this.highlights.set(e.agent, { key: `h${++this.seq}`, box, ids: e.ids, label: e.label, from: e.from, start: now, until });
+    for (const id of e.ids) this.rings.set(id, now);
+    return until;
+  }
+
+  /** What notes at the top point to: highlights, and the frames of running placers, that are out of view. */
+  targets(cam: Camera, sessions: Session[], now: number): Target[] {
+    const out: Target[] = [];
+    for (const [agent, h] of this.highlights) {
+      if (now >= h.until || !offscreen(cam, h.box)) continue;
+      const who = h.from ?? speaker(agent, sessions);
+      out.push({ key: h.key, kind: "highlight", text: h.label ? `${who}: ${h.label}` : `${who} highlights something`, box: h.box });
+    }
+    for (const [agent, f] of this.frames) {
+      if (!this.running.has(agent) || f.ended !== undefined || !offscreen(cam, f.to)) continue;
+      const s = sessions.find((x) => x.id === agent);
+      out.push({ key: `p:${agent}`, kind: "placer", text: s?.nodeId ? `agent on ${s.nodeId} working` : "placer working", box: f.to });
+    }
+    return out;
   }
 
   /** The placers running now (the host's `placers`). The frame of one that left the list fades out from where it
@@ -115,7 +202,7 @@ export class Attention {
 
   /** Nothing to draw: the overlay needs no frames for this. */
   get idle(): boolean {
-    return this.frames.size === 0 && this.rings.size === 0;
+    return this.frames.size === 0 && this.rings.size === 0 && this.highlights.size === 0;
   }
 
   /** Draws the frames and rings, and hands each frame out of view to `offscreen` (screen point, strength).
@@ -150,6 +237,26 @@ export class Attention {
       }
       drawFrame(ctx, cx - hw, cy - hh, 2 * hw, 2 * hh, label(agent, sessions), pal.attention, pal.bg, strength);
     }
+    for (const [agent, h] of this.highlights) {
+      const strength = now < h.until ? 1 : 1 - (now - h.until) / FADE;
+      if (strength <= 0) {
+        this.highlights.delete(agent);
+        continue;
+      }
+      if (now >= h.until || now - h.start < GLIDE) animating = true;
+      // It opens from a little larger, so it catches the eye.
+      const grow = Math.max(0, 1 - (now - h.start) / GLIDE) ** 3 * 40;
+      const a = cam.toScreen({ x: h.box.x0, y: h.box.y0 });
+      const z = cam.toScreen({ x: h.box.x1, y: h.box.y1 });
+      const cx = (a.x + z.x) / 2, cy = (a.y + z.y) / 2;
+      const hw = Math.max(18, (z.x - a.x) / 2) + grow, hh = Math.max(18, (z.y - a.y) / 2) + grow;
+      if (cx + hw < 0 || cy + hh < 0 || cx - hw > cam.width || cy - hh > cam.height) {
+        offscreen({ x: cx, y: cy }, strength);
+        continue;
+      }
+      const tag = h.label ? `${h.from ?? speaker(agent, sessions)}: ${h.label}` : (h.from ?? speaker(agent, sessions));
+      drawFrame(ctx, cx - hw, cy - hh, 2 * hw, 2 * hh, tag, pal.attention, pal.bg, strength);
+    }
     for (const [id, t] of this.rings) {
       const age = (now - t) / RING;
       const p = scene.pos.get(id);
@@ -172,6 +279,19 @@ export class Attention {
     }
     return animating;
   }
+}
+
+/** Whether a box in layout units lies wholly outside the view. */
+function offscreen(cam: Camera, b: Box): boolean {
+  const a = cam.toScreen({ x: b.x0, y: b.y0 });
+  const z = cam.toScreen({ x: b.x1, y: b.y1 });
+  return z.x < 0 || z.y < 0 || a.x > cam.width || a.y > cam.height;
+}
+
+/** Who highlights, when the agent didn't say: its node's session, else "an agent". */
+function speaker(agent: string, sessions: Session[]): string {
+  const s = sessions.find((x) => x.id === agent);
+  return s?.nodeId ? `agent on ${s.nodeId}` : "an agent";
 }
 
 function current(f: Frame, now: number): Box {

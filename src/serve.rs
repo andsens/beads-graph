@@ -436,6 +436,15 @@ pub(crate) struct AppState<T> {
     dist: Option<PathBuf>,
     /// Dev mode: where the marker tool's notes go
     feedback_parent: Option<String>,
+    /// What agents highlight for the user (`graph_highlight`), one per agent, each until it runs out: in memory only,
+    /// for views that open after the event
+    highlights: std::sync::Mutex<BTreeMap<String, Highlight>>,
+}
+
+/// One agent's highlight: the data of its `event: highlight`, without `seconds`, and when it runs out
+struct Highlight {
+    data: serde_json::Value,
+    until: std::time::Instant,
 }
 
 /// When the core announces unplaced nodes (`event: placement`): once new ones have stopped turning up for `quiet`,
@@ -517,6 +526,7 @@ where
         frames,
         dist: dev.as_ref().map(|d| d.dist()),
         feedback_parent: dev.as_ref().and_then(|d| d.feedback_parent.clone()),
+        highlights: std::sync::Mutex::default(),
     });
     tokio::spawn(placement_loop(
         Arc::downgrade(&state),
@@ -540,6 +550,7 @@ where
                 .patch(patch_layout::<T>),
         )
         .route("/api/sections", get(get_sections::<T>))
+        .route("/api/highlights", get(get_highlights::<T>))
         .route("/api/camera", get(get_camera::<T>).put(put_camera::<T>))
         .route(
             "/api/placement",
@@ -765,6 +776,50 @@ impl<T> AppState<T> {
             .send(Bytes::from(format!("event: attention\ndata: {data}\n\n")));
     }
 
+    /// `event: highlight`: `agent` highlights `data` (its box, IDs, label) for `seconds`, replacing its last highlight;
+    /// with no data it drops that one (`"clear": true`)
+    pub(crate) fn highlight(&self, agent: &str, data: Option<serde_json::Value>, seconds: u64) {
+        let mut all = self.highlights.lock().expect("highlights lock");
+        let now = std::time::Instant::now();
+        all.retain(|_, h| h.until > now);
+        let v = match data {
+            Some(mut v) => {
+                v["agent"] = serde_json::json!(agent);
+                all.insert(
+                    agent.to_owned(),
+                    Highlight {
+                        data: v.clone(),
+                        until: now + Duration::from_secs(seconds),
+                    },
+                );
+                v["seconds"] = serde_json::json!(seconds);
+                v
+            }
+            None => {
+                all.remove(agent);
+                serde_json::json!({"agent": agent, "clear": true})
+            }
+        };
+        drop(all);
+        let _ = self
+            .frames
+            .send(Bytes::from(format!("event: highlight\ndata: {v}\n\n")));
+    }
+
+    /// The highlights still showing, each with the `seconds` it has left
+    fn highlights(&self) -> Vec<serde_json::Value> {
+        let mut all = self.highlights.lock().expect("highlights lock");
+        let now = std::time::Instant::now();
+        all.retain(|_, h| h.until > now);
+        all.values()
+            .map(|h| {
+                let mut v = h.data.clone();
+                v["seconds"] = serde_json::json!((h.until - now).as_secs_f64().ceil() as u64);
+                v
+            })
+            .collect()
+    }
+
     /// `event: placement`: these nodes wait for a placer
     fn announce(&self, ids: &[String]) {
         let data =
@@ -878,6 +933,10 @@ async fn get_layout<T>(State(s): State<Arc<AppState<T>>>) -> Result<Json<Layout>
 
 async fn get_sections<T>(State(s): State<Arc<AppState<T>>>) -> Result<Json<Sections>, ApiError> {
     Ok(Json(s.layout.sections().await?))
+}
+
+async fn get_highlights<T>(State(s): State<Arc<AppState<T>>>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({ "highlights": s.highlights() }))
 }
 
 async fn put_layout<T>(

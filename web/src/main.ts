@@ -1,4 +1,4 @@
-import { fetchCamera, fetchGraphText, fetchLayout, fetchSections, fetchWorkspace, type LayoutEvent, putCamera, watchEvents } from "./api";
+import { fetchCamera, fetchGraphText, fetchHighlights, fetchLayout, fetchSections, fetchWorkspace, type LayoutEvent, putCamera, watchEvents } from "./api";
 import type { Graph } from "./types";
 import { Camera } from "./camera";
 import { Card } from "./card";
@@ -14,7 +14,8 @@ import { BackgroundGrid } from "./background";
 import { askNote, fetchNotes, postNote, type Note } from "./dev";
 import { applyView, ideaView } from "./scope";
 import { palettes } from "./theme";
-import { Attention, parseAttention } from "./attention";
+import { Attention, parseAttention, parseHighlight } from "./attention";
+import { Notes } from "./notes";
 import type { Section, Session, ThemeMode } from "./types";
 
 const params = readParams(location.search);
@@ -77,10 +78,11 @@ const host = new Host({
   },
   placers(ids) {
     // A placer that finished: its frame fades out, so the overlay animates again.
-    if (state.attention!.setRunning(ids, performance.now())) {
-      overlayLive = true;
-      schedule();
-    }
+    if (state.attention!.setRunning(ids, performance.now())) wakeOverlay();
+    // An "x" on a placer note holds until that placer stops.
+    const running = new Set(ids);
+    notes.forget((key) => !key.startsWith("p:") || running.has(key.slice(2)));
+    updateNotes();
   },
   focus(nodeId) {
     focusOn(nodeId);
@@ -120,6 +122,31 @@ const panel = new Panel(document.getElementById("panel")!, host, controls, {
     return params.scope === "idea" && params.id === id;
   },
 });
+
+// Notes at the top for highlights and working placers out of view (aim-fal.45): a click frames the target.
+const notes = new Notes(document.getElementById("notes")!, (t) => {
+  cam.frame(t.box.x0, t.box.y0, t.box.x1, t.box.y1, false, 1.5);
+  invalidate();
+});
+
+function updateNotes(): void {
+  notes.update(state.attention!.targets(cam, sessions, performance.now()));
+}
+
+/** Something on the overlay starts to change by itself: run its frames until it settles again. */
+function wakeOverlay(): void {
+  overlayLive = true;
+  schedule();
+}
+
+function applyHighlight(data: unknown): void {
+  const e = parseHighlight(data);
+  if (!e) return;
+  const until = state.attention!.highlight(e, performance.now());
+  wakeOverlay();
+  // A held highlight keeps no frames going: wake the overlay when it starts to fade.
+  if (until !== undefined) window.setTimeout(wakeOverlay, until - performance.now() + 20);
+}
 
 const grid = new BackgroundGrid(document.getElementById("grid")!);
 const minimap = new Minimap(document.getElementById("minimap") as HTMLCanvasElement, cam, () => invalidate());
@@ -869,6 +896,7 @@ function frame(now: number): void {
   if (sceneDirty || overlayLive) {
     octx.setTransform(dpr, 0, 0, dpr, 0, 0);
     overlayLive = renderOverlay(octx, scene, cam, pal, state, now).live;
+    updateNotes();
   }
   // Without movement or animation on screen the loop stops; invalidate() starts it again.
   if (camMoving || sceneMoving || scene.busy || overlayLive) schedule();
@@ -922,12 +950,14 @@ void load(true).finally(() => {
       if (!e) return;
       state.attention!.add(e, performance.now());
       // Start the overlay animating; it stops again once the frame has faded (no cost at rest).
-      overlayLive = true;
-      schedule();
+      wakeOverlay();
     },
     (list) => void applySections(list),
+    applyHighlight,
   );
   void applySections(undefined);
+  // Highlights made before this view opened (or reloaded).
+  void fetchHighlights().then((list) => list.forEach(applyHighlight));
   host.ready();
 });
 invalidate();

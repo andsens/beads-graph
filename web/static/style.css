@@ -19,6 +19,7 @@
   --s-failed: #dc2626;
   --s-done: #64748b;
   --shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
+  --attention: #0891b2;
   color-scheme: light;
 }
 :root[data-theme="dark"] {
@@ -42,6 +43,7 @@
   --s-failed: #f87171;
   --s-done: #94a3b8;
   --shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
+  --attention: #22d3ee;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -98,6 +100,23 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
   padding: 6px 12px; border-radius: 6px; box-shadow: var(--shadow);
 }
 #error[hidden] { display: none; }
+/* Notes at the top (aim-fal.45): highlights and working placers out of view. */
+#notes {
+  position: fixed; top: 10px; left: 50%; transform: translateX(-50%); display: grid; gap: 6px; justify-items: center;
+  z-index: 4; pointer-events: none; max-width: min(520px, calc(100vw - 40px));
+}
+#notes .note {
+  display: flex; align-items: center; gap: 2px; pointer-events: auto; max-width: 100%;
+  background: var(--surface); border: 1px solid var(--attention); border-radius: 8px; box-shadow: var(--shadow);
+  padding: 2px 4px 2px 2px; transition: opacity 400ms ease; animation: note-in 250ms ease-out;
+}
+#notes .note.gone { opacity: 0; pointer-events: none; }
+#notes .note .go {
+  background: transparent; color: var(--text); padding: 3px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#notes .note .go::before { content: "\2197\FE0E"; color: var(--attention); margin-right: 6px; }
+#notes .note .close { font-size: 16px; }
+@keyframes note-in { from { opacity: 0; transform: translateY(-6px); } }
 #panel {
   position: fixed; top: 10px; right: 10px; bottom: 160px; width: min(380px, calc(100vw - 20px)); overflow: auto;
   background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; box-shadow: var(--shadow);

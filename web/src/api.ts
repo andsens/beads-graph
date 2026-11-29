@@ -31,6 +31,17 @@ export async function fetchSections(): Promise<Section[]> {
   }
 }
 
+/** The highlights still showing (contract section 2), each with the seconds it has left; raw, for parseHighlight. */
+export async function fetchHighlights(): Promise<unknown[]> {
+  try {
+    const res = await fetch("api/highlights");
+    const list = res.ok ? ((await res.json()) as { highlights?: unknown })?.highlights : undefined;
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
 function validSections(body: unknown): Section[] {
   const list = (body as { sections?: unknown } | null)?.sections;
   if (!Array.isArray(list)) return [];
@@ -97,6 +108,7 @@ export function watchEvents(
   onReload: () => void,
   onAttention?: (data: string) => void,
   onSections?: (sections: Section[] | undefined) => void,
+  onHighlight?: (data: unknown) => void,
 ): void {
   if (typeof EventSource === "undefined") return;
   const es = new EventSource("api/events");
@@ -126,6 +138,14 @@ export function watchEvents(
       onSections(list);
     });
   if (onAttention) es.addEventListener("attention", (ev) => onAttention((ev as MessageEvent<string>).data));
+  if (onHighlight)
+    es.addEventListener("highlight", (ev) => {
+      try {
+        onHighlight(JSON.parse((ev as MessageEvent<string>).data));
+      } catch {
+        // Not JSON: nothing to show.
+      }
+    });
 }
 
 /** The comments on an issue, oldest first (contract section 2); undefined when the core can't say. */

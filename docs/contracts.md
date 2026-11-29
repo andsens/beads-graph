@@ -74,11 +74,12 @@ bridge that starts it can read the URL.
 | `GET /` | the view (embedded static files) |
 | `GET /api/graph` | Graph JSON, the whole graph |
 | `GET /api/graph?repo=<owner>/<name>` | Graph JSON, the part that belongs to that repository: nodes labelled `repo:<owner>--<name>`, their descendants without a `repo:` label of their own, and the ancestors of all of them |
-| `GET /api/events` | server-sent events; `event: graph` with an empty data line after every change to the graph, `event: layout` after every change to the layout (below), `event: placement` when unplaced nodes wait for a placer (below), `event: attention` after every layout MCP call that names a region or nodes (section 6), `event: sections` after every change to the sections (below), and in dev mode `event: reload` after every rebuild of the view |
+| `GET /api/events` | server-sent events; `event: graph` with an empty data line after every change to the graph, `event: layout` after every change to the layout (below), `event: placement` when unplaced nodes wait for a placer (below), `event: attention` after every layout MCP call that names a region or nodes (section 6), `event: highlight` when an agent highlights part of the graph or drops its highlight (section 6), `event: sections` after every change to the sections (below), and in dev mode `event: reload` after every rebuild of the view |
 | `GET /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": false}}, "routes": {"<from> <to>": [{"x": 0.0, "y": 0.0}]}}`; `routes` left out when there are none |
 | `PUT /api/layout` | the same shape; replaces the stored positions and routes |
 | `PATCH /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": true}, "<id>": null}, "routes": {"<from> <to>": [{"x": 0.0, "y": 0.0}], "<from> <to>": null}}`, either part optional; sets the positions and routes named, drops those given as `null` (a route also as `[]`), keeps the rest; routes follow their ends (below) |
 | `GET /api/sections` | `{"sections": [{"id": "<name>", "label": "…", "scheme": "…", "ids": ["<id>", …]}]}`: the sections placers defined (below), in the order they were first set |
+| `GET /api/highlights` | `{"highlights": [<the data of event: highlight>, …]}`: the highlights still showing, one per agent, each with the `seconds` it has left (section 6); kept in memory only, so a view that opens later shows them too |
 | `PUT /api/placement` | `{"auto": true}` or `false`: the placement mode (below), stored beside the layout; applies to nodes that turn up from then on |
 | `GET /api/placement` | `{"unplaced": ["<id>", …], "auto": true, "workspace": "<dir>"}`: the unplaced nodes (below), in graph order, the placement mode, and the directory of the graph's br workspace (the one holding `.beads`), where a placer runs; `workspace` is left out when the core doesn't know it |
 | `GET /api/workspace` | `{"dir": "<dir>", "repo": "<owner>/<name>"}`: the directory of the graph's br workspace and the repository it is in (its git remote `origin`, read from the git config, so the core needs no git); each left out when unknown |
@@ -349,12 +350,37 @@ host lists in `placers` (section 4) stays for as long as it is listed: at full s
 call, dimmer at its last box between calls, fading out once the agent leaves the list (aim-fal.41). Any other frame
 fades out a few seconds after its last call. A held frame redraws only with the scene, so it costs nothing per frame. Missed attention events (a client that fell behind) are not made up for.
 
+Highlights (aim-fal.45): `graph_highlight` lets an agent (the orchestrator first) point Anders to part of the graph.
+The core sends `event: highlight` to every `/api/events` client, its data line on one line:
+
+```json
+{"agent": "<agent ID>", "box": {"x0": 0.0, "y0": 0.0, "x1": 0.0, "y1": 0.0}, "ids": ["<id>", …], "label": "…", "from": "…", "seconds": 120}
+```
+
+- `agent` as for attention (`?agent=`, else `placer`); one highlight per agent, a new one replaces the last.
+- `box`, in layout units: the `region`, joined with the bounds of the named nodes that are placed. `ids`: the nodes
+  named, without repeats. `label` and `from`: on one line, trimmed, left out when empty. `seconds`: how long it shows.
+- `{"agent": "<agent ID>", "clear": true}` drops the agent's highlight.
+
+The view draws a highlight as a viewfinder frame like the attention frame, opening from a little larger, with the tag
+`<from>: <label>` (`from` defaults to `agent on <node>` for a session on a node, else `an agent`), rings its `ids`
+briefly, holds it for `seconds` and then fades it; the edge band points at one out of view. A held highlight redraws
+only with the scene.
+
+Notes at the top: for a highlight whose box is wholly out of view, and for the frame of a placer the host lists in
+`placers` whose last box is wholly out of view (`placer working`, or `agent on <node> working`), the view shows a note
+at the top centre, at most three. A click on a note pans and zooms to the box; the note fades once the move is done.
+Its `×` dismisses it. A highlight visited or dismissed gets no note again; a placer gets one again when its frame is
+out of view again, after a `×` only once it has left `placers` and runs again. A note also fades when its box comes
+into view, its highlight runs out, or its placer finishes.
+
 An image costs the agent about one token per 28 × 28 pixels (Anders, D, 2026-11-29), so `layout_metrics` is the first
 check and the render the second.
 
 | `layout_section_set` (on hold, not offered) | `id`, `label`, `scheme` (each some text), `ids` (issue IDs, at least one) | creates the section, or replaces the one with that `id` whole; duplicate IDs count once; `set` (the `id`) and `sections`: every stored section with `id`, `label`, `scheme` and `nodes` (a count) |
 | `layout_section_clear` (on hold, not offered) | `ids` (section IDs) | drops those sections, the nodes stay where they are; `cleared`, `missing` (named but not stored) and `sections` as for a set |
 | `layout_unplaced` | — | `unplaced`: the unplaced nodes with `id`, `title`, `type`, `parent`, and `x`, `y` where the core put them |
+| `graph_highlight` | `ids` (issue IDs, at most 400) and/or `region` (`{x0, y0, x1, y1}`), `label` (at most 80 characters), `from` (who highlights, at most 40), `seconds` (5 to 3600, default 120); or `clear: true` | sends `event: highlight` (below) and keeps it for `seconds`, replacing the agent's last highlight; `highlighted` (a count), `box`, `seconds`, and `unplaced` (named nodes without a position), left out when none; `clear` answers `cleared`. Neither IDs nor a region, an ID not in the graph, or nothing placed to frame is a tool error. Changes nothing in the graph or the layout |
 
 `checks`: `overlaps`, pairs of nodes (`a`, `b`, `distance`, `needed`) closer than their radii plus 20 units (8 between a
 decision and a node it shares an edge with); `crossings`, pairs of edges (`a`, `b`, each `[from, to]`, the pair's

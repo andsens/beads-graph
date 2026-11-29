@@ -370,6 +370,36 @@ fn tools() -> Value {
     keep the core's spot.",
             "inputSchema": {"type": "object", "properties": {}},
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "graph_highlight",
+            "title": "Highlight part of the graph",
+            "description": "\
+    Points Anders to part of the graph: the view draws a frame round the nodes `ids` and the rectangle `region` \
+    (either or both), with `label` on it, e.g. the nodes you are asking about or a plan you just filed. When the \
+    frame is out of his view, a note at the top says who highlights what; a click on it takes him there. `from` \
+    names you in the note (a few words, e.g. `Orchestrator (aim-fal)`). The highlight stays for `seconds` (default \
+    120), and a new one of yours replaces it; `clear: true` drops it. Changes nothing in the graph or the layout.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "ids": {"type": "array", "items": {"type": "string"}, "description": "Issue IDs to frame"},
+                    "region": {
+                        "type": "object",
+                        "properties": {
+                            "x0": {"type": "number"}, "y0": {"type": "number"},
+                            "x1": {"type": "number"}, "y1": {"type": "number"}
+                        },
+                        "required": ["x0", "y0", "x1", "y1"],
+                        "description": "A rectangle in layout units"
+                    },
+                    "label": {"type": "string", "description": "What to look at, a few words (at most 80 characters)"},
+                    "from": {"type": "string", "description": "Who highlights, a few words (at most 40 characters)"},
+                    "seconds": {"type": "integer", "minimum": 5, "maximum": 3600, "description": "How long it stays (default 120)"},
+                    "clear": {"type": "boolean", "description": "Drop your highlight instead"}
+                }
+            },
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }
     ])
 }
@@ -499,7 +529,8 @@ where
                 | "layout_unplaced"
                 | "layout_section_set"
                 | "layout_section_clear"
-                | "layout_route" => match call(s, name, args, agent).await {
+                | "layout_route"
+                | "graph_highlight" => match call(s, name, args, agent).await {
                     Ok(Answer::Json(v)) => ok(id, text_result(&v, false)),
                     Ok(Answer::Text(t)) => ok(
                         id,
@@ -656,6 +687,28 @@ struct SectionArgs {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct HighlightArgs {
+    #[serde(default)]
+    ids: Vec<String>,
+    region: Option<RegionArg>,
+    label: Option<String>,
+    from: Option<String>,
+    seconds: Option<u64>,
+    #[serde(default)]
+    clear: bool,
+}
+
+/// `text` trimmed, on one line, cut to `max` characters
+fn short(text: &str, max: usize) -> String {
+    let one: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    match one.char_indices().nth(max) {
+        Some((i, _)) => format!("{}…", one[..i].trim_end()),
+        None => one,
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ClearArgs {
     ids: Vec<String>,
 }
@@ -793,6 +846,87 @@ where
                 })
                 .collect();
             Ok(Answer::Json(json!({"unplaced": nodes})))
+        }
+        "graph_highlight" => {
+            let a: HighlightArgs = args(raw)?;
+            if a.clear {
+                s.highlight(agent, None, 0);
+                return Ok(Answer::Json(json!({"cleared": true})));
+            }
+            let known: HashSet<&str> = graph.nodes.iter().map(|n| n.id.as_str()).collect();
+            let mut ids: Vec<String> = Vec::new();
+            for id in a.ids {
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+            let missing: Vec<String> = ids
+                .iter()
+                .filter(|id| !known.contains(id.as_str()))
+                .cloned()
+                .collect();
+            if !missing.is_empty() {
+                return Err(unknown(&missing));
+            }
+            if ids.len() > ATTENTION_IDS {
+                return Err(Failure::Tool(format!(
+                    "{} nodes; at most {ATTENTION_IDS}: a region instead",
+                    ids.len()
+                )));
+            }
+            let region = match a.region {
+                Some(r) if [r.x0, r.y0, r.x1, r.y1].iter().all(|v| v.is_finite()) => Some(Region {
+                    x0: r.x0.min(r.x1),
+                    y0: r.y0.min(r.y1),
+                    x1: r.x0.max(r.x1),
+                    y1: r.y0.max(r.y1),
+                }),
+                Some(_) => {
+                    return Err(Failure::Tool(
+                        "region: x0, y0, x1 and y1 must be finite".into(),
+                    ));
+                }
+                None => None,
+            };
+            if ids.is_empty() && region.is_none() {
+                return Err(Failure::Tool(
+                    "name what to highlight: ids, region or both; or clear".into(),
+                ));
+            }
+            let layout = s.layout.load().await?;
+            let placed: Vec<Position> = ids
+                .iter()
+                .filter_map(|id| layout.positions.get(id).filter(|p| p.is_valid()).copied())
+                .collect();
+            let unplaced: Vec<&String> = ids
+                .iter()
+                .filter(|id| !layout.positions.get(*id).is_some_and(|p| p.is_valid()))
+                .collect();
+            let b = match (region, placement::bounds(&placed)) {
+                (Some(r), Some(b)) => Region {
+                    x0: r.x0.min(b.x0),
+                    y0: r.y0.min(b.y0),
+                    x1: r.x1.max(b.x1),
+                    y1: r.y1.max(b.y1),
+                },
+                (r, b) => r.or(b).ok_or_else(|| {
+                    Failure::Tool("none of these nodes is placed: name a region".into())
+                })?,
+            };
+            let mut v = json!({"box": b, "ids": ids});
+            if let Some(l) = a.label.map(|l| short(&l, 80)).filter(|l| !l.is_empty()) {
+                v["label"] = json!(l);
+            }
+            if let Some(f) = a.from.map(|f| short(&f, 40)).filter(|f| !f.is_empty()) {
+                v["from"] = json!(f);
+            }
+            let seconds = a.seconds.unwrap_or(120).clamp(5, 3600);
+            s.highlight(agent, Some(v), seconds);
+            let mut answer = json!({"highlighted": ids.len(), "box": b, "seconds": seconds});
+            if !unplaced.is_empty() {
+                answer["unplaced"] = json!(unplaced);
+            }
+            Ok(Answer::Json(answer))
         }
         "layout_metrics" => {
             let (ids, region, _, layout) =

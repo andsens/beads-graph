@@ -642,7 +642,8 @@ async fn mcp_handshake() {
             "layout_route",
             "layout_metrics",
             "layout_render",
-            "layout_unplaced"
+            "layout_unplaced",
+            "graph_highlight"
         ]
     );
     let v = mcp(&app, "nope", serde_json::json!({})).await;
@@ -1160,11 +1161,16 @@ async fn without_automatic_placement_new_nodes_wait_aside() {
 
 /// The data of the next `event: attention` on the stream
 async fn next_attention(body: &mut Body) -> serde_json::Value {
+    next_event(body, "attention").await
+}
+
+async fn next_event(body: &mut Body, name: &str) -> serde_json::Value {
     let mut seen = String::new();
+    let head = format!("event: {name}\ndata: ");
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
-            if let Some(at) = seen.find("event: attention\ndata: ") {
-                let rest = &seen[at + "event: attention\ndata: ".len()..];
+            if let Some(at) = seen.find(&head) {
+                let rest = &seen[at + head.len()..];
                 if let Some(end) = rest.find('\n') {
                     return serde_json::from_str(&rest[..end]).unwrap();
                 }
@@ -1176,7 +1182,7 @@ async fn next_attention(body: &mut Body) -> serde_json::Value {
         }
     })
     .await
-    .unwrap_or_else(|_| panic!("no event: attention; got {seen:?}"))
+    .unwrap_or_else(|_| panic!("no event: {name}; got {seen:?}"))
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1246,6 +1252,80 @@ async fn mcp_calls_send_attention() {
     .await;
     assert_eq!(r["result"]["isError"], false, "{r}");
     assert_eq!(next_attention(&mut ev).await["tool"], "layout_metrics");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_highlight_sends_and_keeps_it() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let a = create(t, "a", |_| {});
+    let b = create(t, "b", |_| {});
+    let app = app(&ws);
+    let (err, r) = tool(
+        &app,
+        "layout_place",
+        serde_json::json!({"positions": {a.clone(): {"x": 0, "y": 0}, b.clone(): {"x": 100, "y": 50}}}),
+    )
+    .await;
+    assert!(!err, "{r}");
+
+    // nodes and a region: the box covers both
+    let mut ev = events(&app).await;
+    let (status, body) = post_json(
+        &app,
+        "/mcp?agent=orch",
+        serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "graph_highlight",
+            "arguments": {"ids": [a.clone(), b.clone(), a.clone()], "region": {"x0": 50, "y0": -20, "x1": -10, "y1": 10},
+                "label": "  these   three ", "from": "Orchestrator"}}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let r: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    let want_box = serde_json::json!({"x0": -10.0, "y0": -20.0, "x1": 100.0, "y1": 50.0});
+    assert_eq!(
+        next_event(&mut ev, "highlight").await,
+        serde_json::json!({"agent": "orch", "box": want_box, "ids": [a.clone(), b.clone()],
+            "label": "these three", "from": "Orchestrator", "seconds": 120})
+    );
+
+    // a view that opens later gets it from /api/highlights
+    let (status, body) = get(&app, "/api/highlights").await;
+    assert_eq!(status, StatusCode::OK);
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["highlights"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v["highlights"][0]["agent"], "orch");
+    assert_eq!(v["highlights"][0]["box"], want_box);
+    assert!(v["highlights"][0]["seconds"].as_u64().unwrap() <= 120);
+
+    // mistakes: nothing named, an unknown ID
+    for args in [
+        serde_json::json!({}),
+        serde_json::json!({"ids": ["nope-1"]}),
+    ] {
+        let (err, r) = tool(&app, "graph_highlight", args).await;
+        assert!(err, "{r}");
+    }
+
+    // clear drops it
+    let mut ev = events(&app).await;
+    let (status, _) = post_json(
+        &app,
+        "/mcp?agent=orch",
+        serde_json::json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "graph_highlight",
+            "arguments": {"clear": true}}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        next_event(&mut ev, "highlight").await,
+        serde_json::json!({"agent": "orch", "clear": true})
+    );
+    let (_, body) = get(&app, "/api/highlights").await;
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        serde_json::json!({"highlights": []})
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
