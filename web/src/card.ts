@@ -1,0 +1,94 @@
+// The card a click on a node opens beside it: its summary and its session controls, nothing the node itself already
+// shows (title, type, status). More opens the side panel with the full description (Anders, on aim-fal.33).
+import type { Camera } from "./camera";
+import { el, keepFocus } from "./dom";
+import type { Model } from "./model";
+import { nodeRadius } from "./render";
+import type { Scene } from "./scene";
+import type { SessionControls } from "./session-controls";
+import type { Session } from "./types";
+
+/** Longest summary, as the filing skill (aim-fal.31) writes it. */
+const SUMMARY_MAX = 160;
+/** Gap between the node's rim and the card, and the card and the canvas edge, in CSS pixels. */
+const GAP = 12;
+const MARGIN = 8;
+
+/** The first paragraph of a description, whitespace folded, at most SUMMARY_MAX characters (cut at a word). A
+ *  paragraph that opens with the title loses it: the node already shows the title. */
+export function summaryOf(description: string | undefined, title = ""): string {
+  let first = (description ?? "").trim().split(/\n\s*\n/)[0]?.replace(/\s+/g, " ").trim() ?? "";
+  const t = title.replace(/\s+/g, " ").trim();
+  if (t && first.toLowerCase().startsWith(t.toLowerCase())) {
+    const rest = first.slice(t.length).replace(/^[\s:;,.–-]+/, "");
+    first = rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : "";
+  }
+  if (first.length <= SUMMARY_MAX) return first;
+  const cut = first.slice(0, SUMMARY_MAX - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > SUMMARY_MAX / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.–-]+$/, "")}…`;
+}
+
+export interface CardActions {
+  /** Open the side panel on this node. */
+  more(id: string): void;
+}
+
+export class Card {
+  private id?: string;
+
+  constructor(private root: HTMLElement, private controls: SessionControls, private actions: CardActions) {}
+
+  get shownId(): string | undefined {
+    return this.id;
+  }
+
+  hide(): void {
+    this.id = undefined;
+    this.root.hidden = true;
+    this.root.replaceChildren();
+  }
+
+  show(model: Model, id: string, sessions: Session[]): void {
+    const m = model.nodes.get(id);
+    if (!m) return this.hide();
+    this.id = id;
+    keepFocus(this.root, () => {
+      const summary = summaryOf(m.node.description, m.node.title);
+      const more = el("button", { class: "secondary", title: "The full description, comments and links in the side panel" }, "More");
+      more.addEventListener("click", () => this.actions.more(id));
+      const parts = [
+        summary ? el("p", { class: "summary" }, summary) : null,
+        this.controls.block(id, m.node.ready, !!m.node.blocked, sessions),
+        this.controls.notice(id),
+        el("footer", {}, more),
+      ].filter((c): c is HTMLElement => !!c);
+      this.root.replaceChildren(...parts);
+    });
+    this.root.hidden = false;
+  }
+
+  /** Beside the node, on its right unless that runs past the canvas edge, then on its left; kept inside the canvas
+   *  vertically. Hidden while the node is out of view. Called after every frame that moved the camera or the scene. */
+  place(cam: Camera, scene: Scene): void {
+    if (!this.id || this.root.hidden) return;
+    const m = scene.model?.nodes.get(this.id);
+    const at = scene.pos.get(this.id);
+    if (!m || !at) return;
+    const p = cam.toScreen(at);
+    const r = Math.max(2, nodeRadius(m) * cam.k);
+    const w = this.root.offsetWidth;
+    const h = this.root.offsetHeight;
+    const out = p.x + r < 0 || p.x - r > cam.width || p.y + r < 0 || p.y - r > cam.height;
+    this.root.style.visibility = out ? "hidden" : "";
+    if (out) return;
+    let left = p.x + r + GAP;
+    const flip = left + w > cam.width - MARGIN && p.x - r - GAP - w >= MARGIN;
+    if (flip) left = p.x - r - GAP - w;
+    left = Math.max(MARGIN, Math.min(left, cam.width - w - MARGIN));
+    const top = Math.max(MARGIN, Math.min(p.y - Math.min(h / 2, 28), cam.height - h - MARGIN));
+    this.root.style.left = `${Math.round(left)}px`;
+    this.root.style.top = `${Math.round(top)}px`;
+    this.root.dataset.side = flip ? "left" : "right";
+  }
+}

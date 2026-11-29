@@ -1,0 +1,108 @@
+// The session controls of a node, shared by the card and the side panel: its sessions with open and steering, and
+// start on a ready node. Steering on a node blocked in br files the message as a comment instead (aim-fal.29).
+import { postComment } from "./api";
+import { el } from "./dom";
+import type { Host } from "./host";
+import type { Session } from "./types";
+
+/** How a session state reads: `waiting` is a session that needs you, which "blocked" (a node held up by its
+ *  blockers) must not be confused with. */
+export const SESSION_TEXT: Record<string, string> = {
+  running: "running",
+  waiting: "needs you",
+  idle: "idle",
+  failed: "failed",
+  done: "done",
+};
+
+/** The session a held-back message goes to: the live one that most needs a look (waiting, running, idle, failed),
+ *  within a state the latest updatedAt. Done sessions take no messages. */
+export function liveSession(sessions: Session[]): Session | undefined {
+  const rank = (st: string) => ({ waiting: 0, running: 1, idle: 2, failed: 3 })[st] ?? 9;
+  const time = (s: Session) => (s.updatedAt ? Date.parse(s.updatedAt) : 0) || 0;
+  return sessions
+    .filter((s) => rank(s.state) < 9)
+    .sort((a, b) => rank(a.state) - rank(b.state) || time(b) - time(a))[0];
+}
+
+export class SessionControls {
+  /** Drafts of steering messages, per session, so a re-render (or moving from the card to the panel) keeps them. */
+  private drafts = new Map<string, string>();
+  /** What happened to the last steering message, per node: held back as a comment, or why that failed. */
+  private notices = new Map<string, string>();
+
+  /** `changed` runs after a held-back message was filed (or failed): the views showing the node render again. */
+  constructor(private host: Host, private changed: (nodeId: string) => void) {}
+
+  /** The sessions on a node and the start control, or null when there is nothing to show. */
+  block(nodeId: string, ready: boolean, blocked: boolean, sessions: Session[]): HTMLElement | null {
+    if (!this.host.embedded || !this.host.name) return null;
+    const items = sessions.map((s) => {
+      const open = this.host.can("open-session") ? el("button", { class: "secondary" }, "Open") : null;
+      open?.addEventListener("click", () => this.host.openSession(s.id));
+      let form: HTMLElement | null = null;
+      if (this.host.can("send-message")) {
+        const placeholder = blocked
+          ? "The node is blocked: a message goes to the issue as a comment (Ctrl+Enter)"
+          : "Message to this session (Ctrl+Enter sends)";
+        const ta = el("textarea", { rows: "2", placeholder, "data-session": s.id });
+        ta.value = this.drafts.get(s.id) ?? "";
+        ta.addEventListener("input", () => this.drafts.set(s.id, ta.value));
+        const send = el("button", {}, blocked ? "File" : "Send");
+        const submit = () => {
+          const text = ta.value.trim();
+          if (!text) return;
+          if (blocked) this.holdBack(nodeId, text);
+          else {
+            this.notices.delete(nodeId);
+            this.host.sendMessage(s.id, text);
+          }
+          ta.value = "";
+          this.drafts.delete(s.id);
+        };
+        send.addEventListener("click", submit);
+        ta.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            submit();
+          }
+          e.stopPropagation();
+        });
+        form = el("div", { class: "send" }, ta, send);
+      }
+      return el(
+        "li",
+        { class: "session" },
+        el("div", { class: "session-head" }, el("span", { class: `dot s-${s.state}` }), el("span", { class: "session-title" }, s.title || s.id), open),
+        el("div", { class: "muted small" }, `${SESSION_TEXT[s.state] ?? s.state} · ${s.harness} · ${s.where}`),
+        form,
+      );
+    });
+    let start: HTMLElement | null = null;
+    if (this.host.can("start-session") && ready) {
+      start = el("button", {}, "Start a session");
+      start.addEventListener("click", () => this.host.startSession(nodeId));
+    }
+    if (!items.length && !start) return null;
+    return el("section", { class: "sessions" }, el("h3", {}, "Sessions"), items.length ? el("ul", {}, ...items) : null, start);
+  }
+
+  /** What happened to the last steering message on the node, or null. */
+  notice(nodeId: string): HTMLElement | null {
+    const text = this.notices.get(nodeId);
+    return text ? el("p", { class: "notice small" }, text) : null;
+  }
+
+  /** Steering on a node blocked in br: the message becomes a comment on the issue and the session sleeps on. */
+  private holdBack(nodeId: string, text: string): void {
+    postComment(nodeId, text, true)
+      .then(() => {
+        this.notices.set(nodeId, "The node is blocked, so the message went to the issue as a comment and the session wasn't woken. Its comment has a button that sends it after all.");
+        this.changed(nodeId);
+      })
+      .catch((e: unknown) => {
+        this.notices.set(nodeId, `The message couldn't be filed as a comment: ${e instanceof Error ? e.message : String(e)}`);
+        this.changed(nodeId);
+      });
+  }
+}

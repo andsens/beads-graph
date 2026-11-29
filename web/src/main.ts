@@ -1,6 +1,7 @@
 import { fetchCamera, fetchGraphText, fetchLayout, fetchWorkspace, type LayoutEvent, putCamera, watchEvents } from "./api";
 import type { Graph } from "./types";
 import { Camera } from "./camera";
+import { Card } from "./card";
 import { Host } from "./host";
 import { Minimap } from "./minimap";
 import { buildModel } from "./model";
@@ -8,6 +9,7 @@ import { Panel } from "./panel";
 import { readParams, writeParams, type ViewParams } from "./params";
 import { hitTest, render, renderOverlay, type RenderState } from "./render";
 import { Scene } from "./scene";
+import { SessionControls } from "./session-controls";
 import { BackgroundGrid } from "./background";
 import { askNote, fetchNotes, postNote, type Note } from "./dev";
 import { applyView, ideaView } from "./scope";
@@ -82,7 +84,19 @@ const host = new Host({
   },
 });
 
-const panel = new Panel(document.getElementById("panel")!, host, {
+// A click on a node opens its card; More opens the side panel in its place (aim-fal.33).
+let panelOpen = false;
+const controls = new SessionControls(host, (id) => {
+  panel.commentsChanged(id);
+  refreshPanel();
+});
+const card = new Card(document.getElementById("card")!, controls, {
+  more() {
+    panelOpen = true;
+    refreshPanel();
+  },
+});
+const panel = new Panel(document.getElementById("panel")!, host, controls, {
   select(id) {
     select(id);
     centreOn(id);
@@ -103,6 +117,7 @@ const minimap = new Minimap(document.getElementById("minimap") as HTMLCanvasElem
 
 function select(id: string | undefined): void {
   // The second click of a double click lands here too: selecting what is selected changes nothing.
+  if (!id) panelOpen = false;
   if (id === state.selected) return;
   state.selected = id;
   writeSelection(id);
@@ -115,9 +130,29 @@ function select(id: string | undefined): void {
   invalidate();
 }
 
+/** The card or the side panel for the selected node, whichever is open; neither without a selection. */
 function refreshPanel(): void {
-  if (!state.selected || !scene.model) return panel.hide();
-  panel.show(scene.model, state.selected, sessions.filter((s) => s.nodeId === state.selected), params.me);
+  if (!state.selected || !scene.model) {
+    panel.hide();
+    card.hide();
+    return;
+  }
+  const list = sessions.filter((s) => s.nodeId === state.selected);
+  if (panelOpen) {
+    card.hide();
+    panel.show(scene.model, state.selected, list, params.me);
+  } else {
+    panel.hide();
+    card.show(scene.model, state.selected, list);
+    card.place(cam, scene);
+  }
+}
+
+/** A click on a node: its card, also when the side panel was open on it. */
+function openCard(id: string | undefined): void {
+  panelOpen = false;
+  select(id);
+  refreshPanel();
 }
 
 function centreOn(id: string): void {
@@ -411,7 +446,7 @@ const endPointer = (e: PointerEvent) => {
   }
   lastGestureMoved = gesture.moved;
   if (!gesture.moved && markerOn) void annotate(gesture.startX, gesture.startY, gesture.id);
-  else if (!gesture.moved) select(gesture.id);
+  else if (!gesture.moved) openCard(gesture.id);
   canvas.style.cursor = cursorAt();
   gesture = undefined;
   invalidate();
@@ -760,6 +795,7 @@ function frame(now: number): void {
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     render(ctx, scene, cam, pal, state);
+    card.place(cam, scene);
     grid.update(cam, pal);
     minimap.draw(scene, pal);
   }
