@@ -10,7 +10,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use beads_graph::dev::{Dev, file_under};
-use beads_graph::serve::{LayoutStore, router};
+use beads_graph::serve::{LayoutStore, Timing, router, router_with};
 use beads_graph::tracker::{Graph, Tracker, repo_label};
 use common::{Workspace, create, workspace};
 use http_body_util::BodyExt;
@@ -640,7 +640,8 @@ async fn mcp_handshake() {
             "layout_place",
             "layout_move",
             "layout_metrics",
-            "layout_render"
+            "layout_render",
+            "layout_unplaced"
         ]
     );
     let v = mcp(&app, "nope", serde_json::json!({})).await;
@@ -777,4 +778,72 @@ async fn mcp_metrics_and_render() {
 
     let v = mcp(&app, "tools/call", serde_json::json!({"name": "layout_render", "arguments": {"around": epic.clone(), "size": 5000}})).await;
     assert_eq!(v["result"]["isError"], true, "{v}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_nodes_land_beside_their_parent_and_are_announced() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let epic = create(t, "plan", |i| i.kind = Some("epic".into()));
+    let fast = Timing {
+        quiet: Duration::from_millis(300),
+        max_wait: Duration::from_secs(2),
+        repeat: Duration::from_secs(60),
+    };
+    let app = router_with(ws.tracker.clone(), store(&ws), None, fast).unwrap();
+    // the epic was there before the core: placed at the start, on an island of its own, and announced
+    let mut ev = events(&app).await;
+    expect_frame(
+        &mut ev,
+        &format!("event: placement\ndata: {{\"ids\":[\"{epic}\"]}}"),
+    )
+    .await;
+    tool(
+        &app,
+        "layout_place",
+        serde_json::json!({"positions": {epic.clone(): {"x": 500, "y": 500}}}),
+    )
+    .await;
+    let (_, body) = get(&app, "/api/placement").await;
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        serde_json::json!({"unplaced": []})
+    );
+
+    // a child filed with br lands beside its parent at once, and is announced once the burst is quiet
+    let mut ev = events(&app).await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let tracker = ws.tracker.clone();
+    let parent = epic.clone();
+    let child =
+        tokio::task::spawn_blocking(move || create(&tracker, "child", |i| i.parent = Some(parent)))
+            .await
+            .unwrap();
+    expect_frame(&mut ev, r#""auto":true"#).await;
+    let p = layout_of(&app).await["positions"][&child].clone();
+    assert_eq!(p["auto"], true, "{p}");
+    let d = (p["x"].as_f64().unwrap() - 500.0).hypot(p["y"].as_f64().unwrap() - 500.0);
+    assert!(d < 120.0, "{d} from the parent: {p}");
+    expect_frame(
+        &mut ev,
+        &format!("event: placement\ndata: {{\"ids\":[\"{child}\"]}}"),
+    )
+    .await;
+
+    let (err, r) = tool(&app, "layout_unplaced", serde_json::json!({})).await;
+    assert!(!err);
+    assert_eq!(r["unplaced"][0]["id"], child.as_str(), "{r}");
+    assert_eq!(r["unplaced"][0]["parent"], epic.as_str(), "{r}");
+    // moving it, even by nothing, places it
+    tool(
+        &app,
+        "layout_move",
+        serde_json::json!({"ids": [child.clone()], "dx": 0, "dy": 0}),
+    )
+    .await;
+    let (_, body) = get(&app, "/api/placement").await;
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        serde_json::json!({"unplaced": []})
+    );
 }

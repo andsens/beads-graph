@@ -68,10 +68,11 @@ bridge that starts it can read the URL.
 | `GET /` | the view (embedded static files) |
 | `GET /api/graph` | Graph JSON, the whole graph |
 | `GET /api/graph?repo=<owner>/<name>` | Graph JSON, the part that belongs to that repository: nodes labelled `repo:<owner>--<name>`, their descendants without a `repo:` label of their own, and the ancestors of all of them |
-| `GET /api/events` | server-sent events; `event: graph` with an empty data line after every change to the graph, `event: layout` after every change to the layout (below), and in dev mode `event: reload` after every rebuild of the view |
+| `GET /api/events` | server-sent events; `event: graph` with an empty data line after every change to the graph, `event: layout` after every change to the layout (below), `event: placement` when unplaced nodes wait for a placer (below), and in dev mode `event: reload` after every rebuild of the view |
 | `GET /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": false}}}` |
 | `PUT /api/layout` | the same shape; replaces the stored positions |
 | `PATCH /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": true}, "<id>": null}}`; sets the positions named, drops those given as `null`, keeps the rest |
+| `GET /api/placement` | `{"unplaced": ["<id>", …]}`: the unplaced nodes (below), in graph order |
 | `POST /mcp` | the layout's MCP server (section 6) |
 | `GET /api/camera?view=<view>` | `{"x": 0.0, "y": 0.0, "zoom": 1.0}`, where that view was left; 404 when none is stored |
 | `PUT /api/camera?view=<view>` | the same shape; stores it for that view, leaving the other views' cameras as they are |
@@ -79,7 +80,21 @@ bridge that starts it can read the URL.
 Positions are the view's state, not the tracker's: the core keeps them in its own file under
 `$XDG_STATE_HOME/beads-graph/` (default `~/.local/state/beads-graph/`), one file per graph, keyed by issue ID.
 Coordinates are in layout units, x to the right and y downwards. `pinned` says someone placed the node (dragged it in
-the view or placed it through MCP), as opposed to a position nobody chose.
+the view or placed it through MCP), as opposed to a position nobody chose. `auto: true` (left out when false) marks a
+spot the core chose by its simple rule (below).
+
+Unplaced nodes (Anders, A and B, 2026-11-29): a node is unplaced when it has no stored position or its position has
+`auto: true`. The 1341 positions stored before this (radial output, `pinned: false`, no `auto`) count as placed. After
+every change to the graph, and once at its start, the core gives every node without a stored position a spot of its
+own with `auto: true`: beside its parent, else beside a node it shares an edge with, else on an island in free space
+near the origin, keeping the clearance of section 6 from everything placed (an island 150 units). Parents go before
+their children. That is a layout write like any other, with its `event: layout`. A node stays unplaced until a writer
+stores a position for it without `auto` (a drag in the view, `layout_place` or `layout_move`).
+
+The core announces unplaced nodes as `event: placement` with `{"ids": ["<id>", …]}`, every unplaced node at that
+moment: once new nodes have stopped turning up for 20 s, at most 120 s after the first of a batch, and again every
+15 minutes while some stay unplaced. Whoever dispatches placers listens to it (the host bridge, section 4), so a batch
+of new nodes gets one placer.
 
 The layout has several writers: the view, and agents through MCP. Each writer sends only what it changed, with `PATCH`;
 `PUT` is for replacing the layout whole. After every write the core sends `event: layout` to every client, its data
@@ -215,14 +230,16 @@ tool descriptions. They are the place to change how agents lay out the graph; `s
 | Tool | Arguments | Answer |
 |---|---|---|
 | `layout_read` | any of `ids` (issue IDs), `around` (an issue ID) with `depth` (edges out, default 1, at most 6; parent links count), `region` (`{x0, y0, x1, y1}`: every placed node inside); `margin` (default 150) | `nodes`: the named nodes with `x`, `y` (absent when not stored), `pinned`, `radius`, `title`, `type`, `status`, `parent`; `edges`: those with an end among them; `outside`: where the far ends of those edges are placed; `nearby`: other placed nodes in the named nodes' bounds grown by `margin`; `bounds`; `checks` |
-| `layout_place` | `positions`: issue ID to `{x, y}` | stores them with `pinned: true`; `placed` (a count) and `checks` for those nodes |
-| `layout_move` | `ids`, `dx`, `dy`, `subtree` (default false: with it, each node's descendants through `parent` move too) | adds `dx`, `dy` to their stored positions, `pinned: true`; `moved` (a count), `skipped` (named nodes without a position) and `checks` for the moved nodes |
+| `layout_place` | `positions`: issue ID to `{x, y}` | stores them with `pinned: true` and no `auto`; `placed` (a count) and `checks` for those nodes |
+| `layout_move` | `ids`, `dx`, `dy`, `subtree` (default false: with it, each node's descendants through `parent` move too) | adds `dx`, `dy` to their stored positions, `pinned: true` and no `auto`; `moved` (a count), `skipped` (named nodes without a position) and `checks` for the moved nodes |
 
 | `layout_metrics` | the nodes, named as for `layout_read` | text only, a few lines: how many nodes and which are unplaced, their bounds, `overlaps` and `crossings` (each listed, at most 12, then a count of the rest), the tightest rim-to-rim gaps to the nearest placed node (8, each pair once), the number and mean length of the edges at them and the 5 longest |
 | `layout_render` | the nodes, named as for `layout_read`, and `margin` (default 60) and `size` (long edge in pixels, 200 to 1200, default 560) | a PNG (image content) and a line of text with the counts and the key. Crops to `region`, else to the named nodes' bounds grown by `margin`, at least 200 units on the long edge. Schematic: white ground, node shapes by type (circle task and others, square feature, thick circle epic, diamond decision), fill by status (blue in progress, grey done, light grey deferred, white otherwise), edges as straight lines (arrow at the blocker for `blocks`, grey for parent links, dashed for the rest); the named nodes in full with their IDs (a prefix they all share left out and named in the footer), other placed nodes in the region lighter and without IDs, nodes in an overlap ringed red, the region's coordinates in the footer. No glow, no session marks. Text is DejaVu Sans, embedded (assets/) |
 
 An image costs the agent about one token per 28 × 28 pixels (Anders, D, 2026-11-29), so `layout_metrics` is the first
 check and the render the second.
+
+| `layout_unplaced` | — | `unplaced`: the unplaced nodes with `id`, `title`, `type`, `parent`, and `x`, `y` where the core put them |
 
 `checks`: `overlaps`, pairs of nodes (`a`, `b`, `distance`, `needed`) closer than their radii plus 20 units (8 between a
 decision and a node it shares an edge with); `crossings`, pairs of edges (`a`, `b`, each `[from, to]`) whose straight

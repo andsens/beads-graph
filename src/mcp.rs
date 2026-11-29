@@ -45,7 +45,9 @@ the node it governs may sit closer (8).
 5. Cross as few edges as you can. Order siblings so their edges to other groups leave on the side those groups are \
 on. Put groups with many edges between them next to each other. An edge that has to cross a group goes round it, \
 not through it.
-6. A new node goes beside its parent, in the free space of its group, without moving what is already placed. If \
+6. A new node goes beside its parent, in the free space of its group, without moving what is already placed. \
+The core already put each new node beside its parent by a simple rule; layout_unplaced lists them, and they stay \
+unplaced until you place or move them. If \
 there's no room, move the group's nodes apart a little rather than piling up; leave other groups alone unless \
 you were asked to reorder.
 7. Roots (issues without a parent) with their trees are islands. Keep islands apart from each other by at least \
@@ -188,6 +190,17 @@ fn tools() -> Value {
                 }
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "layout_unplaced",
+            "title": "List unplaced nodes",
+            "description": "\
+    The nodes nobody has placed yet: new issues the core put beside their parent by a simple rule (`auto`), until an \
+    agent places them. Each comes with its parent and where the core put it. Place every one of them with \
+    layout_place (read around its parent first), or move it with layout_move; either makes it placed, also where you \
+    keep the core's spot.",
+            "inputSchema": {"type": "object", "properties": {}},
+            "annotations": {"readOnlyHint": true, "openWorldHint": false}
         }
     ])
 }
@@ -299,7 +312,7 @@ where
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
             match name {
                 "layout_read" | "layout_place" | "layout_move" | "layout_metrics"
-                | "layout_render" => match call(s, name, args).await {
+                | "layout_render" | "layout_unplaced" => match call(s, name, args).await {
                     Ok(Answer::Json(v)) => ok(id, text_result(&v, false)),
                     Ok(Answer::Text(t)) => ok(
                         id,
@@ -460,6 +473,26 @@ where
                 serde_json::to_value(report).expect("report serialises"),
             ))
         }
+        "layout_unplaced" => {
+            let layout = s.layout.load().await?;
+            let nodes: Vec<Value> = graph
+                .nodes
+                .iter()
+                .filter(|n| placement::is_unplaced(&layout, &n.id))
+                .map(|n| {
+                    let p = layout.positions.get(&n.id).filter(|p| p.is_valid());
+                    json!({
+                        "id": n.id,
+                        "title": n.title,
+                        "type": n.kind,
+                        "parent": n.parent,
+                        "x": p.map(|p| p.x),
+                        "y": p.map(|p| p.y),
+                    })
+                })
+                .collect();
+            Ok(Answer::Json(json!({"unplaced": nodes})))
+        }
         "layout_metrics" => {
             let (ids, _, _, layout) = selection(s, &shape, args(raw)?).await?;
             Ok(Answer::Text(placement::metrics(&shape, &layout, &ids)))
@@ -551,6 +584,7 @@ where
                             x: p.x,
                             y: p.y,
                             pinned: true,
+                            auto: false,
                         }),
                     )
                 })
@@ -600,6 +634,7 @@ where
                                 x: p.x + a.dx,
                                 y: p.y + a.dy,
                                 pinned: true,
+                                auto: false,
                             }),
                         );
                     }

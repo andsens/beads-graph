@@ -15,7 +15,7 @@ use axum::http::{Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use serde::{Deserialize, Serialize};
-use tokio::sync::{Mutex, broadcast};
+use tokio::sync::{Mutex, Notify, broadcast};
 use tokio_stream::StreamExt;
 use tokio_stream::wrappers::{BroadcastStream, IntervalStream};
 
@@ -35,6 +35,10 @@ pub struct Position {
     pub y: f64,
     #[serde(default)]
     pub pinned: bool,
+    /// The core chose this spot by its simple rule (beside the parent); the node counts as unplaced until an agent or
+    /// a drag places it
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto: bool,
 }
 
 /// The body of `GET` and `PUT /api/layout`
@@ -119,6 +123,15 @@ impl LayoutStore {
     /// Merges `changes` into the stored layout in one read-modify-write: a position sets that node's, `None` drops
     /// it, nodes not named keep theirs. Answers the layout as stored after the change.
     pub async fn patch(&self, changes: &BTreeMap<String, Option<Position>>) -> Result<Layout> {
+        Ok(self.update(|_| changes.clone()).await?.0)
+    }
+
+    /// Like [`patch`](Self::patch), with the change worked out from the stored layout under the same lock, so no
+    /// other write comes in between. Answers the layout after the change and the change.
+    pub async fn update(
+        &self,
+        f: impl FnOnce(&Layout) -> BTreeMap<String, Option<Position>>,
+    ) -> Result<(Layout, BTreeMap<String, Option<Position>>)> {
         let _guard = self.lock.lock().await;
         let mut layout = match tokio::fs::read(&self.path).await {
             Ok(bytes) => serde_json::from_slice(&bytes)
@@ -126,14 +139,18 @@ impl LayoutStore {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Layout::default(),
             Err(e) => return Err(e).with_context(|| format!("reading {}", self.path.display())),
         };
-        for (id, p) in changes {
+        let changes = f(&layout);
+        if changes.is_empty() {
+            return Ok((layout, changes));
+        }
+        for (id, p) in &changes {
             match p {
                 Some(p) => layout.positions.insert(id.clone(), *p),
                 None => layout.positions.remove(id),
             };
         }
         write_atomic(&self.path, &serde_json::to_vec(&layout)?).await?;
-        Ok(layout)
+        Ok((layout, changes))
     }
 
     /// The cameras of this graph's views, in a file beside the layout's (`<layout>.cameras.json`): `PUT
@@ -206,6 +223,25 @@ pub(crate) struct AppState<T> {
     feedback_parent: Option<String>,
 }
 
+/// When the core announces unplaced nodes (`event: placement`): once new ones have stopped turning up for `quiet`,
+/// at most `max_wait` after the first of a batch, and again every `repeat` while some stay unplaced
+#[derive(Debug, Clone, Copy)]
+pub struct Timing {
+    pub quiet: Duration,
+    pub max_wait: Duration,
+    pub repeat: Duration,
+}
+
+impl Default for Timing {
+    fn default() -> Self {
+        Self {
+            quiet: Duration::from_secs(20),
+            max_wait: Duration::from_secs(120),
+            repeat: Duration::from_secs(15 * 60),
+        }
+    }
+}
+
 /// The API's router over a tracker. Starts one watcher on the tracker's changes and fans them out to every
 /// `/api/events` client; the watcher ends with the router. With `dev`, builds the view once, serves it from disk and
 /// sends a reload after every rebuild.
@@ -213,9 +249,25 @@ pub fn router<T>(tracker: T, layout: LayoutStore, dev: Option<Dev>) -> Result<Ro
 where
     T: Tracker + Clone + Send + Sync + 'static,
 {
+    router_with(tracker, layout, dev, Timing::default())
+}
+
+/// [`router`] with the placement announcements timed by `timing`. Must run inside a tokio runtime: it starts the
+/// task that places new nodes beside their parent and announces them.
+pub fn router_with<T>(
+    tracker: T,
+    layout: LayoutStore,
+    dev: Option<Dev>,
+    timing: Timing,
+) -> Result<Router>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
     let (frames, _) = broadcast::channel(16);
     let rx = tracker.changes()?;
     let weak = frames.downgrade();
+    let graph_changed = Arc::new(Notify::new());
+    let changed = graph_changed.clone();
     // The tracker's receiver is blocking; a thread forwards it until the router (the only strong sender) is gone
     std::thread::Builder::new()
         .name("beads-graph-events".into())
@@ -224,6 +276,7 @@ where
                 let Some(tx) = weak.upgrade() else { return };
                 // no subscribers is fine: nobody is watching right now
                 let _ = tx.send(Bytes::from_static(GRAPH_EVENT.as_bytes()));
+                changed.notify_one();
             }
         })?;
     if let Some(parent) = dev.as_ref().and_then(|d| d.feedback_parent.as_deref()) {
@@ -250,6 +303,11 @@ where
         dist: dev.as_ref().map(|d| d.dist()),
         feedback_parent: dev.as_ref().and_then(|d| d.feedback_parent.clone()),
     });
+    tokio::spawn(placement_loop(
+        Arc::downgrade(&state),
+        graph_changed,
+        timing,
+    ));
     let mut app = Router::new();
     if dev.is_some() {
         app = app.route(
@@ -267,9 +325,69 @@ where
                 .patch(patch_layout::<T>),
         )
         .route("/api/camera", get(get_camera::<T>).put(put_camera::<T>))
+        .route("/api/placement", get(get_placement::<T>))
         .route("/mcp", post(crate::mcp::post::<T>).get(crate::mcp::get))
         .fallback(view::<T>)
         .with_state(state))
+}
+
+/// Places new nodes beside their parent after every graph change (and once at the start, for nodes filed while the
+/// core was down), and announces the unplaced ones by [`Timing`]. Ends once the router is gone.
+async fn placement_loop<T>(
+    state: std::sync::Weak<AppState<T>>,
+    changed: Arc<Notify>,
+    timing: Timing,
+) where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    use tokio::time::{Instant, sleep_until};
+    changed.notify_one();
+    let mut batch: Option<(Instant, Instant)> = None; // first and latest new node of the batch
+    let mut repeat_at: Option<Instant> = None;
+    loop {
+        let deadline = match (batch, repeat_at) {
+            (Some((first, last)), _) => Some((last + timing.quiet).min(first + timing.max_wait)),
+            (None, r) => r,
+        };
+        let wake = async {
+            match deadline {
+                Some(d) => sleep_until(d).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            _ = changed.notified() => {
+                let Some(s) = state.upgrade() else { return };
+                match s.place_new().await {
+                    Ok(n) if n > 0 => {
+                        let now = Instant::now();
+                        batch = Some((batch.map_or(now, |b| b.0), now));
+                    }
+                    Ok(_) => {}
+                    Err(e) => eprintln!("beads-graph: placing new nodes: {e:#}"),
+                }
+            }
+            _ = wake => {
+                let Some(s) = state.upgrade() else { return };
+                batch = None;
+                repeat_at = match s.unplaced().await {
+                    Ok(ids) if !ids.is_empty() => {
+                        s.announce(&ids);
+                        Some(Instant::now() + timing.repeat)
+                    }
+                    Ok(_) => None,
+                    Err(e) => {
+                        eprintln!("beads-graph: listing unplaced nodes: {e:#}");
+                        Some(Instant::now() + timing.repeat)
+                    }
+                };
+            }
+        }
+        // the router is gone: nobody to place for
+        if state.strong_count() == 0 {
+            return;
+        }
+    }
 }
 
 /// Binds 127.0.0.1 on `port` (0: one the OS picks) and serves until the process ends. Prints `listening <url>` as the
@@ -355,6 +473,52 @@ impl<T> AppState<T> {
         let _ = self
             .frames
             .send(Bytes::from(format!("event: layout\ndata: {data}\n\n")));
+    }
+
+    /// Puts the nodes without a stored position beside their parent (`auto`), and tells the clients. Answers how many.
+    pub(crate) async fn place_new(&self) -> Result<usize>
+    where
+        T: Tracker + Clone + Send + Sync + 'static,
+    {
+        let graph = read_graph(&self.tracker).await?;
+        let shape = crate::placement::Shape::new(&graph);
+        let (_, changes) = self
+            .layout
+            .update(|layout| {
+                crate::placement::beside_parents(&shape, layout)
+                    .into_iter()
+                    .map(|(id, p)| (id, Some(p)))
+                    .collect()
+            })
+            .await?;
+        if !changes.is_empty() {
+            self.layout_changed(&changes, false);
+        }
+        Ok(changes.len())
+    }
+
+    /// The nodes of the graph that are unplaced, in graph order
+    pub(crate) async fn unplaced(&self) -> Result<Vec<String>>
+    where
+        T: Tracker + Clone + Send + Sync + 'static,
+    {
+        let graph = read_graph(&self.tracker).await?;
+        let layout = self.layout.load().await?;
+        Ok(graph
+            .nodes
+            .iter()
+            .filter(|n| crate::placement::is_unplaced(&layout, &n.id))
+            .map(|n| n.id.clone())
+            .collect())
+    }
+
+    /// `event: placement`: these nodes wait for a placer
+    fn announce(&self, ids: &[String]) {
+        let data =
+            serde_json::to_string(&serde_json::json!({ "ids": ids })).expect("IDs serialise");
+        let _ = self
+            .frames
+            .send(Bytes::from(format!("event: placement\ndata: {data}\n\n")));
     }
 
     /// Merges `changes` into the stored layout and tells the clients
@@ -491,6 +655,13 @@ async fn patch_layout<T>(
     }
     s.patch_layout(&patch.positions).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+async fn get_placement<T>(State(s): State<Arc<AppState<T>>>) -> Result<Response, ApiError>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    Ok(Json(serde_json::json!({ "unplaced": s.unplaced().await? })).into_response())
 }
 
 #[derive(Deserialize)]

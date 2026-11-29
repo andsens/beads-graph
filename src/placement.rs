@@ -615,6 +615,187 @@ pub fn metrics(shape: &Shape, layout: &Layout, ids: &[String]) -> String {
     s
 }
 
+/// Room the core leaves between an island (a new root without placed neighbours) and the nearest placed node
+pub const ISLAND_CLEARANCE: f64 = 150.0;
+
+/// Whether a node is unplaced (Anders, A, 2026-11-29): no stored position, or one the core chose (`auto`) that no
+/// agent or drag has confirmed
+pub fn is_unplaced(layout: &Layout, id: &str) -> bool {
+    layout
+        .positions
+        .get(id)
+        .is_none_or(|p| p.auto || !p.is_valid())
+}
+
+/// Spots for the nodes that have no stored position, by the core's simple rule (Anders, A, 2026-11-29): beside the
+/// parent, else beside a placed neighbour (any edge), else an island of its own in free space near the origin. Each
+/// spot keeps the clearance of the layout rules from everything placed, and comes back with `auto: true`, so the
+/// node stays unplaced until someone places it. Parents go before their children, so a new subtree fans out from
+/// its new top.
+pub fn beside_parents(shape: &Shape, layout: &Layout) -> BTreeMap<String, Position> {
+    let mut placed: HashMap<String, Position> = layout
+        .positions
+        .iter()
+        .filter(|(id, p)| p.is_valid() && shape.contains(id))
+        .map(|(id, p)| (id.clone(), *p))
+        .collect();
+    let missing: Vec<&str> = shape.ids().filter(|id| !placed.contains_key(*id)).collect();
+    let mut out = BTreeMap::new();
+    if missing.is_empty() {
+        return out;
+    }
+    let mut grid = Grid::default();
+    for (id, p) in &placed {
+        grid.add(*p, shape.radius(id));
+    }
+    let missing_set: HashSet<&str> = missing.iter().copied().collect();
+    for &id in &missing {
+        // the chain of unplaced ancestors, top first
+        let mut chain = vec![id];
+        let mut seen = HashSet::from([id]);
+        while let Some(p) = shape
+            .node(chain[chain.len() - 1])
+            .and_then(|n| n.parent.as_deref())
+        {
+            if !missing_set.contains(p) || placed.contains_key(p) || !seen.insert(p) {
+                break;
+            }
+            chain.push(p);
+        }
+        for &n in chain.iter().rev() {
+            if placed.contains_key(n) {
+                continue;
+            }
+            let r = shape.radius(n);
+            let anchor = shape
+                .node(n)
+                .and_then(|m| m.parent.as_deref())
+                .and_then(|p| placed.get(p).map(|pp| (p, *pp)))
+                .or_else(|| {
+                    shape
+                        .adjacent
+                        .get(n)
+                        .into_iter()
+                        .flatten()
+                        .find_map(|m| placed.get(*m).map(|pp| (*m, *pp)))
+                });
+            let p = match anchor {
+                Some((a, ap)) => around(&grid, ap, shape.radius(a), r, n, CLEARANCE),
+                None => island(&grid, r),
+            };
+            let p = Position {
+                x: round(p.x),
+                y: round(p.y),
+                pinned: false,
+                auto: true,
+            };
+            grid.add(p, r);
+            placed.insert(n.to_string(), p);
+            out.insert(n.to_string(), p);
+        }
+    }
+    out
+}
+
+/// A free spot near `anchor`: rings out from it, each tried at angles starting from a hash of the ID
+fn around(grid: &Grid, anchor: Position, anchor_r: f64, r: f64, id: &str, gap: f64) -> Position {
+    const GOLDEN: f64 = 2.399_963_229_728_653;
+    let start = (fnv(id) % 3600) as f64 / 3600.0 * std::f64::consts::TAU;
+    let mut dist = anchor_r + r + gap + 20.0;
+    for _ring in 0..40 {
+        let steps = ((std::f64::consts::TAU * dist) / (2.0 * r + gap))
+            .floor()
+            .max(6.0) as usize;
+        for k in 0..steps {
+            let a = start + k as f64 * GOLDEN;
+            let p = Position {
+                x: anchor.x + a.cos() * dist,
+                y: anchor.y + a.sin() * dist,
+                pinned: false,
+                auto: true,
+            };
+            if grid.free(p, r, gap) {
+                return p;
+            }
+        }
+        dist += 2.0 * r + gap;
+    }
+    Position {
+        x: anchor.x + start.cos() * dist,
+        y: anchor.y + start.sin() * dist,
+        pinned: false,
+        auto: true,
+    }
+}
+
+/// A free spot with island clearance, on a spiral out from the origin
+fn island(grid: &Grid, r: f64) -> Position {
+    let mut theta: f64 = 0.0;
+    loop {
+        let d = theta / std::f64::consts::TAU * 80.0;
+        let p = Position {
+            x: theta.cos() * d,
+            y: theta.sin() * d,
+            pinned: false,
+            auto: true,
+        };
+        if grid.free(p, r, ISLAND_CLEARANCE) || d > 1e6 {
+            return p;
+        }
+        theta += (40.0 / d.max(40.0)).min(0.5);
+    }
+}
+
+/// Placed nodes on a grid, for the free-spot tests
+#[derive(Default)]
+struct Grid {
+    cells: HashMap<(i64, i64), Vec<(Position, f64)>>,
+    max_r: f64,
+}
+
+impl Grid {
+    const CELL: f64 = 100.0;
+
+    fn cell(x: f64, y: f64) -> (i64, i64) {
+        (
+            (x / Self::CELL).floor() as i64,
+            (y / Self::CELL).floor() as i64,
+        )
+    }
+
+    fn add(&mut self, p: Position, r: f64) {
+        self.max_r = self.max_r.max(r);
+        self.cells
+            .entry(Self::cell(p.x, p.y))
+            .or_default()
+            .push((p, r));
+    }
+
+    /// Whether a node of radius `r` at `p` keeps `gap` from every rim
+    fn free(&self, p: Position, r: f64, gap: f64) -> bool {
+        let reach = r + gap + self.max_r;
+        let (x0, y0) = Self::cell(p.x - reach, p.y - reach);
+        let (x1, y1) = Self::cell(p.x + reach, p.y + reach);
+        for cx in x0..=x1 {
+            for cy in y0..=y1 {
+                for (q, qr) in self.cells.get(&(cx, cy)).into_iter().flatten() {
+                    if (p.x - q.x).hypot(p.y - q.y) < r + qr + gap {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+}
+
+/// FNV-1a: a hash of an ID that stays the same across runs and versions
+fn fnv(s: &str) -> u64 {
+    s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ b as u64).wrapping_mul(0x100_0000_01b3)
+    })
+}
+
 /// Whether segments ab and cd cross properly (touching at an end doesn't count)
 fn cross(a: Position, b: Position, c: Position, d: Position) -> bool {
     let orient = |p: Position, q: Position, r: Position| {
@@ -660,7 +841,52 @@ mod tests {
     }
 
     fn at(x: f64, y: f64) -> Position {
-        Position { x, y, pinned: true }
+        Position {
+            x,
+            y,
+            pinned: true,
+            auto: false,
+        }
+    }
+
+    #[test]
+    fn new_nodes_land_beside_their_parent() {
+        let g = Graph {
+            nodes: vec![
+                node("e", "epic", None),
+                node("a", "task", Some("e")),
+                node("n", "task", Some("e")),
+                node("m", "task", Some("n")),
+                node("lone", "task", None),
+            ],
+            edges: vec![
+                edge("n", "e", "parent-child"),
+                edge("m", "n", "parent-child"),
+            ],
+        };
+        let s = Shape::new(&g);
+        let l = layout(&[("e", 1000.0, 1000.0), ("a", 1060.0, 1000.0)]);
+        let got = beside_parents(&s, &l);
+        assert_eq!(got.keys().collect::<Vec<_>>(), ["lone", "m", "n"]);
+        assert!(got.values().all(|p| p.auto && !p.pinned));
+        let near = |id: &str, to: Position, max: f64| {
+            let p = got[id];
+            (p.x - to.x).hypot(p.y - to.y) < max
+        };
+        assert!(near("n", at(1000.0, 1000.0), 120.0), "{:?}", got["n"]);
+        assert!(near("m", got["n"], 120.0), "{:?}", got["m"]);
+        // an island keeps its distance from the rest
+        assert!(!near("lone", at(1000.0, 1000.0), ISLAND_CLEARANCE));
+        // and nothing new overlaps anything
+        let mut all = l.clone();
+        all.positions
+            .extend(got.iter().map(|(k, v)| (k.clone(), *v)));
+        let ids: Vec<String> = got.keys().cloned().collect();
+        assert!(checks(&s, &all, &ids).overlaps.is_empty());
+        // the core's spots stay unplaced; a node with a position of its own isn't
+        assert!(is_unplaced(&all, "n") && !is_unplaced(&all, "a"));
+        // nothing missing, nothing to do
+        assert!(beside_parents(&s, &all).is_empty());
     }
 
     fn layout(ps: &[(&str, f64, f64)]) -> Layout {
