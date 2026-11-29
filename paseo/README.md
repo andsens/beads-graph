@@ -45,7 +45,9 @@ is skipped, and the core announces what is still unplaced again later. The view'
 `reorder` with a scope; the plugin starts a placer for it where the view would start a session.
 Every launch of an agent with a node label or the placer label gets the core's MCP server as
 `beads-graph` (`agent.open.before`), at the core's current address, never stored with the agent.
-Every interactive agent also gets the skill for filing issues appended to its system prompt, unless the setting Skill for filing issues is off (`skills/README.md` says which providers pass it on). Placers use the provider and mode of the settings; without a provider nothing is placed (the
+Every interactive agent also gets the skill for filing issues appended to its system prompt, unless the setting Skill for filing issues is off (`skills/README.md` says which providers pass it on). Placers and sessions open in the workspace of the graph screen they came from, else in the one
+Paseo has for the directory (`workspaces.open`, found or made once), never a new one per agent.
+Placers use the provider and mode of the settings (mode `auto` by default); without a provider nothing is placed (the
 plugin logs it).
 
 State mapping, in Paseo's own precedence: archived or closed → `done`; a pending permission →

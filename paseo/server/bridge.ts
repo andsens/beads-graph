@@ -163,15 +163,24 @@ export async function startSession(
     prompt: firstPrompt(input.nodeId),
     labels: { [NODE_LABEL]: input.nodeId },
   };
-  if (input.workspaceId) {
-    const agent = await paseo.workspaces.ref(input.workspaceId).agents.create(options);
-    return agent.id;
-  }
-  if (input.cwd) {
-    const agent = await paseo.agents.create({ ...options, cwd: input.cwd });
-    return agent.id;
-  }
-  throw new Error("Starting a session needs a workspace or a directory.");
+  const workspace = await workspaceFor(paseo, input, "Starting a session");
+  return (await workspace.agents.create(options)).id;
+}
+
+/**
+ * Where an agent the bridge starts opens: the workspace given (the graph screen's), else the
+ * workspace Paseo has for the directory, which `workspaces.open` finds or creates once
+ * (findOrCreateWorkspaceForDirectory in the daemon). `agents.create` with a bare `cwd` would make
+ * a new workspace for every agent.
+ */
+export async function workspaceFor(
+  paseo: PaseoApi,
+  where: { workspaceId?: string; cwd?: string },
+  what: string,
+): Promise<ReturnType<PaseoApi["workspaces"]["ref"]>> {
+  if (where.workspaceId) return paseo.workspaces.ref(where.workspaceId);
+  if (where.cwd) return paseo.workspaces.open(where.cwd);
+  throw new Error(`${what} needs a workspace or a directory.`);
 }
 
 export async function sendMessage(paseo: PaseoApi, sessionId: string, text: string): Promise<void> {

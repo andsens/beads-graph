@@ -90,7 +90,9 @@ export const bridgeSettings = defineSettings({
   version: 1,
   schema: z.object({
     provider: z.string().default(""),
-    modeId: z.string().default(""),
+    // Anders, 2026-11-29: sessions and placers start in Paseo's auto mode (a classifier reviews
+    // permission prompts), so a placer can work unattended
+    modeId: z.string().default("auto"),
     viewUrl: z.string().default(""),
     binary: z.string().default(""),
     db: z.string().default(""),

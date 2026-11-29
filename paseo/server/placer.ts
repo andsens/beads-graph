@@ -1,6 +1,6 @@
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { type BridgeSettings, PLACER_LABEL } from "../shared/contracts";
-import { agentConfig } from "./bridge";
+import { agentConfig, workspaceFor } from "./bridge";
 
 type PaseoApi = PluginHandlerContext["paseo"];
 
@@ -85,10 +85,8 @@ export class Placers {
       labels: { [PLACER_LABEL]: key },
       autoArchive: true,
     };
-    let id: string;
-    if (where.workspaceId) id = (await paseo.workspaces.ref(where.workspaceId).agents.create(options)).id;
-    else if (where.cwd) id = (await paseo.agents.create({ ...options, cwd: where.cwd })).id;
-    else throw new Error("Starting a placer needs a workspace or a directory.");
+    const workspace = await workspaceFor(paseo, where, "Starting a placer");
+    const id = (await workspace.agents.create(options)).id;
     this.running.set(key, id);
     return id;
   }

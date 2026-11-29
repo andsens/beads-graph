@@ -41,7 +41,7 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
       <SettingsSection title="New sessions">
         <SettingsCard>
           {input("provider", "Provider", "provider/model, for example claude/opus. Starting from the view needs it.")}
-          {input("modeId", "Mode", "The provider's session mode; empty for its default. Placers run in it too, unattended.")}
+          {input("modeId", "Mode", "The provider's session mode for sessions and placers, which run unattended: auto by default (a classifier reviews permission prompts). Empty: the provider's own default.")}
           <SettingsSwitch
             label="Automatic placement"
             hint="On: new issues land beside their parent and a placer agent places them. Off: they wait in an area beside the graph until a Reorder places them."

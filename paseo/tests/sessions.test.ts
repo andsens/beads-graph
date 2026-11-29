@@ -146,15 +146,17 @@ function fakePaseo(pages: AgentLike[][]) {
   const create = vi.fn(async () => ({ id: "new-agent" }));
   const workspaceCreate = vi.fn(async () => ({ id: "ws-agent" }));
   const send = vi.fn(async () => {});
+  const open = vi.fn(async (_cwd: string) => ({ agents: { create: workspaceCreate } }));
   const paseo = {
     agents: { list, create, ref: vi.fn(() => ({ send })) },
-    workspaces: { ref: vi.fn(() => ({ agents: { create: workspaceCreate } })) },
+    workspaces: { ref: vi.fn(() => ({ agents: { create: workspaceCreate } })), open },
   };
   return {
     paseo: paseo as never,
     list,
     create,
     workspaceCreate,
+    open,
     send,
     release,
     observer: () => observer,
@@ -215,17 +217,16 @@ describe("startSession", () => {
     expect(firstPrompt("aim-fal.4")).toContain("br show aim-fal.4");
   });
 
-  it("starts in a directory, with the mode when set", async () => {
+  it("starts in the workspace of a directory, opened rather than made anew, with the mode", async () => {
     const fake = fakePaseo([[]]);
     await startSession(fake.paseo, { ...settings, modeId: "bypassPermissions" }, {
       nodeId: "n",
       cwd: "/repo",
     });
-    expect(fake.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        cwd: "/repo",
-        config: { provider: "claude/opus", modeId: "bypassPermissions" },
-      }),
+    expect(fake.open).toHaveBeenCalledWith("/repo");
+    expect(fake.create).not.toHaveBeenCalled();
+    expect(fake.workspaceCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ config: { provider: "claude/opus", modeId: "bypassPermissions" } }),
     );
   });
 

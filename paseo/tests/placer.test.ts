@@ -38,7 +38,7 @@ function fakePaseo(status: () => { status: string; archivedAt: string | null } |
         create,
         ref: () => ({ refresh: async () => (status() ? { agent: status() } : null) }),
       },
-      workspaces: { ref: () => ({ agents: { create } }) },
+      workspaces: { ref: () => ({ agents: { create } }), open: vi.fn(async () => ({ agents: { create } })) },
     } as never,
   };
 }
@@ -50,7 +50,7 @@ describe("Placers", () => {
     const placers = new Placers();
     expect(await placers.dispatch(paseo, settings, { kind: "placement", ids: ["a"] }, { cwd: "/w" })).toBe("p1");
     expect(create).toHaveBeenCalledWith(
-      expect.objectContaining({ cwd: "/w", autoArchive: true, labels: { [PLACER_LABEL]: "placement" }, config: { provider: "claude/opus" } }),
+      expect.objectContaining({ autoArchive: true, labels: { [PLACER_LABEL]: "placement" }, config: { provider: "claude/opus" } }),
     );
     // still running: skipped
     expect(await placers.dispatch(paseo, settings, { kind: "placement", ids: ["b"] }, { cwd: "/w" })).toBeNull();
