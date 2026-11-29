@@ -29,7 +29,8 @@ const SECTION_TOOLS: &[&str] = &["layout_section_set", "layout_section_clear"];
 /// is one of these, else the newest.
 const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-/// The server instructions: how to lay out the graph. Tool descriptions repeat what applies to each tool.
+/// The server instructions: how to lay out the graph. Tool descriptions repeat what applies to each tool. The answer
+/// to `initialize` adds [`link_instructions`].
 pub const INSTRUCTIONS: &str = "\
 beads-graph lays out the issue graph by hand: every node sits where an agent or Anders put it, and the view draws \
 exactly that. Read the layout around the nodes you're about to place, place them, then read the checks in the \
@@ -445,6 +446,7 @@ where
         Some(a) if !a.is_empty() => a.chars().take(120).collect(),
         _ => "placer".into(),
     };
+    let host = headers.get(header::HOST).and_then(|h| h.to_str().ok());
     let msg: Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
         Err(e) => {
@@ -455,19 +457,32 @@ where
         Value::Array(msgs) => {
             let mut out = Vec::new();
             for m in msgs {
-                out.extend(handle(&s, m, &agent).await);
+                out.extend(handle(&s, m, &agent, host).await);
             }
             if out.is_empty() {
                 return StatusCode::ACCEPTED.into_response();
             }
             return Json(Value::Array(out)).into_response();
         }
-        m => handle(&s, m, &agent).await.into_iter().collect(),
+        m => handle(&s, m, &agent, host).await.into_iter().collect(),
     };
     match answers.into_iter().next() {
         Some(a) => Json(a).into_response(),
         None => StatusCode::ACCEPTED.into_response(),
     }
+}
+
+/// How to link to a node in a chat (aim-fal.5): a link to the view at the address the agent reached this server on,
+/// from the `Host` header when it is a loopback address with a port, else a placeholder.
+fn link_instructions(host: Option<&str>) -> String {
+    let address = host
+        .filter(|h| local_origin(&format!("http://{h}")))
+        .unwrap_or("<this server's host:port>");
+    format!(
+        "To point the user at an issue in a chat, write a markdown link to the view with its ID as `focus`: \
+[aim-fal.5](http://{address}/?focus=aim-fal.5). In Paseo with the beads-graph plugin a click opens the graph \
+screen on that node; elsewhere it opens the view in the browser."
+    )
 }
 
 fn local_origin(origin: &str) -> bool {
@@ -493,7 +508,7 @@ fn ok(id: Value, result: Value) -> Value {
 }
 
 /// The answer to one message; none for notifications and responses
-async fn handle<T>(s: &AppState<T>, msg: Value, agent: &str) -> Option<Value>
+async fn handle<T>(s: &AppState<T>, msg: Value, agent: &str, host: Option<&str>) -> Option<Value>
 where
     T: Tracker + Clone + Send + Sync + 'static,
 {
@@ -516,7 +531,7 @@ where
                     "protocolVersion": version,
                     "capabilities": {"tools": {"listChanged": false}},
                     "serverInfo": {"name": "beads-graph", "title": "beads-graph layout", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": INSTRUCTIONS,
+                    "instructions": format!("{INSTRUCTIONS}\n\n{}", link_instructions(host)),
                 }),
             )
         }

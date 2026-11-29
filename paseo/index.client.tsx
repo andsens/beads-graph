@@ -1,12 +1,14 @@
-import type { PluginClientContext, PluginSidebarItemProps } from "@getpaseo/plugin/client";
+import { openExternalUrl, type PluginClientContext, type PluginSidebarItemProps } from "@getpaseo/plugin/client";
 import { SidebarRow } from "@getpaseo/plugin/client/ui";
+import { interceptChatLinks } from "./client/chat-links";
 import { GraphPanel } from "./client/graph-panel";
 import { GraphScreen } from "./client/graph-screen";
 import { PerWorkspace, followWorkspaces } from "./client/header-buttons";
 import { NodeBadges, nodeOfLabels } from "./client/node-badge";
 import { SettingsScreen } from "./client/settings-screen";
+import { canEmbed } from "./client/web";
 import { viewTitle } from "./client/view-url";
-import { GRAPH_PANEL, GRAPH_SCREEN } from "./shared/view";
+import { GRAPH_PANEL, GRAPH_SCREEN, viewUrlRpc } from "./shared/view";
 
 const ICON = "Waypoints";
 
@@ -72,5 +74,27 @@ export default function contribute(client: PluginClientContext) {
     console.error("[beads-graph] watching workspaces failed:", error),
   );
 
-  return () => stopButtons();
+  // Links to the view in an agent's message open the screen (aim-fal.5).
+  let base: Promise<string> | null = null;
+  const stopLinks = canEmbed
+    ? interceptChatLinks({
+    viewBase: () => {
+      base ??= client.rpc(viewUrlRpc, {}).then(
+        ({ url }) => url,
+        (error: unknown) => {
+          base = null;
+          throw error;
+        },
+      );
+      return base;
+    },
+    openScreen: (params) => client.openScreen({ screenId: GRAPH_SCREEN, params }),
+    openExternal: (href) => void openExternalUrl(href),
+  })
+    : () => {};
+
+  return () => {
+    stopLinks();
+    stopButtons();
+  };
 }

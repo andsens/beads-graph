@@ -631,6 +631,38 @@ async fn mcp_handshake() {
             .unwrap()
             .contains("crossing")
     );
+    // how to link to a node: at the address the agent came in on, a placeholder for anything else
+    assert!(
+        v["result"]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("(http://<this server's host:port>/?focus=aim-fal.5)")
+    );
+    for (host, link) in [
+        (
+            "127.0.0.1:8730",
+            Some("(http://127.0.0.1:8730/?focus=aim-fal.5)"),
+        ),
+        (
+            "localhost:4000",
+            Some("(http://localhost:4000/?focus=aim-fal.5)"),
+        ),
+        ("evil.example:8730", None),
+    ] {
+        let req = Request::post("/mcp")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::HOST, host)
+            .body(Body::from(
+                r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#,
+            ))
+            .unwrap();
+        let (status, body) = send(&app, req).await;
+        assert_eq!(status, StatusCode::OK);
+        let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        let text = v["result"]["instructions"].as_str().unwrap();
+        let link = link.unwrap_or("(http://<this server's host:port>/?focus=aim-fal.5)");
+        assert!(text.contains(link), "{host}: {text}");
+    }
     // a notification gets 202 and no body
     let (status, body) = post_json(
         &app,

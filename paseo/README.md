@@ -28,6 +28,7 @@ exists.
 | `client/graph-panel.tsx` | The workspace panel `graph`: scope=repo from the workspace's git remote |
 | `client/node-badge.tsx` | Workspace row badges: the nodes the workspace's open agents work on |
 | `client/header-buttons.ts` | One header button per workspace, following the workspace list |
+| `client/chat-links.ts` | Links to the view in the app (an agent's message) open the screen |
 
 Surfaces (`index.client.tsx`): a sidebar header row opens the screen with no params (everything);
 Command Center items open the screen, the workspace panel, and, for an agent with a node label,
@@ -37,6 +38,16 @@ Deep link: `openScreen({ screenId: "graph", params: { scope, repo, id, focus } }
 in its route (`/h/<server>/plugin/<plugin id>/surface/graph?param.scope=…`). Paseo 0.18.0 routes
 only agent links from outside (`paseo://h/<server>/agent/<id>`), so the screen link works inside the
 app and in Paseo on the web, not from a `paseo://` URL.
+
+Chat links (aim-fal.5): an agent links to a node with the view's own URL,
+`[aim-fal.5](http://127.0.0.1:8730/?focus=aim-fal.5)` (any of scope, repo, id, focus; the core's MCP
+server instructions give each agent the address it reached the core on). A click on such a link
+anywhere in the app opens the screen with those params when the link's origin is the view this
+plugin shows, and the browser otherwise; without the plugin, Paseo opens it in the browser. Paseo
+0.18.0 has no contribution for chat links (an agent message sends every http link to
+`openExternalUrl`, `packages/app/src/assistant-file-links/use-file-link.ts`), so the plugin listens
+for clicks on the window in the capture phase, ahead of the app: desktop and web only, and tied to
+Paseo rendering chat links as `<a href>` (`components/markdown/renderers.web.tsx`).
 
 Placement (aim-fal.21, contract sections 2, 4 and 6): the setting Automatic placement (off by
 default) decides. Off, the plugin sets the core's mode so new nodes wait in its to-be-placed area,

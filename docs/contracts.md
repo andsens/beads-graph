@@ -321,7 +321,10 @@ with an `Origin` header other than `http://127.0.0.1`, `http://localhost` or `ht
 else the newest.
 
 The layout guidance lives with the server (Anders, 2026-11-28): in the server instructions (`initialize`) and in the
-tool descriptions. They are the place to change how agents lay out the graph; `src/mcp.rs` holds both.
+tool descriptions. They are the place to change how agents lay out the graph; `src/mcp.rs` holds both. The
+instructions end with how to link to a node in a chat (aim-fal.5): `[<id>](http://<host>/?focus=<id>)`, with `<host>`
+the request's `Host` header when it is a loopback address (else a placeholder), so the link goes to the view of the
+core the agent talks to.
 
 | Tool | Arguments | Answer |
 |---|---|---|
