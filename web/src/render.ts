@@ -742,9 +742,9 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
       else grid.set(k, [box]);
     });
     ctx.font = font;
-    // Done and deferred titles are muted, faded ones fainter; a hovered or selected node's title reads like an active
-    // node's (aim-fal.39).
-    const muted = !focus && (m.visual === "done" || m.visual === "deferred");
+    // Done and deferred titles are muted, faded ones fainter; a hovered node's title reads like an active node's
+    // (aim-fal.39; hover only for now, selection waits on Anders).
+    const muted = st.hovered !== m.node.id && (m.visual === "done" || m.visual === "deferred");
     ctx.globalAlpha = (scene.alpha.get(m.node.id) ?? 1) * (muted ? 0.7 : 1) * (m.faded && !focus ? 0.45 : 1);
     ctx.textAlign = "center";
     ctx.strokeText(text, c.x, box[1]);
