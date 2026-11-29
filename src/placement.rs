@@ -125,6 +125,18 @@ impl<'a> Shape<'a> {
         self.node(id).map(|n| n.title.as_str()).unwrap_or("")
     }
 
+    /// A node's parent, when it has one in the graph
+    pub fn parent(&self, id: &str) -> Option<&'a str> {
+        self.node(id)
+            .and_then(|n| n.parent.as_deref())
+            .filter(|p| self.contains(p))
+    }
+
+    /// A node's labels; empty for an unknown ID
+    pub fn labels(&self, id: &str) -> &'a [String] {
+        self.node(id).map(|n| n.labels.as_slice()).unwrap_or(&[])
+    }
+
     /// Whether a node is at the top of its tree: no parent, or one that isn't in the graph
     pub fn is_top(&self, id: &str) -> bool {
         self.node(id)
@@ -188,7 +200,7 @@ impl<'a> Shape<'a> {
     }
 
     /// Half the width and half the height of a node's outline
-    fn half(&self, id: &str) -> (f64, f64) {
+    pub fn half(&self, id: &str) -> (f64, f64) {
         let (w, h) = self.size(id);
         (w / 2.0, h / 2.0)
     }
@@ -777,8 +789,15 @@ pub fn checks(shape: &Shape, layout: &Layout, ids: &[String]) -> Checks {
         }
     }
 
-    // Crossings: each placed edge once, undirected, parent links included once. Edges that share a node are compared
-    // too: two straight lines from one node never cross properly, routed ones can.
+    out.crossings = crossing_list(shape, layout, &focus);
+    out
+}
+
+/// The crossings of the edges at `focus` with every placed edge: each placed edge once, undirected, parent links
+/// included once. Edges that share a node are compared too: two straight lines from one node never cross properly,
+/// routed ones can.
+pub fn crossing_list(shape: &Shape, layout: &Layout, focus: &BTreeSet<&str>) -> Vec<Crossing> {
+    let mut out = Vec::new();
     let mut segments: BTreeMap<(&str, &str), Vec<Position>> = BTreeMap::new();
     for e in shape
         .graph
@@ -817,7 +836,7 @@ pub fn checks(shape: &Shape, layout: &Layout, ids: &[String]) -> Checks {
                 continue;
             }
             seen_crossings.insert(pair);
-            out.crossings.push(Crossing {
+            out.push(Crossing {
                 a: [pair.0.0.to_string(), pair.0.1.to_string()],
                 b: [pair.1.0.to_string(), pair.1.1.to_string()],
             });

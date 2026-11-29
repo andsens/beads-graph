@@ -690,6 +690,7 @@ async fn mcp_handshake() {
             "layout_read",
             "layout_place",
             "layout_move",
+            "layout_arrange",
             "layout_route",
             "layout_metrics",
             "layout_render",
@@ -808,6 +809,71 @@ async fn mcp_places_moves_and_reads() {
     assert!(r["error"].as_str().unwrap().contains("t-nope"), "{r}");
     let (err, _) = tool(&app, "layout_read", serde_json::json!({})).await;
     assert!(err);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_arranges() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let epic = create(t, "plan", |i| i.kind = Some("epic".into()));
+    let a = create(t, "a", |i| i.parent = Some(epic.clone()));
+    let b = create(t, "b", |i| i.parent = Some(epic.clone()));
+    let c = create(t, "c", |i| i.parent = Some(epic.clone()));
+    t.add_edge(&b, &a, Some("blocks")).unwrap();
+    t.add_edge(&c, &b, Some("blocks")).unwrap();
+    let app = app(&ws);
+
+    // a preview: positions and checks, nothing written
+    let (err, r) = tool(
+        &app,
+        "layout_arrange",
+        serde_json::json!({"pattern": "timeline", "children": epic.clone(), "at": {"x": 0, "y": 0}}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    let x = |r: &serde_json::Value, id: &str| r["positions"][id]["x"].as_f64().unwrap();
+    assert!(x(&r, &a) < x(&r, &b) && x(&r, &b) < x(&r, &c), "{r}");
+    assert!(
+        r["checks"]["overlaps"].as_array().unwrap().is_empty(),
+        "{r}"
+    );
+    assert!(r.get("placed").is_none());
+    let (_, read) = tool(&app, "layout_read", serde_json::json!({"ids": [a.clone()]})).await;
+    assert!(
+        read["nodes"][0]["pinned"] != true,
+        "a preview writes nothing: {read}"
+    );
+
+    // place: true writes them
+    let (err, r) = tool(
+        &app,
+        "layout_arrange",
+        serde_json::json!({"pattern": "timeline", "ids": [c.clone(), a.clone(), b.clone()], "at": {"x": 0, "y": 0}, "place": true}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    assert_eq!(r["placed"], 3);
+    let (_, read) = tool(&app, "layout_read", serde_json::json!({"ids": [a.clone()]})).await;
+    assert_eq!(read["nodes"][0]["x"].as_f64().unwrap(), x(&r, &a), "{read}");
+
+    // the project root isn't drawn: refused
+    let (err, r) = tool(
+        &app,
+        "layout_arrange",
+        serde_json::json!({"pattern": "cluster", "ids": [epic.clone(), a.clone()]}),
+    )
+    .await;
+    assert!(err, "{r}");
+    let (err, r) = tool(
+        &app,
+        "layout_arrange",
+        serde_json::json!({"pattern": "zigzag", "ids": [a.clone()]}),
+    )
+    .await;
+    assert!(
+        err && r["error"].as_str().unwrap().contains("pattern"),
+        "{r}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1180,35 +1246,71 @@ async fn open_decisions_answered_through_br() {
     let app = app(&ws);
 
     let answer = "b) keep it manual\n\nagents place nodes";
-    let (status, body) = post_json(&app, "/api/decisions/answer", serde_json::json!({"id": open, "text": answer})).await;
+    let (status, body) = post_json(
+        &app,
+        "/api/decisions/answer",
+        serde_json::json!({"id": open, "text": answer}),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
     let c: serde_json::Value = serde_json::from_slice(&body).unwrap();
     let filed = format!("User: {answer}");
-    assert_eq!((c["text"].as_str(), c["author"].as_str()), (Some(filed.as_str()), Some("test")));
+    assert_eq!(
+        (c["text"].as_str(), c["author"].as_str()),
+        (Some(filed.as_str()), Some("test"))
+    );
     assert!(c.get("steering").is_none());
 
     let g = t.graph().unwrap();
     let node = g.nodes.iter().find(|n| n.id == open).unwrap();
-    assert_eq!(node.labels, ["acct:shared"], "the open-decision label stayed");
+    assert_eq!(
+        node.labels,
+        ["acct:shared"],
+        "the open-decision label stayed"
+    );
     assert_eq!(node.status, "open", "an answer doesn't close the decision");
     let comments = t.comments(&open).unwrap();
     assert_eq!(comments.len(), 1);
     assert_eq!(comments[0].text, filed);
 
     // answered once: no longer open
-    let again = post_json(&app, "/api/decisions/answer", serde_json::json!({"id": open, "text": "x"})).await.0;
+    let again = post_json(
+        &app,
+        "/api/decisions/answer",
+        serde_json::json!({"id": open, "text": "x"}),
+    )
+    .await
+    .0;
     assert_eq!(again, StatusCode::CONFLICT);
     for id in [&settled, &task] {
-        let status = post_json(&app, "/api/decisions/answer", serde_json::json!({"id": id, "text": "x"})).await.0;
+        let status = post_json(
+            &app,
+            "/api/decisions/answer",
+            serde_json::json!({"id": id, "text": "x"}),
+        )
+        .await
+        .0;
         assert_eq!(status, StatusCode::CONFLICT, "{id}");
         assert!(t.comments(id).unwrap().is_empty());
     }
     assert_eq!(
-        post_json(&app, "/api/decisions/answer", serde_json::json!({"id": "t-nope", "text": "x"})).await.0,
+        post_json(
+            &app,
+            "/api/decisions/answer",
+            serde_json::json!({"id": "t-nope", "text": "x"})
+        )
+        .await
+        .0,
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        post_json(&app, "/api/decisions/answer", serde_json::json!({"id": open, "text": "  "})).await.0,
+        post_json(
+            &app,
+            "/api/decisions/answer",
+            serde_json::json!({"id": open, "text": "  "})
+        )
+        .await
+        .0,
         StatusCode::BAD_REQUEST
     );
     // the tracker refuses on its own too

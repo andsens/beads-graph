@@ -11,6 +11,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::arrange;
 use crate::placement::{self, Query, Region, Shape};
 use crate::serve::{AppState, LayoutChange, Position, Waypoint, read_graph, route_key};
 use crate::tracker::Tracker;
@@ -112,12 +113,18 @@ themselves. Geometry: leaves on a ring or an arc around the hub.
 section laid out with its own scheme, sections in their own areas, placed so the edges between sections are short \
 and cross little.
 
+A shortcut, if you want it: layout_arrange works out positions for a set of nodes after a scheme (timeline, \
+layered, spine, lanes, tree, matrix, cluster, decisions, hub) from their sizes and the edges among them, and \
+answers them with the checks they would get; it writes only with `place: true`. It saves the arithmetic of rows, \
+layers, rings and crossing orders, nothing more: it is never a required step and sets no rule. Use it where it \
+saves you work, change what it gives, combine it with positions of your own, or place everything by hand.
+
 How to reorder a tree:
 
 a. Read it (layout_read with its subtree, layout_metrics for the numbers before).
 b. Work out the sections and pick a scheme for each from its signals.
-c. Place section by section: work out the positions for the scheme, place them with layout_place, and fix what \
-the checks report. Then arrange the sections relative to each other, \
+c. Place section by section: work out the positions for the scheme (yourself, or with layout_arrange as a \
+start), place them with layout_place, and fix what the checks report. Then arrange the sections relative to each other, \
 and route the edges that still cross a group or each other (rule 8).
 d. Measure again, and report per section: its nodes (or its top node), the scheme and the reason for it, then the \
 overlaps and crossings before and after.
@@ -256,6 +263,64 @@ fn tools() -> Value {
                 "required": ["ids", "dx", "dy"]
             },
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false}
+        },
+        {
+            "name": "layout_arrange",
+            "title": "Arrange nodes by a scheme",
+            "description": "\
+    An optional shortcut: works out positions for a set of nodes after one scheme of the catalogue, from their sizes \
+    and the edges among them, so you don't compute rows, layers or rings by hand. Use it, change what it gives, or \
+    place by hand; it is a tool, not a rule. `pattern`: `timeline` (columns by blocks depth, blocker first, parallel \
+    steps stacked), `layered` (the same, ordered within each column to cross as few edges as possible, counting edges \
+    to placed nodes outside; an edge that skips a column gets a waypoint in each column it passes, in `routes`), \
+    `spine` (the longest blocks chain, or `spine`, on a line; every other node beside the step it hangs off; nodes with \
+    no edge to them in `left_out`), `lanes` (one lane per list in `groups`, else per `repo:` label; columns by blocks \
+    depth across all lanes), `tree` (parents centred over their children, by parent links; tops `roots`, else those \
+    whose parent isn't among the nodes; `roots` alone takes their subtrees), `matrix` (`rows`, one list per row, null \
+    for an empty cell; columns aligned), `cluster` (each list in `groups` packed into a compact block, blocks side by \
+    side), `decisions` (a column beside the issues the decisions govern, each at the height of its issue where there \
+    is room), `hub` (a ring round `hub`, or an arc with `arc` in degrees clockwise from the right, as tight as the gaps \
+    allow; ordered towards their other neighbours). Name the nodes by `ids` and/or `children` (the children of an \
+    issue); `rows`, `groups`, `spine` and `roots` count too. `direction` is where the work flows (right, down, left, \
+    up; `tree` defaults to down, the rest to right; `decisions`: right or left of the work). `at` is the top left \
+    corner of the result's outlines (for `hub` its centre; for `decisions` the column's top left); without it the \
+    result keeps the top left corner of the nodes as placed now (`hub`: round the hub where it is). The answer gives \
+    `positions` (ready for layout_place), `routes` (ready for layout_route), the `bounds` of the outlines, and the \
+    checks the layout would have with them (overlaps with nodes outside, crossings, bases). It writes nothing unless \
+    `place: true`; then it places them (and their routes) like layout_place, and the answer adds `placed` and \
+    `pushed`. Either way other routes at these nodes are dropped (`unrouted`).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "pattern": {"type": "string", "enum": ["timeline", "layered", "spine", "lanes", "tree", "matrix", "cluster", "decisions", "hub"]},
+                    "ids": {"type": "array", "items": {"type": "string"}, "description": "Issue IDs, in the order to keep where the scheme leaves one open"},
+                    "children": {"type": "string", "description": "An issue ID: arrange its children"},
+                    "rows": {"type": "array", "items": {"type": "array", "items": {"type": ["string", "null"]}}, "description": "matrix: one list per row (target), one entry per column (step)"},
+                    "groups": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}, "description": "cluster: the groups; lanes: the lanes"},
+                    "roots": {"type": "array", "items": {"type": "string"}, "description": "tree: the top nodes"},
+                    "spine": {"type": "array", "items": {"type": "string"}, "description": "spine: the main thread, in the order of the work"},
+                    "hub": {"type": "string", "description": "hub: the node in the middle; it stays where it is"},
+                    "arc": {
+                        "type": "object",
+                        "properties": {"from": {"type": "number"}, "to": {"type": "number"}},
+                        "required": ["from", "to"],
+                        "description": "hub: an arc instead of the full ring, degrees clockwise from the right (90 is below)"
+                    },
+                    "direction": {"type": "string", "enum": ["right", "down", "left", "up"]},
+                    "order": {"type": "string", "enum": ["crossings", "given"], "description": "layered, timeline, hub: order to cross few edges, or keep the order given (default: crossings for layered and hub, given for timeline)"},
+                    "gap": {"type": "number", "minimum": 0, "description": "Space between the outlines of neighbours in a column, row or ring (default 25)"},
+                    "layer_gap": {"type": "number", "minimum": 0, "description": "Space between columns, levels, lanes and groups, and from the hub (default 60)"},
+                    "at": {
+                        "type": "object",
+                        "properties": {"x": {"type": "number"}, "y": {"type": "number"}},
+                        "required": ["x", "y"],
+                        "description": "Top left corner of the result (hub: its centre)"
+                    },
+                    "place": {"type": "boolean", "description": "Write the positions and routes too (default false: only answer them)"}
+                },
+                "required": ["pattern"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         },
         {
             "name": "layout_route",
@@ -600,6 +665,7 @@ where
                 "layout_read"
                 | "layout_place"
                 | "layout_move"
+                | "layout_arrange"
                 | "layout_metrics"
                 | "layout_render"
                 | "layout_unplaced"
@@ -751,6 +817,189 @@ struct MoveArgs {
     dy: f64,
     #[serde(default)]
     subtree: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArrangeArgs {
+    pattern: String,
+    #[serde(default)]
+    ids: Vec<String>,
+    children: Option<String>,
+    #[serde(default)]
+    rows: Vec<Vec<Option<String>>>,
+    #[serde(default)]
+    groups: Vec<Vec<String>>,
+    #[serde(default)]
+    roots: Vec<String>,
+    #[serde(default)]
+    spine: Vec<String>,
+    hub: Option<String>,
+    arc: Option<ArcArg>,
+    direction: Option<String>,
+    order: Option<String>,
+    gap: Option<f64>,
+    layer_gap: Option<f64>,
+    at: Option<XY>,
+    #[serde(default)]
+    place: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArcArg {
+    from: f64,
+    to: f64,
+}
+
+/// The request of a `layout_arrange` call, checked: every node known, none a project root, at most
+/// [`placement::MAX_NODES`]
+fn arrange_request(shape: &Shape, a: ArrangeArgs) -> Result<arrange::Request, Failure> {
+    let pattern = arrange::Pattern::parse(&a.pattern).ok_or_else(|| {
+        Failure::Tool(format!(
+            "pattern: one of timeline, layered, spine, lanes, tree, matrix, cluster, decisions, hub (is {:?})",
+            a.pattern
+        ))
+    })?;
+    let direction = match a.direction.as_deref() {
+        None => None,
+        Some(d) => Some(arrange::Direction::parse(d).ok_or_else(|| {
+            Failure::Tool(format!("direction: right, down, left or up (is {d:?})"))
+        })?),
+    };
+    let crossings = match a.order.as_deref() {
+        None => None,
+        Some("crossings") => Some(true),
+        Some("given") => Some(false),
+        Some(o) => {
+            return Err(Failure::Tool(format!(
+                "order: crossings or given (is {o:?})"
+            )));
+        }
+    };
+    let finite = |v: Option<f64>, name: &str, default: f64| -> Result<f64, Failure> {
+        match v {
+            None => Ok(default),
+            Some(v) if v.is_finite() && v >= 0.0 => Ok(v),
+            Some(_) => Err(Failure::Tool(format!("{name}: a number of 0 or more"))),
+        }
+    };
+    let gap = finite(a.gap, "gap", arrange::GAP)?;
+    let layer_gap = finite(a.layer_gap, "layer_gap", arrange::LAYER_GAP)?;
+    if a.at
+        .as_ref()
+        .is_some_and(|p| !p.x.is_finite() || !p.y.is_finite())
+        || a.arc
+            .as_ref()
+            .is_some_and(|r| !r.from.is_finite() || !r.to.is_finite())
+    {
+        return Err(Failure::Tool("at and arc: finite numbers".into()));
+    }
+    // every node named anywhere, first mention first
+    let mut named: Vec<String> = Vec::new();
+    let add = |id: &String, named: &mut Vec<String>| {
+        if !named.contains(id) {
+            named.push(id.clone());
+        }
+    };
+    for id in &a.ids {
+        add(id, &mut named);
+    }
+    let mut check: Vec<String> = Vec::new();
+    check.extend(a.children.iter().cloned());
+    check.extend(a.roots.iter().cloned());
+    check.extend(a.hub.iter().cloned());
+    check.extend(a.ids.iter().cloned());
+    check.extend(a.spine.iter().cloned());
+    check.extend(a.groups.iter().flatten().cloned());
+    check.extend(a.rows.iter().flatten().flatten().cloned());
+    let missing: Vec<String> = check.into_iter().filter(|id| !shape.contains(id)).collect();
+    if !missing.is_empty() {
+        return Err(unknown(&missing));
+    }
+    if let Some(p) = &a.children {
+        let kids: Vec<String> = shape
+            .ids()
+            .filter(|id| shape.parent(id) == Some(p.as_str()))
+            .map(String::from)
+            .collect();
+        if kids.is_empty() {
+            return Err(Failure::Tool(format!("{p} has no children")));
+        }
+        for k in &kids {
+            add(k, &mut named);
+        }
+    }
+    if pattern == arrange::Pattern::Tree && a.ids.is_empty() && a.children.is_none() {
+        for r in &a.roots {
+            for id in shape.subtree(r) {
+                add(&id, &mut named);
+            }
+        }
+    }
+    for id in a
+        .spine
+        .iter()
+        .chain(a.groups.iter().flatten())
+        .chain(a.rows.iter().flatten().flatten())
+        .chain(a.roots.iter())
+    {
+        add(id, &mut named);
+    }
+    // a project root isn't drawn: it moves with its project (aim-fal.46)
+    let roots: Vec<String> = a
+        .roots
+        .iter()
+        .filter(|r| !shape.is_base(r))
+        .cloned()
+        .collect();
+    let bases: Vec<&String> = named.iter().filter(|id| shape.is_base(id)).collect();
+    if !bases.is_empty()
+        && !(pattern == arrange::Pattern::Tree && bases.iter().all(|b| a.roots.contains(b)))
+    {
+        return Err(Failure::Tool(format!(
+            "{} is the root of a project: it is drawn as its base and moves with its project; leave it out",
+            bases
+                .iter()
+                .map(|b| b.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )));
+    }
+    named.retain(|id| !shape.is_base(id) && Some(id) != a.hub.as_ref());
+    if named.is_empty() {
+        return Err(Failure::Tool(
+            "name the nodes: ids, children, rows, groups, spine or roots".into(),
+        ));
+    }
+    if named.len() > placement::MAX_NODES {
+        return Err(Failure::Tool(format!(
+            "{} nodes; at most {} at once",
+            named.len(),
+            placement::MAX_NODES
+        )));
+    }
+    let keep = |list: &[String]| -> Vec<String> {
+        list.iter()
+            .filter(|id| named.contains(id))
+            .cloned()
+            .collect()
+    };
+    Ok(arrange::Request {
+        pattern,
+        ids: named.clone(),
+        rows: a.rows,
+        groups: a.groups.iter().map(|g| keep(g)).collect(),
+        roots: keep(&roots),
+        spine: keep(&a.spine),
+        hub: a.hub,
+        arc: a.arc.map(|r| (r.from, r.to)),
+        direction,
+        gap,
+        layer_gap,
+        crossings,
+        at: a.at.map(|p| (p.x, p.y)),
+    })
 }
 
 #[derive(Deserialize)]
@@ -1298,6 +1547,63 @@ where
             unrouted(&mut answer, &change, &asked);
             if !pushed.is_empty() {
                 answer["pushed"] = json!(pushed);
+            }
+            Ok(Answer::Json(answer))
+        }
+        "layout_arrange" => {
+            let a: ArrangeArgs = args(raw)?;
+            let place = a.place;
+            let r = arrange_request(&shape, a)?;
+            let layout = s.layout.load().await?;
+            let arranged = arrange::arrange(&shape, &layout, &r).map_err(Failure::Tool)?;
+            let ids: Vec<String> = arranged.positions.keys().cloned().collect();
+            let asked = arrange::change(&layout, &arranged);
+            // routes of edges to nodes outside the arrangement that it drops
+            let outward = |c: &LayoutChange| -> Vec<String> {
+                c.routes
+                    .iter()
+                    .filter(|(k, v)| {
+                        v.is_none()
+                            && k.split_once(' ').is_some_and(|(f, t)| {
+                                shape.drawn_as_line(f, t)
+                                    && (!arranged.positions.contains_key(f)
+                                        || !arranged.positions.contains_key(t))
+                            })
+                    })
+                    .map(|(k, _)| k.clone())
+                    .collect()
+            };
+            let mut answer = serde_json::to_value(&arranged).expect("arrangement serialises");
+            if place {
+                let (after, change, pushed) = s.patch_layout_pushing(&shape, &asked).await?;
+                look(s, &shape, agent, name, None, &ids, &after, true);
+                answer["placed"] = json!(ids.len());
+                answer["checks"] = json!(placement::checks(&shape, &after, &ids));
+                let mut gone = outward(&asked);
+                gone.extend(change.unrouted(&asked));
+                if !gone.is_empty() {
+                    answer["unrouted"] = json!(gone);
+                }
+                if !pushed.is_empty() {
+                    answer["pushed"] = json!(pushed);
+                }
+            } else {
+                let preview = arrange::preview(&layout, &arranged);
+                look(
+                    s,
+                    &shape,
+                    agent,
+                    name,
+                    arranged.bounds,
+                    &ids,
+                    &layout,
+                    false,
+                );
+                answer["checks"] = json!(placement::checks(&shape, &preview, &ids));
+                let gone = outward(&asked);
+                if !gone.is_empty() {
+                    answer["unrouted"] = json!(gone);
+                }
             }
             Ok(Answer::Json(answer))
         }
