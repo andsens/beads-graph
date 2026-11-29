@@ -73,7 +73,7 @@ bridge that starts it can read the URL.
 | `PUT /api/layout` | the same shape; replaces the stored positions |
 | `PATCH /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": true}, "<id>": null}}`; sets the positions named, drops those given as `null`, keeps the rest |
 | `GET /api/placement` | `{"unplaced": ["<id>", …], "workspace": "<dir>"}`: the unplaced nodes (below), in graph order, and the directory of the graph's br workspace (the one holding `.beads`), where a placer runs; `workspace` is left out when the core doesn't know it |
-| `GET /api/workspace` | `{"dir": "<dir>", "repo": "<owner>/<name>"}`: the directory of the graph's br workspace and the repository it is in (its git remote `origin`); each left out when unknown |
+| `GET /api/workspace` | `{"dir": "<dir>", "repo": "<owner>/<name>"}`: the directory of the graph's br workspace and the repository it is in (its git remote `origin`, read from the git config, so the core needs no git); each left out when unknown |
 | `POST /mcp` | the layout's MCP server (section 6) |
 | `GET /api/camera?view=<view>` | `{"x": 0.0, "y": 0.0, "zoom": 1.0}`, where that view was left; 404 when none is stored |
 | `PUT /api/camera?view=<view>` | the same shape; stores it for that view, leaving the other views' cameras as they are |

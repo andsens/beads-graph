@@ -888,3 +888,29 @@ fn repo_from_a_remote() {
         assert_eq!(repo_from_remote(url).as_deref(), want, "{url}");
     }
 }
+
+#[test]
+fn origin_from_the_git_config() {
+    use beads_graph::serve::origin_url;
+    let d = tempfile::tempdir().unwrap();
+    let repo = d.path().join("r");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    std::fs::write(
+        repo.join(".git/config"),
+        "[core]\n\turl = nope\n[remote \"upstream\"]\n\turl = git@x:a/b\n[remote \"origin\"]\n\turl = git@github.com:o/n.git\n",
+    )
+    .unwrap();
+    assert_eq!(origin_url(&repo).as_deref(), Some("git@github.com:o/n.git"));
+    // a worktree: .git is a file, the config lives in the common dir
+    let wt = d.path().join("wt");
+    std::fs::create_dir_all(repo.join(".git/worktrees/wt")).unwrap();
+    std::fs::write(repo.join(".git/worktrees/wt/commondir"), "../..\n").unwrap();
+    std::fs::create_dir_all(&wt).unwrap();
+    std::fs::write(
+        wt.join(".git"),
+        format!("gitdir: {}\n", repo.join(".git/worktrees/wt").display()),
+    )
+    .unwrap();
+    assert_eq!(origin_url(&wt).as_deref(), Some("git@github.com:o/n.git"));
+    assert_eq!(origin_url(d.path()), None);
+}

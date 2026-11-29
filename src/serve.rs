@@ -698,6 +698,46 @@ pub fn repo_from_remote(remote: &str) -> Option<String> {
     }
 }
 
+/// The URL of remote `origin` from the git config of `dir`, read from the file: the core needs no git on its PATH. A
+/// `.git` file (a worktree, a submodule) points to the git dir; a worktree takes its config from the common dir.
+pub fn origin_url(dir: &Path) -> Option<String> {
+    let dot_git = dir.join(".git");
+    let mut git_dir = if dot_git.is_file() {
+        let text = std::fs::read_to_string(&dot_git).ok()?;
+        let target = text.trim().strip_prefix("gitdir:")?.trim().to_string();
+        let target = PathBuf::from(target);
+        if target.is_absolute() {
+            target
+        } else {
+            dir.join(target)
+        }
+    } else {
+        dot_git
+    };
+    if let Ok(common) = std::fs::read_to_string(git_dir.join("commondir")) {
+        let common = PathBuf::from(common.trim());
+        git_dir = if common.is_absolute() {
+            common
+        } else {
+            git_dir.join(common)
+        };
+    }
+    let config = std::fs::read_to_string(git_dir.join("config")).ok()?;
+    let mut in_origin = false;
+    for line in config.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_origin = line.replace(' ', "") == "[remote\"origin\"]";
+        } else if in_origin
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim() == "url"
+        {
+            return Some(value.trim().to_string());
+        }
+    }
+    None
+}
+
 /// `GET /api/workspace`: the directory of the graph's br workspace and the repository it is in, from its git remote
 /// `origin`. The view opens that repository's scope as everything: the store's own repo holds the graph, not a part
 /// of it.
@@ -708,18 +748,9 @@ where
     let mut body = serde_json::json!({});
     if let Some(dir) = s.layout.workspace.clone() {
         body["dir"] = dir.to_string_lossy().into();
-        let remote = tokio::task::spawn_blocking(move || {
-            std::process::Command::new("git")
-                .arg("-C")
-                .arg(&dir)
-                .args(["remote", "get-url", "origin"])
-                .output()
-                .ok()
-                .filter(|o| o.status.success())
-                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        })
-        .await
-        .context("asking git for the workspace remote")?;
+        let remote = tokio::task::spawn_blocking(move || origin_url(&dir))
+            .await
+            .context("reading the workspace remote")?;
         if let Some(repo) = remote.as_deref().and_then(repo_from_remote) {
             body["repo"] = repo.into();
         }
