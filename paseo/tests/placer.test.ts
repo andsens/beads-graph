@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Placers, SseParser, followPlacement, jobKey, parseScope, placerPrompt, placerTitle } from "../server/placer";
 import { PLACER_LABEL } from "../shared/contracts";
 
-const settings = { provider: "claude/opus", modeId: "", viewUrl: "", binary: "", db: "", autoPlace: true };
+const settings = { provider: "claude/opus", modeId: "", viewUrl: "", binary: "", db: "", autoPlace: true, filingSkill: true };
 
 describe("parseScope", () => {
   it("takes the view's scope names", () => {

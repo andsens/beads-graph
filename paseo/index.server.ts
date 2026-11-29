@@ -141,7 +141,8 @@ export default function contribute(server: PluginServerContext) {
     return { sessionId };
   });
 
-  // Every interactive agent gets the skill for filing issues (skills/filing-issues/SKILL.md), so the
+  // Every interactive agent gets the skill for filing issues (skills/filing-issues/SKILL.md), unless
+  // the setting filingSkill is off (settings that can't be read count as on), so the
   // issues any agent files read well in the graph. Paseo hands it to the providers that take an
   // appended system prompt; see the README of skills/. Agents on nodes and placers also get the
   // core's MCP server, at the core's current address on every launch, so a restarted core on a new
@@ -149,7 +150,11 @@ export default function contribute(server: PluginServerContext) {
   server.addHook("agent.open.before", async ({ request }, context) => {
     latest = context.paseo;
     if (request.purpose !== "interactive") return;
-    const withSkill = { ...request, appendSystemPrompt: [...(request.appendSystemPrompt ?? []), FILING_INSTRUCTIONS] };
+    const state = await settings.read();
+    const skillOn = state.status !== "ready" || state.values.filingSkill;
+    const withSkill = skillOn
+      ? { ...request, appendSystemPrompt: [...(request.appendSystemPrompt ?? []), FILING_INSTRUCTIONS] }
+      : request;
     if (!request.labels[NODE_LABEL] && !request.labels[PLACER_LABEL]) return withSkill;
     if (MCP_SERVER in request.mcpServers) return withSkill;
     try {

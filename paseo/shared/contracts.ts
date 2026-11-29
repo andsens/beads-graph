@@ -82,6 +82,7 @@ export const sendMessageRpc = defineRpc({
  * starting is offered only once `provider` is set. `binary` (empty: the plugin's default) and `db`
  * say how the plugin server starts `beads-graph serve`; `viewUrl`, when set, is a view served elsewhere (`serve --dev`, say)
  * that the plugin embeds instead of starting its own. `autoPlace` turns automatic placement on.
+ * `filingSkill` appends the skill for filing issues to every interactive agent's system prompt.
  */
 export const bridgeSettings = defineSettings({
   id: "bridge",
@@ -99,6 +100,8 @@ export const bridgeSettings = defineSettings({
      * Reorder or a placer started by hand, and no agent starts on its own.
      */
     autoPlace: z.boolean().default(false),
+    /** The skill for filing issues in agents' system prompts (Anders, 2026-11-29: a setting, on by default). */
+    filingSkill: z.boolean().default(true),
   }),
 });
 export type BridgeSettings = z.infer<typeof bridgeSettings.schema>;

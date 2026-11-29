@@ -10,7 +10,9 @@ frontmatter gives its `name` and a `description` that says when to use it.
 ## Loading it
 
 - Paseo: the beads-graph plugin appends the skill to the system prompt of every interactive agent
-  it opens, so there is nothing to install. Paseo passes plugin instructions on to the Claude,
+  it opens, so there is nothing to install. The plugin setting Skill for filing issues (on by
+  default) turns this off; agents that are already open keep what they started with until they
+  next open. Paseo passes plugin instructions on to the Claude,
   Codex, OpenCode, Pi and OMP providers and to providers that plugins add; the ACP providers
   (Copilot, Cursor, Kimi, Kiro, Trae and generic ACP agents) take no system prompt from Paseo 0.18.0
   and don't get it. Load it there the way the harness behind the provider loads skills.

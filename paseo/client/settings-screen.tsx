@@ -26,7 +26,7 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
     return <Text style={{ color: theme.colors.foregroundMuted }}>{message}</Text>;
   }
 
-  type TextKey = Exclude<keyof BridgeSettings, "autoPlace">;
+  type TextKey = Exclude<keyof BridgeSettings, "autoPlace" | "filingSkill">;
   const input = (key: TextKey, label: string, hint: string) => (
     <SettingsInput
       label={label}
@@ -47,6 +47,12 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
             hint="On: new issues land beside their parent and a placer agent places them. Off: they wait in an area beside the graph until a Reorder places them."
             value={draft.autoPlace ?? values.autoPlace}
             onValueChange={(autoPlace) => setDraft((d) => ({ ...d, autoPlace }))}
+          />
+          <SettingsSwitch
+            label="Skill for filing issues"
+            hint="On: every agent Paseo opens gets the rules for titling and describing issues in its system prompt (skills/filing-issues/SKILL.md). Takes effect when an agent next opens."
+            value={draft.filingSkill ?? values.filingSkill}
+            onValueChange={(filingSkill) => setDraft((d) => ({ ...d, filingSkill }))}
           />
         </SettingsCard>
       </SettingsSection>
