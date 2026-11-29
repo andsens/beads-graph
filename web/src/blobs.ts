@@ -1,37 +1,60 @@
 // Zoomed out, the status rings give way to colour blobs (aim-fal.36, variant A of Anders' choice): every node with a
 // status colour spreads a soft spot in that colour, the spots merge and are cut at a threshold, and the result lies
-// under the nodes as a translucent halo. Where colours meet, the one with the most weight takes the area; every node
-// keeps a core of its own colour (the minimum representation), so a lone orange or red node in a purple cluster still
-// shows at full zoom-out.
+// under the nodes as a translucent halo. Where colours meet they share the area by density, except near a node of
+// their own, where the stronger state wins; every node keeps a small core of its own colour (the minimum
+// representation), so a lone orange or red node in a purple cluster still shows at full zoom-out. Nodes out of the
+// scope get faint blobs under the others; a moving ring becomes a pulse of the blob round its node.
 //
-// The blobs are computed on a small canvas of their own (#blobs, under the scene canvas) that covers the view and some
-// margin, and only when the graph, the colours or the zoom changed. A CSS transform puts it in place, so panning and
-// redraws of the scene only move a layer the compositor already has: drawn into the scene canvas instead, the upscaled
-// image cost about 3 ms of raster per frame at 1380 nodes (headless Chromium, DPR 2), more than the rings it replaces.
+// The blobs are computed on small canvases of their own (inside #blobs, under the scene canvas) that cover the view
+// and some margin, and only when the graph, the colours or the zoom changed. A CSS transform puts them in place, so
+// panning and redraws of the scene only move layers the compositor already has: drawn into the scene canvas instead,
+// the upscaled image cost about 3 ms of raster per frame at 1380 nodes (headless Chromium, DPR 2), more than the
+// rings it replaces. The pulses are CSS animations of their canvases' opacity, run by the compositor.
 import type { Camera } from "./camera";
 import type { ModelNode } from "./model";
 import type { Scene } from "./scene";
 import type { Palette } from "./theme";
 
 /** Blob colours, from the weakest claim on an area to the strongest. */
-const STATES = ["finished", "grey", "running", "waiting", "failed"] as const;
+const STATES = ["finished", "grey", "idle", "running", "waiting", "failed"] as const;
 export type BlobState = (typeof STATES)[number];
-/** Dominance: a pixel takes the colour with the largest density times this weight. */
-const WEIGHT = [1, 2, 4, 6, 8];
+const FINISHED = 0, GREY = 1, IDLE = 2;
+/** Dominance: near its own node a pixel takes the colour with the largest density times this weight. */
+const WEIGHT = [1, 2, 3, 4, 6, 8];
 /** The fill opacity, and how much stronger the states that need you (or work) are drawn. */
 const OPACITY = { light: 0.3, dark: 0.34 };
-const BOOST = [1, 1, 2.2, 2.2, 2.4];
+const BOOST = [1, 1, 1.6, 2.2, 2.2, 2.4];
 /** Spot width: 26 layout units, never under 7 px on screen. */
 const SIGMA_WORLD = 26;
 const SIGMA_MIN_PX = 7;
 /** Density (a lone node peaks at 1) where the blob edge lies. */
 const THRESHOLD = 0.35;
+/** The weights count only where a colour's own density reaches this, that is within about 0.75 sigma of its nodes
+ *  (20 layout units, 5 px at fit); further out the colours share the area by density alone. So one orange node in a
+ *  purple cluster takes about one node's worth of area (Anders, on aim-fal.36: 8b1c6a0 let it take far more). */
+const CLAIM = 0.75;
 /** Width of the soft edge, in cells: the canvas is scaled up smoothly, so an edge of about a cell reads as smooth
  *  without blurring. */
 const EDGE_CELLS = 1.5;
-/** Minimum representation: a disk of the node colour around every node, in CSS px. Larger for the states that need
- *  you, so a lone one reads at a glance at fit; node dots cover the middle of the disk. */
-const CORE_PX = [8, 8, 12, 16, 16];
+/** Minimum representation: a disk of the node colour around every node, of radius 14 layout units and never under
+ *  4 CSS px, so a lone node still shows at fit. */
+const CORE_WORLD = 14;
+const CORE_MIN_PX = 4;
+/** Out of the scope (aim-fal.28): faint blobs, this much of the in-scope opacity, under the in-scope ones. */
+const DIM_BLOB = 0.4;
+/** Zoomed out, a moving ring pulses as its blob (Anders, on aim-fal.36): the node's own spot (density above PULSE_AT)
+ *  brightens and dims by up to this opacity, once per period. A CSS animation on a canvas of its own does it, so the
+ *  compositor runs it and the main thread draws nothing. */
+const PULSE_AT = 0.5;
+const PULSE: Partial<Record<BlobState, { ms: number; a: number }>> = {
+  running: { ms: 2400, a: 0.45 },
+  waiting: { ms: 1800, a: 0.6 },
+  failed: { ms: 1100, a: 0.7 },
+};
+
+/** Flags on a node blob value, above the colour index. */
+export const BLOB_DIM = 8;
+export const BLOB_MOVING = 16;
 
 /** Rings fade out and blobs in over this zoom band (smoothstep). */
 const K_BLOBS = 0.38;
@@ -43,11 +66,15 @@ export function blobMix(k: number): number {
   return 1 - t * t * (3 - 2 * t);
 }
 
-/** A node's blob colour: its ring colour (waiting, failed, running, finished); in-progress nodes without a ring and
- *  blocked ones grey (Anders, on aim-fal.36); none for the rest. */
-export function blobState(m: ModelNode, ring: string | undefined): number {
-  if (ring) return STATES.indexOf(ring as BlobState);
-  if (m.visual === "active" || m.visual === "waiting") return 1;
+/** A node blob colour: its ring colour (waiting, failed, running), else blue for an idle session (Anders, on
+ *  aim-fal.36: the ready colour), else purple for a finished ring; grey for in-progress nodes without a ring, blocked
+ *  ones and undecided decisions; none for the rest. */
+export function blobState(m: ModelNode, ring: string | undefined, sessions: { state: string }[] | undefined): number {
+  if (ring && ring !== "finished") return STATES.indexOf(ring as BlobState);
+  if (sessions?.some((s) => s.state === "idle")) return IDLE;
+  if (ring) return FINISHED;
+  if (m.visual === "active" || m.visual === "waiting") return GREY;
+  if (m.node.type === "decision" && m.node.status !== "closed") return GREY;
   return -1;
 }
 
@@ -61,20 +88,52 @@ interface Cache {
   key: string;
   version: number;
   k: number;
-  /** Layout coordinates the canvas covers. */
+  /** Layout coordinates the canvases cover, and their size in cells. */
   x0: number;
   y0: number;
   x1: number;
   y1: number;
-  canvas: HTMLCanvasElement;
+  w: number;
+  h: number;
+  /** How many pulse canvases it uses. */
+  pulses: number;
   at: number;
 }
+
+type View = { x0: number; y0: number; x1: number; y1: number };
 
 export class Blobs {
   private cache?: Cache;
   private shown = "";
+  private readonly base: HTMLCanvasElement;
+  /** The pulse canvases, over the base layer, each with its own CSS animation; a pool, used from the start. */
+  private readonly pulses: HTMLCanvasElement[] = [];
 
-  constructor(private readonly el: HTMLCanvasElement) {}
+  /** `el`: the container, moved into place by a transform; the canvases are made inside it. */
+  constructor(private readonly el: HTMLElement) {
+    this.base = document.createElement("canvas");
+    el.append(this.base);
+  }
+
+  /** Pulse canvas `i`, for colour `s`: made when needed, its period set, its phase that of the clock, so pulses of
+   *  one colour beat together. */
+  private pulse = (i: number, s: number): HTMLCanvasElement => {
+    let c = this.pulses[i];
+    if (!c) {
+      c = document.createElement("canvas");
+      c.className = "pulse";
+      this.el.append(c);
+      this.pulses.push(c);
+    }
+    const ms = PULSE[STATES[s]!]!.ms;
+    if (c.dataset.ms !== String(ms) || c.style.display === "none") {
+      c.dataset.ms = String(ms);
+      c.style.animationDuration = `${ms}ms`;
+      c.style.animationDelay = `${-(performance.now() % ms).toFixed(0)}ms`;
+    }
+    c.style.display = "block";
+    return c;
+  };
 
   hide(): void {
     if (this.shown === "none") return;
@@ -82,7 +141,8 @@ export class Blobs {
     this.shown = "none";
   }
 
-  /** Puts the blobs under the scene, at opacity `mix`. `states` holds each node blob colour (-1: none). */
+  /** Puts the blobs under the scene, at opacity `mix`. `states` holds each node blob colour with its BLOB_ flags
+   *  (nodes without a colour left out). */
   show(
     scene: Scene,
     cam: Camera,
@@ -109,20 +169,25 @@ export class Blobs {
       const stale = usable && covers(c!, view, scene, states);
       const now = performance.now();
       if (!usable || !((moving || scene.busy) && (stale || now - c!.at < MOVING_MS))) {
-        c = this.cache = compute(scene, cam, pal, dark, states, key, view, this.el);
+        c = this.cache = compute(scene, cam, pal, dark, states, key, view, this.base, this.pulse);
+        this.pulses.forEach((p, i) => i >= c!.pulses && p.style.display !== "none" && (p.style.display = "none"));
       }
     }
     if (!c) return this.hide();
     const a = cam.toScreen({ x: c.x0, y: c.y0 });
-    const scale = ((c.x1 - c.x0) * cam.k) / c.canvas.width;
-    const css = `${c.canvas.width}|${c.canvas.height}|translate(${a.x.toFixed(2)}px,${a.y.toFixed(2)}px) scale(${scale.toFixed(5)})|${mix.toFixed(3)}`;
+    const scale = ((c.x1 - c.x0) * cam.k) / c.w;
+    const transform = `translate(${a.x.toFixed(2)}px,${a.y.toFixed(2)}px) scale(${scale.toFixed(5)})`;
+    const css = `${c.w}|${c.h}|${transform}|${mix.toFixed(3)}`;
     if (css === this.shown) return;
     const st = this.el.style;
     if (this.shown === "none" || !this.shown) st.display = "block";
-    st.width = `${c.canvas.width}px`;
-    st.height = `${c.canvas.height}px`;
-    st.transform = `translate(${a.x.toFixed(2)}px,${a.y.toFixed(2)}px) scale(${scale.toFixed(5)})`;
-    st.opacity = mix.toFixed(3);
+    st.width = `${c.w}px`;
+    st.height = `${c.h}px`;
+    st.transform = transform;
+    // The mix goes on each layer, not on the container: a container at part opacity is redrawn as a whole whenever a
+    // pulse inside it changes.
+    this.base.style.opacity = mix.toFixed(3);
+    st.setProperty("--mix", mix.toFixed(3));
     this.shown = css;
   }
 }
@@ -138,7 +203,7 @@ function colourKey(states: Map<string, number>, pal: Palette): string {
 }
 
 /** The cache covers the view, or at least every part of it that has blobs (the graph ends inside the cache). */
-function covers(c: Cache, v: { x0: number; y0: number; x1: number; y1: number }, scene: Scene, states: Map<string, number>): boolean {
+function covers(c: Cache, v: View, scene: Scene, states: Map<string, number>): boolean {
   if (v.x0 >= c.x0 && v.y0 >= c.y0 && v.x1 <= c.x1 && v.y1 <= c.y1) return true;
   const g = graphBox(scene, states, c.k);
   if (!g) return true;
@@ -150,8 +215,7 @@ function covers(c: Cache, v: { x0: number; y0: number; x1: number; y1: number },
 /** Where blobs can be: the box round the coloured nodes, grown by the reach of a spot. */
 function graphBox(scene: Scene, states: Map<string, number>, k: number) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const [id, s] of states) {
-    if (s < 0) continue;
+  for (const id of states.keys()) {
     const p = scene.pos.get(id);
     if (!p) continue;
     x0 = Math.min(x0, p.x);
@@ -160,7 +224,7 @@ function graphBox(scene: Scene, states: Map<string, number>, k: number) {
     y1 = Math.max(y1, p.y);
   }
   if (!Number.isFinite(x0)) return undefined;
-  const reach = 3 * Math.max(SIGMA_WORLD, SIGMA_MIN_PX / k) + Math.max(...CORE_PX) / k;
+  const reach = 3 * Math.max(SIGMA_WORLD, SIGMA_MIN_PX / k) + Math.max(CORE_WORLD, CORE_MIN_PX / k);
   return { x0: x0 - reach, y0: y0 - reach, x1: x1 + reach, y1: y1 + reach };
 }
 
@@ -180,50 +244,26 @@ function kernel(sigma: number): Float32Array {
   return kr;
 }
 
-function compute(
-  scene: Scene,
-  cam: Camera,
-  pal: Palette,
-  dark: boolean,
-  states: Map<string, number>,
-  key: string,
-  view: { x0: number; y0: number; x1: number; y1: number },
-  canvas: HTMLCanvasElement,
-): Cache {
-  const k = cam.k;
-  // The view and a quarter of it on every side, cut to where blobs can be.
-  const mx = (view.x1 - view.x0) / 4, my = (view.y1 - view.y0) / 4;
-  let x0 = view.x0 - mx, y0 = view.y0 - my, x1 = view.x1 + mx, y1 = view.y1 + my;
-  const g = graphBox(scene, states, k);
-  if (g) {
-    x0 = Math.max(x0, g.x0);
-    y0 = Math.max(y0, g.y0);
-    x1 = Math.min(x1, g.x1);
-    y1 = Math.min(y1, g.y1);
-  }
-  if (!g || x0 >= x1 || y0 >= y1) [x0, y0, x1, y1] = [view.x0, view.y0, view.x0 + 1, view.y0 + 1];
-  // Cell size in CSS px, then in layout units.
-  const areaPx = (x1 - x0) * (y1 - y0) * k * k;
-  const cellPx = Math.max(2, Math.sqrt(areaPx / MAX_CELLS));
-  const cell = cellPx / k;
-  const gw = Math.max(1, Math.ceil((x1 - x0) / cell));
-  const gh = Math.max(1, Math.ceil((y1 - y0) / cell));
-  x1 = x0 + gw * cell;
-  y1 = y0 + gh * cell;
-  const N = gw * gh;
+/** The grid the fields are computed on. */
+interface Grid {
+  gw: number;
+  gh: number;
+  N: number;
+  kr: Float32Array;
+  R: number;
+  /** Core radius, in cells. */
+  core: number;
+}
 
-  const sigma = Math.max(SIGMA_WORLD * k, SIGMA_MIN_PX) / cellPx;
-  const kr = kernel(sigma);
-  const R = Math.ceil(3 * (Math.round(sigma * 10) / 10));
+/** A node on the grid: its cell and colour index. */
+type Spot = [number, number, number];
+
+/** Sums the spots of each colour into a density field per colour (left undefined where a colour has no spot). */
+function densities(g: Grid, spots: Spot[]): (Float32Array | undefined)[] {
+  const { gw, gh, N, kr, R } = g;
   const n = 2 * R + 1;
   const dens: (Float32Array | undefined)[] = STATES.map(() => undefined);
-  const cores: [number, number, number][] = [];
-  for (const [id, s] of states) {
-    if (s < 0) continue;
-    const p = scene.pos.get(id);
-    if (!p) continue;
-    const cx = Math.round((p.x - x0) / cell), cy = Math.round((p.y - y0) / cell);
-    if (cx < -R || cy < -R || cx >= gw + R || cy >= gh + R) continue;
+  for (const [cx, cy, s] of spots) {
     const d = (dens[s] ??= new Float32Array(N));
     const ya = Math.max(-R, -cy), yb = Math.min(R, gh - 1 - cy);
     const xa = Math.max(-R, -cx), xb = Math.min(R, gw - 1 - cx);
@@ -231,10 +271,14 @@ function compute(
       const row = (cy + y) * gw + cx, krow = (y + R) * n + R;
       for (let x = xa; x <= xb; x++) d[row + x]! += kr[krow + x]!;
     }
-    cores.push([cx, cy, s]);
   }
+  return dens;
+}
 
-  // Per cell: total density, and the colour with the most weight.
+/** Per cell: the total density, and the colour that takes the cell (-1: none). */
+function field(g: Grid, spots: Spot[]): { total: Float32Array; label: Int8Array } {
+  const { gw, gh, N } = g;
+  const dens = densities(g, spots);
   const total = new Float32Array(N);
   const label = new Int8Array(N).fill(-1);
   const best = new Float32Array(N);
@@ -246,7 +290,8 @@ function compute(
       const v = d[i]!;
       if (v <= 0) continue;
       total[i]! += v;
-      const vw = v * w;
+      // The weight counts near the colour's own nodes only (CLAIM); further out, density alone.
+      const vw = v >= CLAIM ? v * w : v;
       if (vw > best[i]!) {
         best[i] = vw;
         label[i] = s;
@@ -255,9 +300,8 @@ function compute(
   }
   // Minimum representation: the core of each node is in the blob, and in its colour unless a stronger one is there.
   const coreField = THRESHOLD * 1.6;
-  for (const [cx, cy, s] of cores) {
-    const r = CORE_PX[s]! / cellPx;
-    const ri = Math.ceil(r), r2 = r * r;
+  const r = g.core, ri = Math.ceil(r), r2 = r * r;
+  for (const [cx, cy, s] of spots) {
     for (let y = Math.max(-ri, -cy); y <= Math.min(ri, gh - 1 - cy); y++)
       for (let x = Math.max(-ri, -cx); x <= Math.min(ri, gw - 1 - cx); x++) {
         if (x * x + y * y > r2) continue;
@@ -266,12 +310,82 @@ function compute(
         if (s > label[i]!) label[i] = s;
       }
   }
+  return { total, label };
+}
 
-  // Colour and alpha per cell. The edge is antialiased by distance: the density over its slope says how many cells a
-  // cell lies inside or outside the threshold line.
-  const colors = STATES.map((s) => rgb(s === "grey" ? pal.textMuted : s === "finished" ? pal.finished : pal.session[s] ?? pal.finished));
+/** How far inside the line where `f` crosses `at` cell `i` lies, as a coverage 0 to 1: the density over its slope
+ *  says how many cells a cell lies inside or outside the line, which antialiases the edge. */
+function coverage(f: Float32Array, i: number, gw: number, N: number, at: number): number {
+  const v = f[i]!;
+  const x = i % gw;
+  const dx = (x + 1 < gw ? f[i + 1]! : v) - (x > 0 ? f[i - 1]! : v);
+  const dy = (i + gw < N ? f[i + gw]! : v) - (i >= gw ? f[i - gw]! : v);
+  const slope = Math.max(1e-4, Math.hypot(dx, dy) / 2);
+  let t = 0.5 + (v - at) / slope / EDGE_CELLS;
+  if (t <= 0) return 0;
+  if (t > 1) t = 1;
+  return t * t * (3 - 2 * t);
+}
+
+function compute(
+  scene: Scene,
+  cam: Camera,
+  pal: Palette,
+  dark: boolean,
+  states: Map<string, number>,
+  key: string,
+  view: View,
+  canvas: HTMLCanvasElement,
+  pulse: (i: number, s: number) => HTMLCanvasElement,
+): Cache {
+  const k = cam.k;
+  // The view and a quarter of it on every side, cut to where blobs can be.
+  const mx = (view.x1 - view.x0) / 4, my = (view.y1 - view.y0) / 4;
+  let x0 = view.x0 - mx, y0 = view.y0 - my, x1 = view.x1 + mx, y1 = view.y1 + my;
+  const gb = graphBox(scene, states, k);
+  if (gb) {
+    x0 = Math.max(x0, gb.x0);
+    y0 = Math.max(y0, gb.y0);
+    x1 = Math.min(x1, gb.x1);
+    y1 = Math.min(y1, gb.y1);
+  }
+  if (!gb || x0 >= x1 || y0 >= y1) [x0, y0, x1, y1] = [view.x0, view.y0, view.x0 + 1, view.y0 + 1];
+  // Cell size in CSS px, then in layout units.
+  const areaPx = (x1 - x0) * (y1 - y0) * k * k;
+  const cellPx = Math.max(2, Math.sqrt(areaPx / MAX_CELLS));
+  const cell = cellPx / k;
+  const gw = Math.max(1, Math.ceil((x1 - x0) / cell));
+  const gh = Math.max(1, Math.ceil((y1 - y0) / cell));
+  x1 = x0 + gw * cell;
+  y1 = y0 + gh * cell;
+  const N = gw * gh;
+
+  const sigma = Math.max(SIGMA_WORLD * k, SIGMA_MIN_PX) / cellPx;
+  const R = Math.ceil(3 * (Math.round(sigma * 10) / 10));
+  const g: Grid = { gw, gh, N, kr: kernel(sigma), R, core: Math.max(CORE_WORLD * k, CORE_MIN_PX) / cellPx };
+
+  // The nodes on the grid: in scope, out of it (dim), and those whose ring moves, by colour.
+  const lit: Spot[] = [], dim: Spot[] = [], moving: Spot[] = [];
+  for (const [id, v] of states) {
+    const p = scene.pos.get(id);
+    if (!p) continue;
+    const cx = Math.round((p.x - x0) / cell), cy = Math.round((p.y - y0) / cell);
+    if (cx < -R || cy < -R || cx >= gw + R || cy >= gh + R) continue;
+    const spot: Spot = [cx, cy, v & 7];
+    if (v & BLOB_DIM) dim.push(spot);
+    else {
+      lit.push(spot);
+      if (v & BLOB_MOVING && PULSE[STATES[v & 7]!]) moving.push(spot);
+    }
+  }
+
+  const colors = STATES.map((s) =>
+    rgb(s === "grey" ? pal.textMuted : s === "finished" ? pal.finished : s === "idle" ? pal.ready : pal.session[s] ?? pal.finished),
+  );
   const base = dark ? OPACITY.dark : OPACITY.light;
-  const alphaOf = BOOST.map((b) => Math.min(1, base * b) * 255);
+  const alphaOf = BOOST.map((b) => Math.min(1, base * b));
+
+  // The base layer: the dim blobs, and the in-scope ones over them.
   if (canvas.width !== gw || canvas.height !== gh) {
     canvas.width = gw;
     canvas.height = gh;
@@ -279,26 +393,84 @@ function compute(
   const g2 = canvas.getContext("2d")!;
   const img = g2.createImageData(gw, gh);
   const px = img.data;
+  const top = lit.length ? field(g, lit) : undefined;
+  const under = dim.length ? field(g, dim) : undefined;
   for (let i = 0; i < N; i++) {
-    const s = label[i]!;
-    if (s < 0) continue;
-    const f = total[i]!;
-    const x = i % gw;
-    const dx = (x + 1 < gw ? total[i + 1]! : f) - (x > 0 ? total[i - 1]! : f);
-    const dy = (i + gw < N ? total[i + gw]! : f) - (i >= gw ? total[i - gw]! : f);
-    const slope = Math.max(1e-4, Math.hypot(dx, dy) / 2);
-    let t = 0.5 + (f - THRESHOLD) / slope / EDGE_CELLS;
-    if (t <= 0) continue;
-    if (t > 1) t = 1;
-    const c = colors[s]!;
+    let a1 = 0, s1 = -1, a2 = 0, s2 = -1;
+    if (top && (s1 = top.label[i]!) >= 0) a1 = coverage(top.total, i, gw, N, THRESHOLD) * alphaOf[s1]!;
+    if (under && (s2 = under.label[i]!) >= 0) a2 = coverage(under.total, i, gw, N, THRESHOLD) * alphaOf[s2]! * DIM_BLOB;
+    if (a1 <= 0 && a2 <= 0) continue;
+    // Source over: in scope on top.
+    const a = a1 + a2 * (1 - a1);
+    const c1 = s1 >= 0 ? colors[s1]! : colors[0]!, c2 = s2 >= 0 ? colors[s2]! : colors[0]!;
+    const w1 = a1 / a, w2 = (a2 * (1 - a1)) / a;
     const o = i * 4;
-    px[o] = c[0];
-    px[o + 1] = c[1];
-    px[o + 2] = c[2];
-    px[o + 3] = t * t * (3 - 2 * t) * alphaOf[s]!;
+    px[o] = c1[0] * w1 + c2[0] * w2;
+    px[o + 1] = c1[1] * w1 + c2[1] * w2;
+    px[o + 2] = c1[2] * w1 + c2[2] * w2;
+    px[o + 3] = a * 255;
   }
   g2.putImageData(img, 0, 0);
-  return { key, version: scene.version, k, x0, y0, x1, y1, canvas, at: performance.now() };
+
+  // The pulse layers: the own spot of each node whose ring moves, on small canvases, one per group of nearby nodes of
+  // one colour, each cut to the box round its spots. The compositor redraws an animated layer every frame: one the
+  // size of the view per colour cost headless Chromium about half its frames.
+  const reach = Math.ceil(Math.sqrt(2 * Math.log(1 / (PULSE_AT * 0.5))) * sigma) + 2;
+  let used = 0;
+  for (const grp of groups(moving, reach)) {
+    const s = grp.spots[0]![2];
+    const bx0 = Math.max(0, grp.x0), by0 = Math.max(0, grp.y0), bx1 = Math.min(gw, grp.x1), by1 = Math.min(gh, grp.y1);
+    if (bx0 >= bx1 || by0 >= by1) continue;
+    const pw = bx1 - bx0, ph = by1 - by0;
+    const pg: Grid = { ...g, gw: pw, gh: ph, N: pw * ph };
+    const d = densities(pg, grp.spots.map(([x, y]) => [x - bx0, y - by0, s] as Spot))[s]!;
+    const pc = pulse(used++, s);
+    if (pc.width !== pw || pc.height !== ph) {
+      pc.width = pw;
+      pc.height = ph;
+    }
+    Object.assign(pc.style, { left: `${bx0}px`, top: `${by0}px`, width: `${pw}px`, height: `${ph}px` });
+    const pctx = pc.getContext("2d")!;
+    const pimg = pctx.createImageData(pw, ph);
+    const pp = pimg.data;
+    const c = colors[s]!, amax = PULSE[STATES[s]!]!.a * 255;
+    for (let i = 0; i < pg.N; i++) {
+      if (d[i]! < PULSE_AT * 0.5) continue;
+      const t = coverage(d, i, pw, pg.N, PULSE_AT);
+      if (t <= 0) continue;
+      const o = i * 4;
+      pp[o] = c[0];
+      pp[o + 1] = c[1];
+      pp[o + 2] = c[2];
+      pp[o + 3] = t * amax;
+    }
+    pctx.putImageData(pimg, 0, 0);
+  }
+  return { key, version: scene.version, k, x0, y0, x1, y1, w: gw, h: gh, pulses: used, at: performance.now() };
+}
+
+/** Spots of one colour whose boxes (the spot grown by `reach` cells) overlap, merged into groups. */
+function groups(spots: Spot[], reach: number): { spots: Spot[]; x0: number; y0: number; x1: number; y1: number }[] {
+  let gs = spots.map((sp) => ({ spots: [sp], x0: sp[0] - reach, y0: sp[1] - reach, x1: sp[0] + reach + 1, y1: sp[1] + reach + 1 }));
+  for (let merged = true; merged; ) {
+    merged = false;
+    const out: typeof gs = [];
+    for (const g of gs) {
+      const o = out.find((h) => h.spots[0]![2] === g.spots[0]![2] && h.x0 < g.x1 && g.x0 < h.x1 && h.y0 < g.y1 && g.y0 < h.y1);
+      if (!o) {
+        out.push(g);
+        continue;
+      }
+      o.spots.push(...g.spots);
+      o.x0 = Math.min(o.x0, g.x0);
+      o.y0 = Math.min(o.y0, g.y0);
+      o.x1 = Math.max(o.x1, g.x1);
+      o.y1 = Math.max(o.y1, g.y1);
+      merged = true;
+    }
+    gs = out;
+  }
+  return gs;
 }
 
 function rgb(hex: string): [number, number, number] {

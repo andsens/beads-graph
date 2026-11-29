@@ -54,8 +54,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); c
 html { background: radial-gradient(ellipse farthest-corner at center, transparent 45%, var(--vignette) 100%) fixed, var(--bg); }
 body { background: transparent; }
 #grid { position: fixed; pointer-events: none; will-change: transform; }
-/* The zoom-out blobs (aim-fal.36, blobs.ts): a small canvas scaled into place by a transform, under the scene. */
+/* The zoom-out blobs (aim-fal.36, blobs.ts): small canvases scaled into place by a transform, under the scene; the
+   pulse layers over the base one fade in and out on the compositor. */
 #blobs { position: fixed; left: 0; top: 0; display: none; pointer-events: none; transform-origin: 0 0; will-change: transform; }
+#blobs canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+#blobs canvas.pulse { opacity: 0; animation: blob-pulse 1.8s ease-in-out infinite; }
+@keyframes blob-pulse { 0%, 100% { opacity: 0; } 50% { opacity: var(--mix, 1); } }
 button {
   font: inherit; color: var(--accent-text); background: var(--accent); border: 0; border-radius: 6px;
   padding: 4px 10px; cursor: pointer;

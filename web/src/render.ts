@@ -5,7 +5,7 @@ import { attach, polyline, routeKey, trace, trim, visible as routeVisible } from
 import type { ModelNode } from "./model";
 import type { Scene } from "./scene";
 import { palettes, type Palette } from "./theme";
-import { blobMix, blobState, Blobs } from "./blobs";
+import { BLOB_DIM, BLOB_MOVING, blobMix, blobState, Blobs } from "./blobs";
 import type { Session } from "./types";
 import type { Attention } from "./attention";
 import type { Note } from "./dev";
@@ -105,8 +105,9 @@ export function hitTest(scene: Scene, cam: Camera, sx: number, sy: number): stri
 /** Below this screen radius a node is drawn as a plain square, batched by colour (level of detail). */
 const TINY = 2.6;
 const FADED = 0.3;
-/** Outside the scope (aim-fal.28): there for orientation, out of the way. */
-const DIM = 0.12;
+/** Outside the scope (aim-fal.28): there for orientation, out of the way, still visible (Anders, on aim-fal.36: at
+ *  0.12 they could not be seen). */
+const DIM = 0.28;
 /** Edges at the hovered or selected node (aim-fal.37): line width, and the opacity of emphasised tree spokes. */
 const HOT_WIDTH = 2.2;
 const HOT_SPOKE_ALPHA = 0.75;
@@ -144,9 +145,11 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const states = new Map<string, number>();
     for (const id of order) {
       const m = model.nodes.get(id)!;
-      if (m.dim) continue;
-      const s = blobState(m, nodeRing(m, st.sessions.get(id), st.quiet)?.state);
-      if (s >= 0) states.set(id, s);
+      const sess = st.sessions.get(id);
+      const ring = nodeRing(m, sess, st.quiet);
+      const s = blobState(m, ring?.state, sess);
+      // Out of the scope: a faint blob, never pulsing (aim-fal.36).
+      if (s >= 0) states.set(id, s | (m.dim ? BLOB_DIM : ring?.moving ? BLOB_MOVING : 0));
     }
     blobs.show(scene, cam, pal, pal === palettes.dark, states, mix, !!st.moving);
   } else blobs.hide();
@@ -349,7 +352,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
 }
 
 /** The blob layer and its cache. */
-const blobs = new Blobs(document.getElementById("blobs") as HTMLCanvasElement);
+const blobs = new Blobs(document.getElementById("blobs")!);
 
 /** Whether section frames are drawn. Off while they are on hold (aim-fal.44); the code stays to switch back on. */
 const SECTION_FRAMES = false;
