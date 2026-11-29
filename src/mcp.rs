@@ -18,6 +18,13 @@ use crate::tracker::Tracker;
 /// Space around the asked nodes in a render, in layout units, unless the agent gives a margin or a region
 const RENDER_MARGIN: f64 = 60.0;
 
+/// Whether the section tools (layout_section_set, layout_section_clear) are offered and layout_read answers name
+/// sections. Off while section frames are on hold (aim-fal.44); the code stays so they can be switched back on.
+const SECTIONS: bool = false;
+
+/// The tools a section belongs to (see [`SECTIONS`])
+const SECTION_TOOLS: &[&str] = &["layout_section_set", "layout_section_clear"];
+
 /// The protocol versions this server speaks, newest first. It answers `initialize` with the client's version when it
 /// is one of these, else the newest.
 const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -128,6 +135,19 @@ node, so rule 5 is about parent and `blocks` edges. Every place, move and route 
 nodes it touched. Aim for no overlaps; crossings that remain should be the ones you couldn't avoid. To check a section as a \
 whole, layout_metrics gives the numbers as text; layout_render draws a small picture, for when the numbers don't \
 tell you enough.";
+
+/// The tools `tools/list` offers: all of [`tools`], without the section tools while [`SECTIONS`] is off
+fn offered_tools() -> Value {
+    let mut all = tools();
+    if !SECTIONS && let Some(list) = all.as_array_mut() {
+        list.retain(|t| {
+            !t["name"]
+                .as_str()
+                .is_some_and(|n| SECTION_TOOLS.contains(&n))
+        });
+    }
+    all
+}
 
 fn tools() -> Value {
     json!([
@@ -463,11 +483,14 @@ where
             )
         }
         "ping" => ok(id, json!({})),
-        "tools/list" => ok(id, json!({"tools": tools()})),
+        "tools/list" => ok(id, json!({"tools": offered_tools()})),
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
             match name {
+                _ if !SECTIONS && SECTION_TOOLS.contains(&name) => {
+                    error(id, -32602, &format!("unknown tool {name:?}"))
+                }
                 "layout_read"
                 | "layout_place"
                 | "layout_move"
@@ -736,6 +759,9 @@ where
             let report = placement::read(&shape, &layout, &ids, margin);
             look(s, agent, name, region, &ids, &layout, false);
             let mut v = serde_json::to_value(report).expect("report serialises");
+            if !SECTIONS {
+                return Ok(Answer::Json(v));
+            }
             let named: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
             let sections: Vec<crate::serve::Section> = s
                 .layout

@@ -131,7 +131,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
 
   ctx.lineWidth = 1;
 
-  if (scene.sections.length) drawSections(ctx, scene, cam, pal, scr);
+  if (SECTION_FRAMES && scene.sections.length) drawSections(ctx, scene, cam, pal, scr);
 
   // Tree spokes: parent to child, faint, one path; those with an end outside the scope dim, in a second one. Spokes
   // at the hovered or selected node are emphasised (aim-fal.37): the solid edge colour, thicker, in passes of their own.
@@ -339,6 +339,9 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     if (shown.length) drawNotes(ctx, scene, cam, pal, shown);
   }
 }
+
+/** Whether section frames are drawn. Off while they are on hold (aim-fal.44); the code stays to switch back on. */
+const SECTION_FRAMES = false;
 
 /** Room a section frame leaves around its nodes, in CSS pixels: to the sides and top, and below for the titles. */
 const SECTION_PAD = 14;

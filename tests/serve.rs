@@ -642,8 +642,6 @@ async fn mcp_handshake() {
             "layout_route",
             "layout_metrics",
             "layout_render",
-            "layout_section_set",
-            "layout_section_clear",
             "layout_unplaced"
         ]
     );
@@ -1251,6 +1249,7 @@ async fn mcp_calls_send_attention() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+#[ignore = "section tools are off while section frames are on hold (aim-fal.44)"]
 async fn mcp_sets_and_clears_sections() {
     let ws = workspace();
     let t = &ws.tracker;
