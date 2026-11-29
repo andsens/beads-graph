@@ -79,8 +79,9 @@ const DIM = 0.12;
  *  selection, sessions, theme); breathing and activity go on the overlay (renderOverlay). */
 export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState): void {
   const { width, height } = cam;
-  ctx.fillStyle = pal.bg;
-  ctx.fillRect(0, 0, width, height);
+  // Transparent: the background (colour, dot grid, vignette) is CSS under the canvas, drawn by the compositor
+  // (background.ts, aim-fal.30); a full-canvas fill costs about as much as the rest of a frame at 1300 nodes.
+  ctx.clearRect(0, 0, width, height);
   const model = scene.model;
   if (!model) return;
 

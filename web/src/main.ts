@@ -8,6 +8,7 @@ import { Panel } from "./panel";
 import { readParams, writeParams, type ViewParams } from "./params";
 import { hitTest, render, renderOverlay, type RenderState } from "./render";
 import { Scene } from "./scene";
+import { BackgroundGrid } from "./background";
 import { askNote, fetchNotes, postNote, type Note } from "./dev";
 import { applyView, ideaView } from "./scope";
 import { palettes } from "./theme";
@@ -97,6 +98,7 @@ const panel = new Panel(document.getElementById("panel")!, host, {
   },
 });
 
+const grid = new BackgroundGrid(document.getElementById("grid")!);
 const minimap = new Minimap(document.getElementById("minimap") as HTMLCanvasElement, cam, () => invalidate());
 
 function select(id: string | undefined): void {
@@ -757,6 +759,7 @@ function frame(now: number): void {
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     render(ctx, scene, cam, pal, state);
+    grid.update(cam, pal);
     minimap.draw(scene, pal);
   }
   // The overlay after the scene moved, or while something on it animates: activity every frame, breathing

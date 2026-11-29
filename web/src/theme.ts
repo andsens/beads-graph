@@ -2,6 +2,8 @@ import type { ThemeMode } from "./types";
 
 export interface Palette {
   bg: string;
+  /** The background texture (aim-fal.30): grid dots; the vignette is CSS (--vignette). */
+  gridDot: string;
   text: string;
   textMuted: string;
   edgeTree: string;
@@ -27,6 +29,7 @@ export interface Palette {
 export const palettes: Record<ThemeMode, Palette> = {
   light: {
     bg: "#f6f5f1",
+    gridDot: "rgba(40,45,60,0.22)",
     text: "#22252b",
     textMuted: "#6b7280",
     edgeTree: "rgba(60,64,72,0.20)",
@@ -48,6 +51,7 @@ export const palettes: Record<ThemeMode, Palette> = {
   },
   dark: {
     bg: "#14161b",
+    gridDot: "rgba(220,228,240,0.13)",
     text: "#e5e7eb",
     textMuted: "#9ca3af",
     edgeTree: "rgba(220,225,235,0.16)",
