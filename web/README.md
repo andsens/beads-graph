@@ -39,6 +39,12 @@ Each view (everything, a repo, an idea) reopens where it was left: the camera go
 (`/api/camera`) when it comes to rest and when the page hides, and comes back on load; a view never opened starts
 zoomed to fit, and `focus` in the URL wins. The selection comes back per view within the tab.
 
+Every camera move the view makes by itself flies (aim-fal.50, `src/camera.ts`): to a search match, a node picked in
+the side panel, a highlight note, the host focus, Fit and a view coming back. It zooms out partway, pans and zooms
+back in along the path of Van Wijk and Nuij ("Smooth and efficient zooming and panning", 2003), with `FLY_RHO` 1.2
+for how far out it goes, and takes 250 ms plus 450 ms per unit of path length, between 350 and 1600 ms, eased
+with a sine at both ends. Loading a view and the minimap still jump.
+
 The address is the deep link (`history.replaceState`): `scope`, `repo`, `id` and `focus` follow as you click
 nodes, open a system ("Its system alone" in the details) or go back to "Everything".
 
