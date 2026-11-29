@@ -24,6 +24,18 @@ export function iconTitle(ids: string[]): string {
 }
 
 /**
+ * The first prompt of an agent that redraws one project icon on the user's request (aim-fal.60):
+ * the job prompt for that idea, then the request, verbatim.
+ */
+export function redrawPrompt(id: string, request: string): string {
+  return `${iconPrompt([id])}\n\nRedraw this idea's icon, replacing the current one, following this request: ${request.trim()}`;
+}
+
+export function redrawTitle(id: string): string {
+  return `Icon redraw (${id})`;
+}
+
+/**
  * Follows a core's projects without an icon: what `GET /api/icons` lists as `missing` when it
  * connects, again 20 s after the last of a burst of `event: graph`, and every 10 minutes. Calls
  * `onMissing` with the list each time it isn't empty. Reconnects after a lost stream. Returns the

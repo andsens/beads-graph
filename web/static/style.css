@@ -264,6 +264,7 @@ body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 2
 #moving > div { position: absolute; left: 0; top: 0; overflow: hidden; }
 #moving canvas { display: block; }
 #panel .notice, #card .notice { border-left: 3px solid var(--s-waiting); padding: 2px 8px; margin: 8px 0; }
+#panel .notice.failed, #card .notice.failed { border-left-color: var(--s-failed); }
 .comments ul { display: grid; gap: 6px; }
 .comment { border-top: 1px solid var(--border); padding-top: 4px; }
 .comment.steering { border-left: 3px solid var(--s-waiting); border-top: none; padding-left: 8px; }
@@ -316,3 +317,4 @@ body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 2
 .prompt textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; color: var(--text); background: transparent; border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; margin-top: 2px; }
 button[disabled] { opacity: 0.5; cursor: default; filter: none; }
 .decision-answer .send textarea { flex: 1; }
+.change-icon .send textarea { flex: 1; }

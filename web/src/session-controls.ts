@@ -57,6 +57,10 @@ export class SessionControls {
   private decisionDrafts = new Map<string, string>();
   private decisionNotices = new Map<string, string>();
   private answering = new Set<string>();
+  /** Drafts of icon requests, per project root, what came of the last one, and those sent without an answer yet. */
+  private iconDrafts = new Map<string, string>();
+  private iconNotices = new Map<string, { ok: boolean; text: string }>();
+  private iconSending = new Set<string>();
 
   /** `changed` runs after a held-back message was filed (or failed): the views showing the node render again. */
   constructor(private host: Host, private changed: (nodeId: string) => void) {}
@@ -336,6 +340,55 @@ export class SessionControls {
       "section",
       { class: "decision-answer" },
       compact ? null : el("h3", {}, "Your answer"),
+      el("div", { class: "send" }, ta, send),
+      notice,
+    );
+  }
+
+  /** The host's answer to a change-icon request (aim-fal.60). */
+  iconResult(id: string, ok: boolean, message: string): void {
+    this.iconSending.delete(id);
+    if (ok) this.iconDrafts.delete(id);
+    this.iconNotices.set(id, { ok, text: message || (ok ? "Redrawing the icon." : "The redraw couldn't start.") });
+    this.changed(id);
+  }
+
+  /** Change icon (aim-fal.60, Anders: "A base detail should get a "change icon" prompt input"): on a project root, a
+   *  text field and a button that ask the host for an agent that redraws the icon following the text. In the side
+   *  panel and, `compact`, on the card, sharing one draft. Only with a host that offers it. */
+  iconBlock(id: string, project: boolean, compact: boolean): HTMLElement | null {
+    if (!project || !this.host.can("change-icon")) return null;
+    const last = this.iconNotices.get(id);
+    const notice = last ? el("p", { class: `notice small${last.ok ? "" : " failed"}` }, last.text) : null;
+    const placeholder = compact ? "How the icon should look (Enter)" : "How the icon should look: an agent redraws it following this (Enter)";
+    const ta = el("textarea", { rows: compact ? "1" : "2", placeholder, "data-session": `icon\u0000${id}`, "aria-label": "Change icon" });
+    ta.value = this.iconDrafts.get(id) ?? "";
+    ta.addEventListener("input", () => this.iconDrafts.set(id, ta.value));
+    const busy = this.iconSending.has(id);
+    const send = el("button", { title: "Start an agent that redraws this project's icon following your text" }, busy ? "Starting…" : "Change icon");
+    if (busy) {
+      send.setAttribute("disabled", "");
+      ta.setAttribute("disabled", "");
+    }
+    const submit = () => {
+      if (!ta.value.trim() || this.iconSending.has(id)) return;
+      if (!this.host.changeIcon(id, ta.value)) return;
+      this.iconSending.add(id);
+      this.iconNotices.delete(id);
+      this.changed(id);
+    };
+    send.addEventListener("click", submit);
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        submit();
+      }
+      e.stopPropagation();
+    });
+    return el(
+      "section",
+      { class: "change-icon" },
+      compact ? null : el("h3", {}, "Change icon"),
       el("div", { class: "send" }, ta, send),
       notice,
     );

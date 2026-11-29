@@ -26,6 +26,8 @@ export interface HostBridgeOptions {
   reorder(scope: string, options?: ReorderOptions): Promise<unknown>;
   /** Answers a pending question or permission of a session (aim-fal.53). */
   answer(answer: Answer): Promise<unknown>;
+  /** Starts an agent that redraws a project icon (aim-fal.60); null when a redraw of it still runs. */
+  changeIcon(nodeId: string, text: string): Promise<{ sessionId: string | null }>;
   onError?(error: unknown): void;
 }
 
@@ -92,6 +94,24 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
         case "reorder":
           if (offers("reorder")) options.reorder(message.scope, { level: message.level, steering: message.steering }).catch(fail);
           return;
+        case "change-icon":
+          if (offers("change-icon")) {
+            const { nodeId } = message;
+            // The view shows what came of it in the root's details: started, already running, or why not.
+            options.changeIcon(nodeId, message.text).then(
+              ({ sessionId }) =>
+                post({
+                  type: "change-icon-result",
+                  nodeId,
+                  ok: !!sessionId,
+                  message: sessionId
+                    ? "Redrawing the icon: the agent shows as a session on this project, and the new icon appears when it's set."
+                    : "A redraw of this icon is still running; try again once it's done.",
+                }),
+              (error: unknown) => post({ type: "change-icon-result", nodeId, ok: false, message: errorText(error) }),
+            );
+          }
+          return;
         case "answer":
           if (offers("answer")) {
             const { type: _type, ...answer } = message;
@@ -122,4 +142,10 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
       if (changed && ready) post({ type: "hello", host: "paseo", capabilities });
     },
   };
+}
+
+/** An error's message for the view, without the RPC layer's prefixes. */
+function errorText(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error);
+  return text.trim() || "The redraw couldn't start.";
 }

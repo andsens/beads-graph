@@ -122,6 +122,6 @@ export interface Answer {
   actionId?: string;
 }
 
-export type Capability = "open-session" | "start-session" | "send-message" | "sessions" | "reorder" | "answer";
+export type Capability = "open-session" | "start-session" | "send-message" | "sessions" | "reorder" | "answer" | "change-icon";
 
 export type ThemeMode = "light" | "dark";

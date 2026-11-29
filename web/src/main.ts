@@ -105,6 +105,9 @@ const host = new Host({
     hostTheme = mode;
     applyTheme();
   },
+  changeIconResult(nodeId, ok, message) {
+    controls.iconResult(nodeId, ok, message);
+  },
 });
 
 // A click on a node opens its card; More opens the side panel in its place (aim-fal.33).

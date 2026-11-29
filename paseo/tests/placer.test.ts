@@ -2,8 +2,8 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { type PlacerJob, Placers, SseParser, followPlacement, jobKey, parseScope, placerPrompt, placerTitle, readStandingRules } from "../server/placer";
-import { PLACER_LABEL } from "../shared/contracts";
+import { NO_ICON_MODEL, type PlacerJob, Placers, SseParser, followPlacement, jobKey, parseScope, placerPrompt, placerTitle, readStandingRules } from "../server/placer";
+import { NODE_LABEL, PLACER_LABEL } from "../shared/contracts";
 
 const settings = { provider: "claude/opus", modeId: "", viewUrl: "", binary: "", db: "", autoPlace: true, filingSkill: true, iconProvider: "", rulesFile: "" };
 
@@ -133,6 +133,40 @@ describe("icon agents (aim-fal.46)", () => {
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({ config: expect.objectContaining({ provider: "claude/haiku" }), labels: { [PLACER_LABEL]: "icons" } }),
     );
+  });
+
+  it("redraws one project icon on request, as a session on the root, on the icon model (aim-fal.60)", async () => {
+    const { redrawPrompt, iconPrompt } = await import("../server/icons");
+    const job = { kind: "redraw-icon" as const, id: "aim-cbcj", request: " two gears, teal and amber " };
+    expect(placerPrompt(job)).toBe(
+      `${iconPrompt(["aim-cbcj"])}\n\nRedraw this idea's icon, replacing the current one, following this request: two gears, teal and amber`,
+    );
+    expect(redrawPrompt("x", "y")).toContain("following this request: y");
+    expect(placerPrompt(job, "Keep work apart.")).not.toContain("Keep work apart.");
+    expect(placerTitle(job)).toBe("Icon redraw (aim-cbcj)");
+    expect(jobKey(job)).toBe("icon:aim-cbcj");
+    const { paseo, create } = fakePaseo(() => ({ status: "running", archivedAt: null }));
+    const placers = new Placers();
+    const icons = { ...settings, iconProvider: "claude/sonnet" };
+    expect(await placers.dispatch(paseo, icons, job, { cwd: "/w" })).toBe("p1");
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        config: expect.objectContaining({ provider: "claude/sonnet" }),
+        title: "Icon redraw (aim-cbcj)",
+        labels: { [PLACER_LABEL]: "icon:aim-cbcj", [NODE_LABEL]: "aim-cbcj" },
+        autoArchive: true,
+      }),
+    );
+    // One at a time per project, but another project's redraw starts
+    expect(await placers.dispatch(paseo, icons, job, { cwd: "/w" })).toBeNull();
+    expect(await placers.dispatch(paseo, icons, { ...job, id: "aim-fal" }, { cwd: "/w" })).toBe("p2");
+  });
+
+  it("refuses an icon agent without an icon model, even with a provider set", async () => {
+    const { paseo, create } = fakePaseo(() => null);
+    const job = { kind: "redraw-icon" as const, id: "a", request: "b" };
+    await expect(new Placers().dispatch(paseo, { ...settings, iconProvider: "  " }, job, { cwd: "/w" })).rejects.toThrow(NO_ICON_MODEL);
+    expect(create).not.toHaveBeenCalled();
   });
 
   it("follow the projects without an icon", async () => {

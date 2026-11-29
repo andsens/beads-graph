@@ -6,7 +6,7 @@ import { AnswerSchema, type Session } from "../shared/contracts";
 export const SOURCE = "beads-graph";
 export const VERSION = 1;
 
-export const CAPABILITIES = ["open-session", "start-session", "send-message", "sessions", "reorder", "answer"] as const;
+export const CAPABILITIES = ["open-session", "start-session", "send-message", "sessions", "reorder", "answer", "change-icon"] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
 export type ThemeMode = "light" | "dark";
@@ -16,7 +16,8 @@ export type HostMessage =
   | { type: "sessions"; sessions: Session[] }
   | { type: "placers"; placers: string[] }
   | { type: "focus"; nodeId: string }
-  | { type: "theme"; mode: ThemeMode };
+  | { type: "theme"; mode: ThemeMode }
+  | { type: "change-icon-result"; nodeId: string; ok: boolean; message: string };
 
 export type Envelope<M> = M & { source: typeof SOURCE; version: typeof VERSION };
 
@@ -36,6 +37,7 @@ const ViewMessageSchema = z.discriminatedUnion("type", [
     steering: z.string().optional(),
   }),
   AnswerSchema.extend({ type: z.literal("answer") }),
+  z.object({ type: z.literal("change-icon"), nodeId: z.string().min(1), text: z.string().trim().min(1) }),
 ]);
 export type ViewMessage = z.infer<typeof ViewMessageSchema>;
 

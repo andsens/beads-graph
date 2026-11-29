@@ -86,12 +86,48 @@ function setup(
     sendMessage: vi.fn(async () => {}),
     reorder: vi.fn(async () => {}),
     answer: vi.fn(async () => {}),
+    changeIcon: vi.fn(async (_nodeId: string, _text: string): Promise<{ sessionId: string | null }> => ({ sessionId: "a1" })),
     onError: vi.fn(),
   };
   return { posted, options, bridge: createHostBridge(options) };
 }
 
 describe("createHostBridge", () => {
+  it("starts an icon redraw and tells the view it runs (aim-fal.60)", async () => {
+    const { posted, options, bridge } = setup(["change-icon"]);
+    bridge.receive(wrap({ type: "ready" }));
+    posted.length = 0;
+    bridge.receive(wrap({ type: "change-icon", nodeId: "aim-cbcj", text: "two gears, teal and amber" }));
+    expect(options.changeIcon).toHaveBeenCalledWith("aim-cbcj", "two gears, teal and amber");
+    await vi.waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ type: "change-icon-result", nodeId: "aim-cbcj", ok: true });
+  });
+
+  it("passes a refusal to the view as its message (aim-fal.60)", async () => {
+    const { posted, options, bridge } = setup(["change-icon"]);
+    options.changeIcon.mockRejectedValueOnce(new Error("No icon model is set"));
+    bridge.receive(wrap({ type: "ready" }));
+    posted.length = 0;
+    bridge.receive(wrap({ type: "change-icon", nodeId: "aim-cbcj", text: "gears" }));
+    await vi.waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toEqual(wrap({ type: "change-icon-result", nodeId: "aim-cbcj", ok: false, message: "No icon model is set" }));
+  });
+
+  it("says when a redraw of the icon still runs, and ignores a blank request or a missing capability", async () => {
+    const { posted, options, bridge } = setup(["change-icon"]);
+    options.changeIcon.mockResolvedValueOnce({ sessionId: null });
+    bridge.receive(wrap({ type: "ready" }));
+    posted.length = 0;
+    bridge.receive(wrap({ type: "change-icon", nodeId: "a", text: "x" }));
+    await vi.waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toMatchObject({ ok: false, message: expect.stringMatching(/still running/) });
+    bridge.receive(wrap({ type: "change-icon", nodeId: "a", text: "   " }));
+    expect(options.changeIcon).toHaveBeenCalledTimes(1);
+    const other = setup(["sessions"]);
+    other.bridge.receive(wrap({ type: "change-icon", nodeId: "a", text: "x" }));
+    expect(other.options.changeIcon).not.toHaveBeenCalled();
+  });
+
   it("answers ready with hello and the current sessions", () => {
     const { posted, bridge } = setup();
     bridge.setSessions([session]);

@@ -8,7 +8,7 @@ import {
 import { homedir, hostname } from "node:os";
 import { answerPrompt, followSessions, sendMessage, startSession, watchAgents } from "./server/bridge";
 import { DEFAULT_BINARY } from "./server/default-binary";
-import { Placers, followPlacement, readStandingRules } from "./server/placer";
+import { NO_ICON_MODEL, Placers, followPlacement, readStandingRules } from "./server/placer";
 import { ICON_BATCH, followIcons } from "./server/icons";
 import { repoFromRemote } from "./server/repo";
 import { skillInstructions } from "./server/skill";
@@ -20,6 +20,7 @@ import {
   PLACER_LABEL,
   answerRpc,
   bridgeSettings,
+  changeIconRpc,
   reorderRpc,
   rulesStatusRpc,
   sendMessageRpc,
@@ -162,6 +163,16 @@ export default function contribute(server: PluginServerContext) {
     }
   };
 
+  // Where icon agents work: the core's workspace directory, else the home directory.
+  const iconCwd = async (): Promise<string> => {
+    let cwd = workspaceDir;
+    if (!cwd && following) {
+      const res = await fetch(new URL("api/workspace", following.base));
+      cwd = res.ok ? ((await res.json()) as { dir?: string }).dir : undefined;
+    }
+    return cwd ?? homedir();
+  };
+
   // Project icons (aim-fal.46): one small-model agent per batch of projects without one, one at a
   // time, only once a model for them is set.
   const makeIcons = async (missing: string[]) => {
@@ -169,17 +180,25 @@ export default function contribute(server: PluginServerContext) {
     if (state.status !== "ready" || !state.values.iconProvider.trim() || !latest) return;
     const ids = missing.slice(0, ICON_BATCH);
     try {
-      let cwd = workspaceDir;
-      if (!cwd && following) {
-        const res = await fetch(new URL("api/workspace", following.base));
-        cwd = res.ok ? ((await res.json()) as { dir?: string }).dir : undefined;
-      }
-      const id = await placers.dispatch(latest, state.values, { kind: "icons", ids }, { cwd: cwd ?? homedir() });
+      const id = await placers.dispatch(latest, state.values, { kind: "icons", ids }, { cwd: await iconCwd() });
       if (id) log(`icon agent ${id} started for ${ids.join(", ")}`);
     } catch (error) {
       log(`starting an icon agent: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
+
+  // A redraw of one project icon on the user's request (aim-fal.60), from the root's details.
+  server.handle(changeIconRpc, async ({ nodeId, text }, context) => {
+    latest = context.paseo;
+    const state = await settings.read();
+    if (state.status !== "ready") throw new Error(`beads-graph settings: ${state.error}`);
+    if (!state.values.iconProvider.trim()) throw new Error(NO_ICON_MODEL);
+    await coreBase();
+    const job = { kind: "redraw-icon" as const, id: nodeId, request: text };
+    const sessionId = await placers.dispatch(context.paseo, state.values, job, { cwd: await iconCwd() });
+    if (sessionId) log(`icon agent ${sessionId} started to redraw ${nodeId}`);
+    return { sessionId };
+  });
 
   server.handle(viewUrlRpc, async (_input, context) => {
     latest = context.paseo;

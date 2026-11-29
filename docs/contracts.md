@@ -277,11 +277,12 @@ Receivers ignore messages with another `source` or a `version` they don't know, 
 
 | Type | Fields | Meaning |
 |---|---|---|
-| `hello` | `host` (e.g. `"paseo"`), `capabilities`: subset of `open-session`, `start-session`, `send-message`, `sessions`, `reorder`, `answer` | The host is there and what it can do. The view shows only the controls the host supports. |
+| `hello` | `host` (e.g. `"paseo"`), `capabilities`: subset of `open-session`, `start-session`, `send-message`, `sessions`, `reorder`, `answer`, `change-icon` | The host is there and what it can do. The view shows only the controls the host supports. |
 | `sessions` | `sessions`: list of session objects (below) | The full current list; replaces the previous one. Sent after `hello` and on every change. |
 | `placers` | `placers`: list of agent IDs | The placers that still work (running, or waiting for a permission); replaces the previous list. Sent with the `sessions` capability, on every change, and after `sessions` when the list isn't empty. A placer that finished its turn, failed or was archived has left it. The view holds the attention frame of a listed agent (section 6) until it leaves. |
 | `focus` | `nodeId` | Fly to this node and open it (e.g. a chat link, aim-fal.5). Paseo holds a focus sent before `ready` and sends it after `hello`. |
 | `theme` | `mode`: `light` or `dark` | The host's theme changed. |
+| `change-icon-result` | `nodeId`, `ok`: boolean, `message`: text | What came of a `change-icon` (aim-fal.60): `ok` when the agent started; otherwise why not (no icon model set, a redraw of that icon still running, an error). The view shows `message` under the root's Change icon field. |
 
 A session object:
 
@@ -347,6 +348,7 @@ and stops with it.
 | `send-message` | `sessionId`, `text` | Send this text to the session (steering, without leaving the view). |
 | `reorder` | `scope`: `everything`, `repo:<owner>/<name>` or `idea:<id>` (the names of section 2's cameras); optional `level`: `all` (the default) or `areas`; optional `steering`: text | Start an agent that lays out that scope again through the MCP server (section 6). The host decides how, as for `start-session`. At `areas`, projects and roots without children move whole and nothing inside them is rearranged (as the push of section 2). `steering` goes into the agent's prompt (aim-fal.59). |
 | `answer` | `sessionId`, `promptId` (a prompt's `id`), `behavior`: `allow` or `deny`; optional `answers`: question text to answer (an option label, the picked labels joined by `, ` for a multiple choice, or the typed text), optional `actionId` (an action's `id`) | Answer what the session asks (aim-fal.53). Paseo: the agent's `respondToPermission` (@getpaseo/client 0.18.0), with `answers` as `updatedInput.answers` and `actionId` as `selectedActionId`; the daemon's Claude provider refuses a question allowed without answers and keeps it pending. A refusal shows in the host. |
+| `change-icon` | `nodeId` (a project root), `text`: the user's request, not blank | Redraw that project's icon following the text (aim-fal.60). The host starts one icon agent for the project with the icon job's prompt for it plus "Redraw this idea's icon, replacing the current one, following this request: <text>", on its icon model; with that setting empty it refuses. It answers with `change-icon-result`. |
 
 The view sends only types the host listed in `capabilities`.
 
@@ -369,6 +371,12 @@ prompt: read each idea's subtree titles (`layout_read`), draw its icon and choos
 `graph_icon_set`. In Paseo it
 carries the placer label `beads-graph.placer` with `icons`, in the core's workspace, with the core's MCP server as for
 a placer.
+
+Change icon (aim-fal.60, Anders, 2026-11-30: "A base detail should get a "change icon" prompt input"): with the
+`change-icon` capability, the details of a project root (the side panel, and one row on the card) have a text field
+and a Change icon button that send `change-icon`. In Paseo the redraw agent carries the placer label with
+`icon:<root ID>` (one at a time per project) and the node label with the root ID, so it shows as a session on the
+root's card and panel while it runs; the new icon arrives through `event: icons` as any other.
 
 Placers (Anders, B, 2026-11-29): the host dispatches agents for the layout, when its automatic placement is on (a
 host setting, off by default; the host sets the core's mode to match, section 2). Nothing in a placer's prompt relies

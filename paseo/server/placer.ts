@@ -1,9 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
-import { type BridgeSettings, PLACER_LABEL } from "../shared/contracts";
+import { type BridgeSettings, NODE_LABEL, PLACER_LABEL } from "../shared/contracts";
 import { agentConfig, workspaceFor } from "./bridge";
-import { iconPrompt, iconTitle } from "./icons";
+import { iconPrompt, iconTitle, redrawPrompt, redrawTitle } from "./icons";
 
 type PaseoApi = PluginHandlerContext["paseo"];
 
@@ -15,7 +15,8 @@ type PaseoApi = PluginHandlerContext["paseo"];
 export type PlacerJob =
   | { kind: "placement"; ids: string[] }
   | { kind: "reorder"; scope: string; level?: ReorderLevel; steering?: string }
-  | { kind: "icons"; ids: string[] };
+  | { kind: "icons"; ids: string[] }
+  | { kind: "redraw-icon"; id: string; request: string };
 
 /**
  * How deep a reorder goes (aim-fal.59): `all` may move every node of the scope; `areas` moves
@@ -58,8 +59,12 @@ export function parseScope(scope: string): { kind: "everything" } | { kind: "rep
   return null;
 }
 
+/** Why an icon agent can't start: the setting it needs is empty (aim-fal.60 shows this in the view). */
+export const NO_ICON_MODEL = "No icon model is set: set Icon model in the beads-graph settings (a provider/model), then try again.";
+
 /** One placer at a time per job key: one for new nodes, one per reorder scope. */
 export function jobKey(job: PlacerJob): string {
+  if (job.kind === "redraw-icon") return `icon:${job.id}`;
   return job.kind === "reorder" ? `reorder:${job.scope}` : job.kind;
 }
 
@@ -70,6 +75,7 @@ export function jobKey(job: PlacerJob): string {
  */
 export function placerTitle(job: PlacerJob): string {
   if (job.kind === "icons") return iconTitle(job.ids);
+  if (job.kind === "redraw-icon") return redrawTitle(job.id);
   if (job.kind === "placement") return `Placer (${job.ids.length === 1 ? job.ids[0] : `${job.ids.length} new nodes`})`;
   const scope = parseScope(job.scope);
   const what = !scope || scope.kind === "everything" ? "whole graph" : scope.kind === "repo" ? scope.repo : scope.id;
@@ -82,6 +88,7 @@ export function placerTitle(job: PlacerJob): string {
  */
 export function placerPrompt(job: PlacerJob, rules: string | null = null): string {
   if (job.kind === "icons") return iconPrompt(job.ids);
+  if (job.kind === "redraw-icon") return redrawPrompt(job.id, job.request);
   if (job.kind === "placement") {
     return withGuidance(rules, null, [
       `New issues in the beads graph need a place in its layout: ${job.ids.join(", ")}.`,
@@ -159,11 +166,13 @@ export class Placers {
     const key = jobKey(job);
     const last = this.running.get(key);
     if (last && (await stillRuns(paseo, last))) return null;
-    // Icons take the small model of their own setting (aim-fal.46), in the same mode.
-    const config = job.kind === "icons" ? agentConfig({ ...settings, provider: settings.iconProvider }) : agentConfig(settings);
+    // Icons take the model of their own setting (aim-fal.46), in the same mode.
+    const icon = job.kind === "icons" || job.kind === "redraw-icon";
+    if (icon && !settings.iconProvider.trim()) throw new Error(NO_ICON_MODEL);
+    const config = icon ? agentConfig({ ...settings, provider: settings.iconProvider }) : agentConfig(settings);
     // Read on every start (aim-fal.59), so an edit of the file applies to the next placer.
     let rules: string | null = null;
-    if (job.kind !== "icons") {
+    if (!icon) {
       const read = await readStandingRules(settings.rulesFile);
       if (read.problem) this.log(read.problem);
       rules = read.text;
@@ -172,7 +181,8 @@ export class Placers {
       config,
       title: placerTitle(job),
       prompt: placerPrompt(job, rules),
-      labels: { [PLACER_LABEL]: key },
+      // A redraw also works on the project root (aim-fal.60): it shows as a session on the root's card and panel.
+      labels: (job.kind === "redraw-icon" ? { [PLACER_LABEL]: key, [NODE_LABEL]: job.id } : { [PLACER_LABEL]: key }) as Record<string, string>,
       autoArchive: true,
     };
     const workspace = await workspaceFor(paseo, where, "Starting a placer");

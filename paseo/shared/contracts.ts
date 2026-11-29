@@ -115,6 +115,17 @@ export const reorderRpc = defineRpc({
   output: z.object({ sessionId: z.string().nullable() }),
 });
 
+/**
+ * Redraw the icon of a project (aim-fal.60): one icon agent for that project root, with the job
+ * prompt and the user's request, on the Icon model setting. Refuses with an error saying so when
+ * that setting is empty. Answers null for the session when a redraw of that icon still runs.
+ */
+export const changeIconRpc = defineRpc({
+  name: "icons.change",
+  input: z.object({ nodeId: z.string().min(1), text: z.string().min(1) }),
+  output: z.object({ sessionId: z.string().nullable() }),
+});
+
 /** Send a message to an agent (steering). */
 export const sendMessageRpc = defineRpc({
   name: "sessions.send",

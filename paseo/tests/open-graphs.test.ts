@@ -98,6 +98,7 @@ describe("host bridge focus", () => {
       capabilities: [],
       openSession: vi.fn(),
       startSession: vi.fn(async () => {}),
+      changeIcon: vi.fn(async () => ({ sessionId: null })),
       answer: vi.fn(async () => {}),
       sendMessage: vi.fn(async () => {}),
       reorder: vi.fn(async () => {}),

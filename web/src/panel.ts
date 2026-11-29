@@ -2,7 +2,7 @@
 import { fetchComments } from "./api";
 import { type Child, el, keepFocus } from "./dom";
 import type { Host } from "./host";
-import type { Model } from "./model";
+import type { Model, ModelNode } from "./model";
 import { liveSession, type SessionControls } from "./session-controls";
 import type { Comment, Session } from "./types";
 
@@ -61,6 +61,11 @@ function acceptanceBlock(text: string | undefined): HTMLElement | null {
       }),
     ),
   );
+}
+
+/** A project root (aim-fal.46): an issue at the top of its tree with children, drawn as its project's base. */
+export function isProject(m: ModelNode): boolean {
+  return m.root === m.node.id && m.children.length > 0;
 }
 
 export class Panel {
@@ -151,6 +156,7 @@ export class Panel {
     const notice = this.controls.notice(id);
     const commentBlock = this.commentBlock(id, sessions);
     const decisionBlock = this.controls.decisionBlock(id, m.openDecision && n.status !== "closed", false);
+    const iconBlock = this.controls.iconBlock(id, isProject(m), false);
 
     let system: HTMLElement | null = null;
     if (!this.actions.isSun(id) && !m.satelliteOf) {
@@ -166,6 +172,7 @@ export class Panel {
       m.satelliteOf && m.satelliteOf !== n.parent ? el("p", { class: "muted" }, "Governs: ", link(m.satelliteOf)) : null,
       decisionBlock,
       sessBlock,
+      iconBlock,
       notice,
       n.description ? el("section", {}, el("h3", {}, "Description"), el("div", { class: "text" }, n.description)) : null,
       acceptanceBlock(n.acceptance),

@@ -3,7 +3,7 @@ import type { Answer, Capability, Session, ThemeMode } from "./types";
 
 const SOURCE = "beads-graph";
 const VERSION = 1;
-const KNOWN_CAPS: Capability[] = ["open-session", "start-session", "send-message", "sessions", "reorder", "answer"];
+const KNOWN_CAPS: Capability[] = ["open-session", "start-session", "send-message", "sessions", "reorder", "answer", "change-icon"];
 
 export interface HostEvents {
   hello(host: string, caps: Set<Capability>): void;
@@ -12,6 +12,8 @@ export interface HostEvents {
   placers(ids: string[]): void;
   focus(nodeId: string): void;
   theme(mode: ThemeMode): void;
+  /** What came of a `change-icon` (aim-fal.60): started, or why not, as text for the root's details. */
+  changeIconResult(nodeId: string, ok: boolean, message: string): void;
 }
 
 export class Host {
@@ -60,6 +62,13 @@ export class Host {
     this.post("reorder", text ? { scope, level, steering: text } : { scope, level });
   }
 
+  /** Ask the host to redraw a project icon following the user's request (aim-fal.60). False without the capability. */
+  changeIcon(nodeId: string, text: string): boolean {
+    if (!this.can("change-icon") || !text.trim()) return false;
+    this.post("change-icon", { nodeId, text: text.trim() });
+    return true;
+  }
+
   private post(type: string, fields: Record<string, unknown>): void {
     if (!this.embedded) return;
     // The contract fixes no host origin; the payloads carry node and session IDs, steering text and answers only.
@@ -90,6 +99,9 @@ export class Host {
         break;
       case "theme":
         if (m.mode === "light" || m.mode === "dark") this.on.theme(m.mode);
+        break;
+      case "change-icon-result":
+        if (typeof m.nodeId === "string") this.on.changeIconResult(m.nodeId, m.ok === true, typeof m.message === "string" ? m.message : "");
         break;
     }
   }

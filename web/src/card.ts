@@ -3,6 +3,7 @@
 import type { Camera } from "./camera";
 import { el, keepFocus } from "./dom";
 import type { Model } from "./model";
+import { isProject } from "./panel";
 import { edgeEnds, hasBigLabel, KNOB_HIT, labelRow, nodeRadius, screenBox } from "./render";
 import type { Scene } from "./scene";
 import type { SessionControls } from "./session-controls";
@@ -82,6 +83,8 @@ export class Card {
         // More than two sessions: one line each, so the card stays short (it never scrolls).
         this.controls.block(id, m.node.ready, !!m.node.blocked, sessions, sessions.length > 2),
         this.controls.notice(id),
+        // A project root takes a change-icon request here too, one row (aim-fal.60).
+        this.controls.iconBlock(id, isProject(m), true),
         el("footer", {}, more),
       ].filter((c): c is HTMLElement => !!c);
       this.root.replaceChildren(...parts);
