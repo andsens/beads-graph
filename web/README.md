@@ -48,6 +48,6 @@ Zoomed out, a box drops its text and shrinks, and then gets a label below the wa
 layout, the core, the MCP tools and the overlap checks stay on radii, so boxes may overlap.
 
 Controls: drag to pan (from a node too: nodes don't move), or move the mouse with the space bar held; wheel or pinch
-to zoom, `+` `-` `0` (fit), arrows, `Esc`, `/` (search: an exact ID opens its panel, other text lists matches); click a node for details, double click to open or start its session; the
+to zoom, `+` `-` `0` (fit), arrows, `Esc`, `/` (search: a dropdown of matches, an exact ID on top; Enter or a click opens the match in the side panel, switching to its idea when it lies outside the view); click a node for details, double click to open or start its session; the
 minimap pans. `related` edges (and other types but `blocks` and parent links)
 show only at the selected or hovered node (aim-fal.22).

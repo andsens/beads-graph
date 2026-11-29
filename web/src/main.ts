@@ -117,7 +117,7 @@ const panel = new Panel(document.getElementById("panel")!, host, controls, {
     select(undefined);
   },
   system(id) {
-    setView({ scope: "idea", id });
+    void setView({ scope: "idea", id });
   },
   isSun(id) {
     return params.scope === "idea" && params.id === id;
@@ -136,18 +136,18 @@ const notes = new Notes(document.getElementById("notes")!, {
   },
 });
 
-// The search box (aim-fal.48): an exact ID opens the side panel on its node, as if More was pressed on its card; a
-// match picked from the dropdown opens its card, as a click on it does. Either way the camera moves to the node.
+// The search box (aim-fal.48): a picked match opens the side panel on its node, as if More was pressed on its card,
+// and the camera moves to it. A match outside the current scope first switches the view to its idea: the system it
+// belongs to, the same root the model gives every node (Anders: "It should switch the view to that idea").
 const search = new Search(document.getElementById("search") as HTMLInputElement, document.getElementById("search-results")!, {
   model: () => scene.model,
-  exact(id) {
+  async go(id) {
+    const m = scene.model?.nodes.get(id);
+    if (m?.dim) await setView({ scope: "idea", id: m.root, focus: id });
+    if (!scene.model?.nodes.has(id)) return;
     panelOpen = true;
     select(id);
     refreshPanel();
-    showFound(id);
-  },
-  pick(id) {
-    openCard(id);
     showFound(id);
   },
 });
@@ -324,7 +324,7 @@ async function runReload(): Promise<void> {
 }
 
 /** Switch scope in place; the address follows. */
-function setView(next: Partial<ViewParams>): void {
+function setView(next: Partial<ViewParams>): Promise<void> {
   fallback = undefined;
   // The camera belongs to the view being left; the next one is placed by load() before it saves again.
   saveCamera(false);
@@ -334,7 +334,7 @@ function setView(next: Partial<ViewParams>): void {
   params.id = next.id;
   params.focus = next.focus;
   writeParams(params);
-  void load(true);
+  return load(true);
 }
 
 /** Why a repo scope opens as everything, while it does; shown in the status line. */
@@ -724,7 +724,7 @@ document.getElementById("zoom-out")!.addEventListener("click", () => {
 });
 document.getElementById("fit")!.addEventListener("click", () => fitAll());
 const everything = document.getElementById("everything")!;
-everything.addEventListener("click", () => setView({ scope: "everything" }));
+everything.addEventListener("click", () => void setView({ scope: "everything" }));
 // --- Dev mode: the marker tool --------------------------------------------------------------------------
 
 let devMode = false;

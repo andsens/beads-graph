@@ -1,6 +1,6 @@
-// The search box (aim-fal.48): any text of the loaded graph, bead IDs especially. An exact ID selects that node and
-// opens its side panel ("more"); anything else lists the best matches in a dropdown (Anders: "Highlighting is useless
-// unless completely zoomed out. Soo fuzzy search basically.").
+// The search box (aim-fal.48): any text of the loaded graph, bead IDs especially, listed best first in a dropdown
+// (Anders: "Highlighting is useless unless completely zoomed out. Soo fuzzy search basically."). An exact ID is the top
+// match; picking a match, by Enter or a click, selects that node and opens its side panel ("more").
 import { el } from "./dom";
 import type { Model, ModelNode } from "./model";
 
@@ -89,8 +89,9 @@ function scoreToken(m: ModelNode, t: string): { score: number; field?: string; t
   return inside ?? { score: 0 };
 }
 
-/** The nodes that match every word of the query, best first: by score, then in scope before outside it, open before
- *  done, then graph order. Without a match of all words, the IDs and titles that hold the query's characters in
+/** The nodes that match every word of the query, best first: an exact ID on top, then every issue that isn't done
+ *  before every done one (Anders: "way lower than anything else"), then by score, in scope before outside it, and
+ *  graph order. Without a match of all words, the IDs and titles that hold the query's characters in
  *  order (typos of omission, "afl48" for aim-fal.48). */
 export function search(model: Model, query: string): Match[] {
   const ts = tokens(query);
@@ -117,7 +118,9 @@ export function search(model: Model, query: string): Match[] {
       else if (subsequence(m.node.title.toLowerCase(), q)) out.push({ id: m.node.id, score: 1, m });
     }
   }
-  out.sort((a, b) => b.score - a.score || +a.m.dim - +b.m.dim || +(a.m.visual === "done") - +(b.m.visual === "done") || a.m.order - b.m.order);
+  const exact = exactId(model, query);
+  const done = (m: ModelNode) => +(m.visual === "done");
+  out.sort((a, b) => +(b.id === exact) - +(a.id === exact) || done(a.m) - done(b.m) || b.score - a.score || +a.m.dim - +b.m.dim || a.m.order - b.m.order);
   return out.map(({ id, score, snippet }) => ({ id, score, snippet }));
 }
 
@@ -144,10 +147,8 @@ function marked(text: string, ts: string[]): (Node | string)[] {
 
 export interface SearchActions {
   model(): Model | undefined;
-  /** An exact ID: select the node and open its side panel. */
-  exact(id: string): void;
-  /** A match picked from the dropdown: select the node and open its card. */
-  pick(id: string): void;
+  /** A match picked from the dropdown, or a pasted exact ID: select the node and open its side panel. */
+  go(id: string): void;
 }
 
 const STATUS_TEXT: Record<string, string> = { done: "done", active: "in progress", ready: "ready", waiting: "blocked", deferred: "deferred" };
@@ -170,7 +171,7 @@ export class Search {
       window.setTimeout(() => {
         const model = actions.model();
         const id = model && exactId(model, input.value);
-        if (id) this.go(id, true);
+        if (id) this.go(id);
       });
     });
     input.addEventListener("keydown", (e) => this.key(e));
@@ -196,10 +197,7 @@ export class Search {
       }
       case "Enter": {
         e.preventDefault();
-        const model = this.actions.model();
-        const id = model && exactId(model, this.input.value);
-        if (id) this.go(id, true);
-        else if (this.matches[this.active]) this.go(this.matches[this.active]!.id, false);
+        if (this.matches[this.active]) this.go(this.matches[this.active]!.id);
         break;
       }
       case "Escape":
@@ -214,11 +212,10 @@ export class Search {
     }
   }
 
-  private go(id: string, exact: boolean): void {
+  private go(id: string): void {
     this.close();
     this.input.blur();
-    if (exact) this.actions.exact(id);
-    else this.actions.pick(id);
+    this.actions.go(id);
   }
 
   private update(): void {
@@ -239,7 +236,6 @@ export class Search {
     const q = this.input.value.trim();
     if (!model || !q) return this.close();
     const ts = tokens(q);
-    const exact = exactId(model, q);
     const rows: HTMLElement[] = this.matches.slice(0, MAX_MATCHES).map((match, i) => {
       const m = model.nodes.get(match.id)!;
       const row = el(
@@ -248,7 +244,7 @@ export class Search {
         el("span", { class: "dot", title: STATUS_TEXT[m.visual] ?? m.node.status }),
         el("span", { class: "id" }, ...marked(m.node.id, ts)),
         el("span", { class: "title" }, ...marked(m.node.title, ts)),
-        match.id === exact ? el("span", { class: "tag" }, "Enter") : m.dim ? el("span", { class: "tag", title: "Dim in this view: outside the current scope" }, "outside view") : null,
+        m.dim ? el("span", { class: "tag", title: `Outside the current scope: picking it switches the view to its idea, ${m.root}` }, "outside view") : null,
         match.snippet ? el("span", { class: "snippet" }, el("span", { class: "field" }, `${match.snippet.field}: `), ...marked(match.snippet.text, ts)) : null,
       );
       row.addEventListener("mouseenter", () => {
@@ -256,7 +252,7 @@ export class Search {
         this.active = i;
         for (const [j, r] of [...this.list.children].entries()) r.setAttribute("aria-selected", String(j === i));
       });
-      row.addEventListener("click", () => this.go(match.id, match.id === exact));
+      row.addEventListener("click", () => this.go(match.id));
       return row;
     });
     if (!rows.length) rows.push(el("li", { class: "none" }, "No issue matches."));
