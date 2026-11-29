@@ -14,9 +14,19 @@ export const PARALLAX = 0.5; // Anders, after trying 0, 0.2 and 0.5: "At least .
 const BASE_DEPTH = 0.08;
 /** Where the project icons lie: deeper than their bases (Anders, 2026-11-29: "could the icons be further away than
  *  the colored base?"), between base and grid, so an icon drifts within its base as you pan. */
-const ICON_DEPTH = 0.3;
+let iconDepth = 0.3;
 
-export const parallax = readAmount(location.search);
+export let parallax = readAmount(location.search);
+
+/** Dev sliders (aim-e2ux, Anders: "two sliders for the distance from nodes to background, to icon"): the grid
+ *  amount and the icon depth, tried live. */
+export function depths(): { grid: number; icon: number } {
+  return { grid: parallax, icon: iconDepth };
+}
+export function setDepths(d: { grid?: number; icon?: number }): void {
+  if (d.grid !== undefined) parallax = Math.max(0, Math.min(1, d.grid));
+  if (d.icon !== undefined) iconDepth = Math.max(0, Math.min(1, d.icon));
+}
 
 function readAmount(search: string): number {
   const v = new URLSearchParams(search).get("parallax");
@@ -41,7 +51,7 @@ export function baseLayer(cam: Camera): (p: Point) => Point {
 
 /** The same for the icon layer, deeper than the bases, and how much smaller things on it are drawn. */
 export function iconLayer(cam: Camera): { map: (p: Point) => Point; scale: number } {
-  return { map: layerAt(cam, ICON_DEPTH), scale: 1 - parallax * ICON_DEPTH * Math.min(1, cam.k) };
+  return { map: layerAt(cam, iconDepth), scale: 1 - parallax * iconDepth * Math.min(1, cam.k) };
 }
 
 function layerAt(cam: Camera, depth: number): (p: Point) => Point {

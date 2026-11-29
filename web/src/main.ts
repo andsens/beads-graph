@@ -12,6 +12,7 @@ import { decisionKey, edgeBandAt, edgeEndAt, frameBandAt, hitTest, quietKey, ren
 import { Scene } from "./scene";
 import { SessionControls } from "./session-controls";
 import { BackgroundGrid } from "./background";
+import { depths, setDepths } from "./parallax";
 import { askNote, fetchNotes, postNote, type Note } from "./dev";
 import { applyView, ideaView } from "./scope";
 import { palettes } from "./theme";
@@ -864,6 +865,43 @@ let devMode = false;
 let markerOn = false;
 const markerButton = document.getElementById("marker")!;
 
+// Dev sliders for the faux depth (aim-e2ux): grid and icon depth, live, kept in localStorage while trying.
+const depthPanel = (() => {
+  const box = document.createElement("div");
+  box.id = "depth-sliders";
+  box.hidden = true;
+  const saved = (() => {
+    try {
+      return JSON.parse(localStorage.getItem("beads-graph:depths") ?? "{}") as { grid?: number; icon?: number };
+    } catch {
+      return {};
+    }
+  })();
+  setDepths(saved);
+  const row = (key: "grid" | "icon", label: string) => {
+    const wrap = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "range";
+    input.min = "0";
+    input.max = "1";
+    input.step = "0.01";
+    input.value = String(depths()[key]);
+    const out = document.createElement("span");
+    out.textContent = depths()[key].toFixed(2);
+    input.addEventListener("input", () => {
+      setDepths({ [key]: Number(input.value) });
+      out.textContent = Number(input.value).toFixed(2);
+      localStorage.setItem("beads-graph:depths", JSON.stringify(depths()));
+      invalidate();
+    });
+    wrap.append(label, input, out);
+    return wrap;
+  };
+  box.append(row("grid", "Background "), row("icon", "Icon "));
+  document.body.append(box);
+  return box;
+})();
+
 function setMarker(on: boolean): void {
   markerOn = on;
   markerButton.classList.toggle("on", on);
@@ -901,6 +939,7 @@ async function loadDev(): Promise<void> {
   const notes = await fetchNotes();
   devMode = notes !== undefined;
   markerButton.hidden = !devMode;
+  depthPanel.hidden = !devMode;
   if (!devMode) setMarker(false);
   state.notes = anchorNotes(notes ?? []);
   invalidate();
