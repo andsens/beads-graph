@@ -1,11 +1,11 @@
 //! The layout's MCP server (docs/contracts.md, section 6): agents read the layout around a node and place or move
 //! nodes, following the guidance in the server instructions and tool descriptions. Streamable HTTP at `POST /mcp`,
 //! stateless: every request is answered with one JSON body, and the server never opens a stream of its own.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Query as UrlQuery, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
@@ -227,8 +227,12 @@ pub(crate) async fn get() -> Response {
 }
 
 /// `POST /mcp`: one JSON-RPC message, or a batch. Requests get a JSON body; notifications and responses 202.
+///
+/// `?agent=<id>` in the URL names the calling agent for `event: attention` (the host bridge puts it there); without
+/// it the event says `placer`.
 pub(crate) async fn post<T>(
     State(s): State<Arc<AppState<T>>>,
+    UrlQuery(query): UrlQuery<HashMap<String, String>>,
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> Response
@@ -241,6 +245,10 @@ where
     {
         return (StatusCode::FORBIDDEN, "origin not allowed\n").into_response();
     }
+    let agent: String = match query.get("agent").map(|a| a.trim()) {
+        Some(a) if !a.is_empty() => a.chars().take(120).collect(),
+        _ => "placer".into(),
+    };
     let msg: Value = match serde_json::from_slice(&body) {
         Ok(v) => v,
         Err(e) => {
@@ -251,14 +259,14 @@ where
         Value::Array(msgs) => {
             let mut out = Vec::new();
             for m in msgs {
-                out.extend(handle(&s, m).await);
+                out.extend(handle(&s, m, &agent).await);
             }
             if out.is_empty() {
                 return StatusCode::ACCEPTED.into_response();
             }
             return Json(Value::Array(out)).into_response();
         }
-        m => handle(&s, m).await.into_iter().collect(),
+        m => handle(&s, m, &agent).await.into_iter().collect(),
     };
     match answers.into_iter().next() {
         Some(a) => Json(a).into_response(),
@@ -289,7 +297,7 @@ fn ok(id: Value, result: Value) -> Value {
 }
 
 /// The answer to one message; none for notifications and responses
-async fn handle<T>(s: &AppState<T>, msg: Value) -> Option<Value>
+async fn handle<T>(s: &AppState<T>, msg: Value, agent: &str) -> Option<Value>
 where
     T: Tracker + Clone + Send + Sync + 'static,
 {
@@ -323,7 +331,7 @@ where
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
             match name {
                 "layout_read" | "layout_place" | "layout_move" | "layout_metrics"
-                | "layout_render" | "layout_unplaced" => match call(s, name, args).await {
+                | "layout_render" | "layout_unplaced" => match call(s, name, args, agent).await {
                     Ok(Answer::Json(v)) => ok(id, text_result(&v, false)),
                     Ok(Answer::Text(t)) => ok(
                         id,
@@ -352,6 +360,52 @@ where
 fn text_result(v: &Value, is_error: bool) -> Value {
     let text = serde_json::to_string_pretty(v).expect("JSON serialises");
     json!({"content": [{"type": "text", "text": text}], "structuredContent": v, "isError": is_error})
+}
+
+/// How many IDs `event: attention` lists; `more` counts the rest
+const ATTENTION_IDS: usize = 400;
+
+/// `event: attention`: where a layout call looked (`region`, joined with the bounds of `ids` where they are placed in
+/// `layout`) and what it touched, for the view's viewfinder frame. `moving`: the call placed or moved `ids`. Nothing
+/// is sent when there is no box (none of the nodes is placed).
+fn look<T>(
+    s: &AppState<T>,
+    agent: &str,
+    tool: &str,
+    region: Option<Region>,
+    ids: &[String],
+    layout: &crate::serve::Layout,
+    moving: bool,
+) {
+    let placed: Vec<Position> = ids
+        .iter()
+        .filter_map(|id| layout.positions.get(id).filter(|p| p.is_valid()).copied())
+        .collect();
+    let b = match (region, placement::bounds(&placed)) {
+        (Some(r), Some(b)) => Region {
+            x0: r.x0.min(b.x0),
+            y0: r.y0.min(b.y0),
+            x1: r.x1.max(b.x1),
+            y1: r.y1.max(b.y1),
+        },
+        (r, b) => match r.or(b) {
+            Some(b) => b,
+            None => return,
+        },
+    };
+    let mut v = json!({
+        "agent": agent,
+        "tool": tool,
+        "box": b,
+        "ids": &ids[..ids.len().min(ATTENTION_IDS)],
+    });
+    if ids.len() > ATTENTION_IDS {
+        v["more"] = json!(ids.len() - ATTENTION_IDS);
+    }
+    if moving {
+        v["moving"] = json!(true);
+    }
+    s.attention(&v);
 }
 
 enum Answer {
@@ -483,7 +537,7 @@ async fn selection<T>(
     Ok((ids, region, margin, layout))
 }
 
-async fn call<T>(s: &AppState<T>, name: &str, raw: Value) -> Result<Answer, Failure>
+async fn call<T>(s: &AppState<T>, name: &str, raw: Value, agent: &str) -> Result<Answer, Failure>
 where
     T: Tracker + Clone + Send + Sync + 'static,
 {
@@ -491,9 +545,10 @@ where
     let shape = Shape::new(&graph);
     match name {
         "layout_read" => {
-            let (ids, _, margin, layout) =
+            let (ids, region, margin, layout) =
                 selection(s, &shape, args(raw)?, placement::MAX_NODES).await?;
             let report = placement::read(&shape, &layout, &ids, margin);
+            look(s, agent, name, region, &ids, &layout, false);
             Ok(Answer::Json(
                 serde_json::to_value(report).expect("report serialises"),
             ))
@@ -519,8 +574,9 @@ where
             Ok(Answer::Json(json!({"unplaced": nodes})))
         }
         "layout_metrics" => {
-            let (ids, _, _, layout) =
+            let (ids, region, _, layout) =
                 selection(s, &shape, args(raw)?, placement::MAX_METRICS_NODES).await?;
+            look(s, agent, name, region, &ids, &layout, false);
             Ok(Answer::Text(placement::metrics(&shape, &layout, &ids)))
         }
         "layout_render" => {
@@ -571,6 +627,7 @@ where
                 overlaps: &overlaps,
             };
             let png = crate::render::png(&shape, &layout, &r)?;
+            look(s, agent, name, Some(region), &ids, &layout, false);
             let caption = format!(
                 "{} nodes asked, {} overlaps (ringed red), {} crossings. Lighter: placed nodes nearby that weren't asked. \
                  Circle task, square feature, thick circle epic, diamond decision; filled blue in progress, grey done. \
@@ -618,6 +675,7 @@ where
                 .collect();
             let layout = s.patch_layout(&changes).await?;
             let ids: Vec<String> = a.positions.into_keys().collect();
+            look(s, agent, name, None, &ids, &layout, true);
             Ok(Answer::Json(
                 json!({"placed": ids.len(), "checks": placement::checks(&shape, &layout, &ids)}),
             ))
@@ -672,6 +730,20 @@ where
             // what the agent that moved last asked for
             let layout = s.patch_layout(&changes).await?;
             let moved: Vec<String> = changes.into_keys().collect();
+            // the frame covers where the nodes were and where they went
+            let from: Vec<Position> = moved
+                .iter()
+                .filter_map(|id| before.positions.get(id).copied())
+                .collect();
+            look(
+                s,
+                agent,
+                name,
+                placement::bounds(&from),
+                &moved,
+                &layout,
+                true,
+            );
             Ok(Answer::Json(
                 json!({"moved": moved.len(), "skipped": skipped, "checks": placement::checks(&shape, &layout, &moved)}),
             ))

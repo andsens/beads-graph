@@ -72,7 +72,7 @@ bridge that starts it can read the URL.
 | `GET /` | the view (embedded static files) |
 | `GET /api/graph` | Graph JSON, the whole graph |
 | `GET /api/graph?repo=<owner>/<name>` | Graph JSON, the part that belongs to that repository: nodes labelled `repo:<owner>--<name>`, their descendants without a `repo:` label of their own, and the ancestors of all of them |
-| `GET /api/events` | server-sent events; `event: graph` with an empty data line after every change to the graph, `event: layout` after every change to the layout (below), `event: placement` when unplaced nodes wait for a placer (below), and in dev mode `event: reload` after every rebuild of the view |
+| `GET /api/events` | server-sent events; `event: graph` with an empty data line after every change to the graph, `event: layout` after every change to the layout (below), `event: placement` when unplaced nodes wait for a placer (below), `event: attention` after every layout MCP call that names a region or nodes (section 6), and in dev mode `event: reload` after every rebuild of the view |
 | `GET /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": false}}}` |
 | `PUT /api/layout` | the same shape; replaces the stored positions |
 | `PATCH /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": true}, "<id>": null}}`; sets the positions named, drops those given as `null`, keeps the rest |
@@ -233,7 +233,8 @@ on the user's own agent setup. It follows the core's unplaced nodes
 in the core's `workspace`, unless its last placer still runs; a `reorder` starts one for that scope, one at a time per
 scope. Placers and agents on nodes get the core's MCP server. In Paseo: the placer label `beads-graph.placer`
 (`placement` or `reorder:<scope>`), `autoArchive`, and the MCP server as `beads-graph` from the plugin's
-`agent.open.before` hook at the core's current address on every launch, never stored with the agent; a placer needs
+`agent.open.before` hook at the core's current address on every launch, with `?agent=<agent ID>` (section 6,
+attention), never stored with the agent; a placer needs
 the provider of the plugin's settings, as a start does.
 
 Steering on a node that is `blocked` (section 1) doesn't go to the session: the view files the text as a comment with
@@ -279,6 +280,28 @@ tool descriptions. They are the place to change how agents lay out the graph; `s
 
 | `layout_metrics` | the nodes, named as for `layout_read`, at most 5000 | text only, a few lines: how many nodes and which are unplaced, their bounds, `overlaps` and `crossings` (each listed, at most 12, then a count of the rest), the tightest rim-to-rim gaps to the nearest placed node (8, each pair once), the number and mean length of the parent and `blocks` edges at them and the 5 longest |
 | `layout_render` | the nodes, named as for `layout_read`, and `margin` (default 60) and `size` (long edge in pixels, 200 to 1200, default 560) | a PNG (image content) and a line of text with the counts and the key. Crops to `region`, else to the named nodes' bounds grown by `margin`, at least 200 units on the long edge. Schematic: white ground, node shapes by type (circle task and others, square feature, thick circle epic, diamond decision), fill by status (blue in progress, grey done, light grey deferred, white otherwise), edges as straight lines (arrow at the blocker for `blocks`, grey for parent links, dashed for the rest); the named nodes in full with their IDs (a prefix they all share left out and named in the footer), other placed nodes in the region lighter and without IDs, nodes in an overlap ringed red, the region's coordinates in the footer. No glow, no session marks. Text is DejaVu Sans, embedded (assets/) |
+
+Attention (aim-fal.34): after every successful call of `layout_read`, `layout_metrics`, `layout_render`,
+`layout_place` and `layout_move` the core sends `event: attention` to every `/api/events` client, so the view can show
+where a placer is looking. Its data line, on one line:
+
+```json
+{"agent": "<agent ID>", "tool": "layout_move", "box": {"x0": 0.0, "y0": 0.0, "x1": 0.0, "y1": 0.0}, "ids": ["<id>", …], "more": 12, "moving": true}
+```
+
+- `agent`: the calling agent, from `?agent=<ID>` in the URL the agent posts to (`POST /mcp?agent=…`; the host bridge
+  puts it there, in Paseo the agent ID), else `placer`.
+- `box`, in layout units: for a read, metrics or render the `region` named (a render's crop), joined with the bounds of
+  the named nodes that are placed; for a place the bounds of the new positions; for a move the bounds of where the
+  nodes were and where they went. A call with no box (none of its nodes placed) sends nothing; so does
+  `layout_unplaced`, which names nothing, and a call that failed.
+- `ids`: the nodes the call named (placed or moved, for those), at most 400; `more` counts the rest and is left out
+  when there are none. `moving`: the call placed or moved them; left out otherwise.
+
+Nothing is stored and nothing is sent at rest. The view draws a viewfinder frame over the box, one per `agent`, with a
+small tag (`placer`, or `agent on <node>` for a session on a node), gliding to the next box of the same agent and
+fading out a few seconds after its last call; it rings the `ids` of a `moving` call briefly, and the edge band points
+at a frame out of view. Missed attention events (a client that fell behind) are not made up for.
 
 An image costs the agent about one token per 28 × 28 pixels (Anders, D, 2026-11-29), so `layout_metrics` is the first
 check and the render the second.

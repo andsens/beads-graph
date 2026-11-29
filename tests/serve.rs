@@ -1064,3 +1064,93 @@ async fn without_automatic_placement_new_nodes_wait_aside() {
     );
     assert_eq!(p["auto"], true);
 }
+
+/// The data of the next `event: attention` on the stream
+async fn next_attention(body: &mut Body) -> serde_json::Value {
+    let mut seen = String::new();
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if let Some(at) = seen.find("event: attention\ndata: ") {
+                let rest = &seen[at + "event: attention\ndata: ".len()..];
+                if let Some(end) = rest.find('\n') {
+                    return serde_json::from_str(&rest[..end]).unwrap();
+                }
+            }
+            let frame = body.frame().await.expect("stream ended").unwrap();
+            if let Ok(data) = frame.into_data() {
+                seen.push_str(&String::from_utf8_lossy(&data));
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no event: attention; got {seen:?}"))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_calls_send_attention() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let a = create(t, "a", |_| {});
+    let b = create(t, "b", |_| {});
+    let app = app(&ws);
+    let mut both = vec![a.clone(), b.clone()];
+    both.sort();
+
+    // a place names the calling agent from the URL and covers what it placed
+    let mut ev = events(&app).await;
+    let (status, body) = post_json(
+        &app,
+        "/mcp?agent=agent-7",
+        serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "layout_place",
+            "arguments": {"positions": {a.clone(): {"x": 0, "y": 0}, b.clone(): {"x": 100, "y": 50}}}}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    assert_eq!(
+        next_attention(&mut ev).await,
+        serde_json::json!({"agent": "agent-7", "tool": "layout_place", "box": {"x0": 0.0, "y0": 0.0, "x1": 100.0, "y1": 50.0},
+            "ids": both, "moving": true})
+    );
+
+    // without one it's "placer"; a move covers where the node was and where it went
+    let mut ev = events(&app).await;
+    let (err, r) = tool(
+        &app,
+        "layout_move",
+        serde_json::json!({"ids": [b.clone()], "dx": 20, "dy": 0}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    assert_eq!(
+        next_attention(&mut ev).await,
+        serde_json::json!({"agent": "placer", "tool": "layout_move", "box": {"x0": 100.0, "y0": 50.0, "x1": 120.0, "y1": 50.0},
+            "ids": [b], "moving": true})
+    );
+
+    // a read of a region looks at the region; no "moving"
+    let mut ev = events(&app).await;
+    let (err, r) = tool(
+        &app,
+        "layout_read",
+        serde_json::json!({"region": {"x0": -10, "y0": -10, "x1": 10, "y1": 10}}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    assert_eq!(
+        next_attention(&mut ev).await,
+        serde_json::json!({"agent": "placer", "tool": "layout_read", "box": {"x0": -10.0, "y0": -10.0, "x1": 10.0, "y1": 10.0},
+            "ids": [a]})
+    );
+
+    // layout_unplaced names nothing: no frame (the next one on the stream is the metrics call's)
+    let mut ev = events(&app).await;
+    tool(&app, "layout_unplaced", serde_json::json!({})).await;
+    let r = mcp(
+        &app,
+        "tools/call",
+        serde_json::json!({"name": "layout_metrics", "arguments": {"ids": [a.clone()]}}),
+    )
+    .await;
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    assert_eq!(next_attention(&mut ev).await["tool"], "layout_metrics");
+}

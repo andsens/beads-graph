@@ -68,9 +68,14 @@ export function putCamera(view: string, c: StoredCamera, keepalive = false): voi
   }).catch(() => {});
 }
 
-/** Calls onChange after every `event: graph`, onLayout after every `event: layout`, and onReload after every
- *  `event: reload` (dev mode: the view was rebuilt). */
-export function watchEvents(onChange: () => void, onLayout: (e: LayoutEvent | undefined) => void, onReload: () => void): void {
+/** Calls onChange after every `event: graph`, onLayout after every `event: layout`, onReload after every
+ *  `event: reload` (dev mode: the view was rebuilt), and onAttention with the data of every `event: attention`. */
+export function watchEvents(
+  onChange: () => void,
+  onLayout: (e: LayoutEvent | undefined) => void,
+  onReload: () => void,
+  onAttention?: (data: string) => void,
+): void {
   if (typeof EventSource === "undefined") return;
   const es = new EventSource("api/events");
   es.addEventListener("graph", () => onChange());
@@ -85,6 +90,7 @@ export function watchEvents(onChange: () => void, onLayout: (e: LayoutEvent | un
     onLayout(e && typeof e.positions === "object" && e.positions ? e : undefined);
   });
   es.addEventListener("reload", () => onReload());
+  if (onAttention) es.addEventListener("attention", (ev) => onAttention((ev as MessageEvent<string>).data));
 }
 
 /** The comments on an issue, oldest first (contract section 2); undefined when the core can't say. */

@@ -14,6 +14,7 @@ import { BackgroundGrid } from "./background";
 import { askNote, fetchDevMode, postNote } from "./dev";
 import { applyView, ideaView } from "./scope";
 import { palettes } from "./theme";
+import { Attention, parseAttention } from "./attention";
 import type { Session, ThemeMode } from "./types";
 
 const params = readParams(location.search);
@@ -23,7 +24,7 @@ const overlay = document.getElementById("overlay") as HTMLCanvasElement;
 const octx = overlay.getContext("2d")!;
 const cam = new Camera();
 const scene = new Scene();
-const state: RenderState = { sessions: new Map() };
+const state: RenderState = { sessions: new Map(), attention: new Attention() };
 let sessions: Session[] = [];
 let dirty = true;
 let frameRequested = false;
@@ -843,7 +844,20 @@ function takeResume(): Resume | undefined {
 status();
 void load(true).finally(() => {
   void loadDev();
-  watchEvents(scheduleReload, (e) => void applyLayout(e), () => void reloadView());
+  watchEvents(
+    scheduleReload,
+    (e) => void applyLayout(e),
+    () => void reloadView(),
+    (data) => {
+      const e = parseAttention(data);
+      if (!e) return;
+      state.attention!.add(e, performance.now());
+      // Start the overlay animating; it stops again once the frame has faded (no cost at rest).
+      overlayLive = true;
+      overlaySlow = false;
+      schedule();
+    },
+  );
   host.ready();
 });
 invalidate();

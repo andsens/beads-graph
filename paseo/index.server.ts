@@ -157,7 +157,7 @@ export default function contribute(server: PluginServerContext) {
   // issues any agent files read well in the graph. Paseo hands it to the providers that take an
   // appended system prompt; see the README of skills/. Agents on nodes and placers also get the
   // core's MCP server, at the core's current address on every launch, so a restarted core on a new
-  // port reaches them too. Neither is stored with the agent.
+  // port reaches them too, with the agent's ID in the URL. Neither is stored with the agent.
   server.addHook("agent.open.before", async ({ request }, context) => {
     latest = context.paseo;
     if (request.purpose !== "interactive") return;
@@ -169,7 +169,10 @@ export default function contribute(server: PluginServerContext) {
     if (!request.labels[NODE_LABEL] && !request.labels[PLACER_LABEL]) return withSkill;
     if (MCP_SERVER in request.mcpServers) return withSkill;
     try {
-      const url = new URL("mcp", new URL("./", await coreBase())).toString();
+      // ?agent= names the agent in the core's event: attention, so the view can tell placers' frames apart
+      const mcp = new URL("mcp", new URL("./", await coreBase()));
+      mcp.searchParams.set("agent", request.agentId);
+      const url = mcp.toString();
       return { ...withSkill, mcpServers: { ...request.mcpServers, [MCP_SERVER]: { type: "http", url } } };
     } catch (error) {
       log(`no layout MCP server for agent ${request.agentId}: ${error instanceof Error ? error.message : String(error)}`);

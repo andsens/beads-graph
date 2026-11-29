@@ -565,6 +565,13 @@ impl<T> AppState<T> {
             .collect())
     }
 
+    /// `event: attention`: where a layout MCP call looked (contract section 2); nobody watching is fine
+    pub(crate) fn attention(&self, data: &serde_json::Value) {
+        let _ = self
+            .frames
+            .send(Bytes::from(format!("event: attention\ndata: {data}\n\n")));
+    }
+
     /// `event: placement`: these nodes wait for a placer
     fn announce(&self, ids: &[String]) {
         let data =

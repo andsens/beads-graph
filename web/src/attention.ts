@@ -1,0 +1,189 @@
+// Where placers look (aim-fal.34): the core sends `event: attention` for every layout MCP call that names a region
+// or nodes; the overlay draws a viewfinder frame there for a few seconds, one per agent, rings the nodes a call
+// placed or moved, and the edge band points at a frame out of view.
+import type { Camera } from "./camera";
+import type { Point } from "./layout";
+import type { Scene } from "./scene";
+import type { Palette } from "./theme";
+import type { Session } from "./types";
+
+/** The data of `event: attention` (contract section 2). */
+export interface AttentionEvent {
+  agent: string;
+  tool: string;
+  box: { x0: number; y0: number; x1: number; y1: number };
+  ids: string[];
+  more?: number;
+  moving?: boolean;
+}
+
+interface Box {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+interface Frame {
+  /** Where the frame glides from and to, and when the glide started. */
+  from: Box;
+  to: Box;
+  moved: number;
+  /** The agent's last call. */
+  last: number;
+}
+
+/** Full strength this long after the agent's last call, then gone over FADE. */
+const HOLD = 3000;
+const FADE = 2000;
+const GLIDE = 350;
+/** The ring on a node a call placed or moved. */
+const RING = 1400;
+/** Layout units around the box, so a frame round one node doesn't sit on it. */
+const PAD = 26;
+
+export function parseAttention(data: string): AttentionEvent | undefined {
+  try {
+    const e = JSON.parse(data) as AttentionEvent;
+    const b = e?.box;
+    if (!b || ![b.x0, b.y0, b.x1, b.y1].every(Number.isFinite)) return undefined;
+    return { ...e, agent: typeof e.agent === "string" && e.agent ? e.agent : "placer", ids: Array.isArray(e.ids) ? e.ids : [] };
+  } catch {
+    return undefined;
+  }
+}
+
+export class Attention {
+  private frames = new Map<string, Frame>();
+  private rings = new Map<string, number>();
+
+  add(e: AttentionEvent, now: number): void {
+    const to = { x0: e.box.x0 - PAD, y0: e.box.y0 - PAD, x1: e.box.x1 + PAD, y1: e.box.y1 + PAD };
+    const f = this.frames.get(e.agent);
+    // A frame still showing glides to the new box; a new one (or one that had faded) appears there.
+    const from = f && now - f.last < HOLD + FADE ? current(f, now) : to;
+    this.frames.set(e.agent, { from, to, moved: now, last: now });
+    if (e.moving) for (const id of e.ids) this.rings.set(id, now);
+  }
+
+  /** Nothing to draw: the overlay needs no frames for this. */
+  get idle(): boolean {
+    return this.frames.size === 0 && this.rings.size === 0;
+  }
+
+  /** Draws the frames and rings, and hands each frame out of view to `offscreen` (screen point, strength).
+   *  Answers whether anything is still showing. */
+  draw(
+    ctx: CanvasRenderingContext2D,
+    scene: Scene,
+    cam: Camera,
+    pal: Palette,
+    sessions: Session[],
+    now: number,
+    radius: (id: string) => number | undefined,
+    offscreen: (at: Point, strength: number) => void,
+  ): boolean {
+    for (const [agent, f] of this.frames) {
+      const age = now - f.last;
+      if (age >= HOLD + FADE) {
+        this.frames.delete(agent);
+        continue;
+      }
+      const strength = age < HOLD ? 1 : 1 - (age - HOLD) / FADE;
+      const b = current(f, now);
+      const a = cam.toScreen({ x: b.x0, y: b.y0 });
+      const z = cam.toScreen({ x: b.x1, y: b.y1 });
+      // At least a small square on screen, so a frame round one node at a low zoom still reads as one.
+      const cx = (a.x + z.x) / 2, cy = (a.y + z.y) / 2;
+      const hw = Math.max(18, (z.x - a.x) / 2), hh = Math.max(18, (z.y - a.y) / 2);
+      if (cx + hw < 0 || cy + hh < 0 || cx - hw > cam.width || cy - hh > cam.height) {
+        offscreen({ x: cx, y: cy }, strength);
+        continue;
+      }
+      drawFrame(ctx, cx - hw, cy - hh, 2 * hw, 2 * hh, label(agent, sessions), pal.attention, pal.bg, strength);
+    }
+    for (const [id, t] of this.rings) {
+      const age = (now - t) / RING;
+      const p = scene.pos.get(id);
+      const r = radius(id);
+      if (age >= 1 || !p || r === undefined) {
+        if (age >= 1) this.rings.delete(id);
+        continue;
+      }
+      const c = cam.toScreen(p);
+      if (c.x < -40 || c.y < -40 || c.x > cam.width + 40 || c.y > cam.height + 40) continue;
+      ctx.save();
+      ctx.strokeStyle = pal.attention;
+      ctx.globalAlpha = 0.9 * (1 - age);
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, Math.max(2, r * cam.k) + 4 + 6 * age, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    return !this.idle;
+  }
+}
+
+function current(f: Frame, now: number): Box {
+  const t = Math.min(1, (now - f.moved) / GLIDE);
+  const e = 1 - (1 - t) ** 3;
+  const mix = (a: number, b: number) => a + (b - a) * e;
+  return { x0: mix(f.from.x0, f.to.x0), y0: mix(f.from.y0, f.to.y0), x1: mix(f.from.x1, f.to.x1), y1: mix(f.from.y1, f.to.y1) };
+}
+
+/** "placer", or for an agent on a node, its node. */
+function label(agent: string, sessions: Session[]): string {
+  const s = sessions.find((x) => x.id === agent);
+  return s?.nodeId ? `agent on ${s.nodeId}` : "placer";
+}
+
+/** A viewfinder: a faint outline with stronger corner brackets, and a small tag above the top-left corner. */
+function drawFrame(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, tag: string, color: string, ink: string, strength: number): void {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.globalAlpha = 0.06 * strength;
+  ctx.fillRect(x, y, w, h);
+  ctx.globalAlpha = 0.35 * strength;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+  ctx.globalAlpha = 0.85 * strength;
+  ctx.lineWidth = 2;
+  ctx.lineCap = "round";
+  const L = Math.min(18, w / 3, h / 3);
+  ctx.beginPath();
+  for (const [px, py, sx, sy] of [
+    [x, y, 1, 1],
+    [x + w, y, -1, 1],
+    [x + w, y + h, -1, -1],
+    [x, y + h, 1, -1],
+  ] as const) {
+    ctx.moveTo(px + sx * L, py);
+    ctx.lineTo(px, py);
+    ctx.lineTo(px, py + sy * L);
+  }
+  ctx.stroke();
+  ctx.font = "600 10px system-ui, sans-serif";
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  const tw = ctx.measureText(tag).width;
+  const ty = y - 10 < 8 ? y + 10 : y - 10;
+  ctx.globalAlpha = 0.85 * strength;
+  roundRect(ctx, x, ty - 7, tw + 10, 14, 7);
+  ctx.fill();
+  ctx.globalAlpha = strength;
+  ctx.fillStyle = ink;
+  ctx.fillText(tag, x + 5, ty + 0.5);
+  ctx.restore();
+}
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}

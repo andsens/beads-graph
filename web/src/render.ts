@@ -5,6 +5,7 @@ import type { ModelNode } from "./model";
 import type { Scene } from "./scene";
 import type { Palette } from "./theme";
 import type { Session } from "./types";
+import type { Attention } from "./attention";
 
 export interface RenderState {
   selected?: string;
@@ -15,6 +16,8 @@ export interface RenderState {
   /** The camera is moving: draw a lighter frame (no dashes, only the most important labels); a full one
    *  follows when it stops. */
   moving?: boolean;
+  /** Where placers look (aim-fal.34). */
+  attention?: Attention;
 }
 
 const SESSION_URGENCY = ["waiting", "failed", "running", "idle", "done"];
@@ -295,6 +298,21 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
     if (inView(c, r + 30)) drawActivity(ctx, c, r, act, pal, now);
   }
   drawEdgePulses(ctx, scene, cam, pal, st, now);
+  if (st.attention && !st.attention.idle) {
+    const all = [...st.sessions.values()].flat();
+    const radius = (id: string) => {
+      const m = model.nodes.get(id);
+      return m ? nodeRadius(m) : undefined;
+    };
+    // A frame out of view: the edge band points at it, like activity, fading with the frame.
+    const off = (s: Point, strength: number) =>
+      drawEdgeBand(ctx, cam.width, cam.height, perimeterAt(cam.width, cam.height, s), pal.attention, {
+        alpha: 0.45 * strength,
+        half: 100,
+        across: 10,
+      });
+    if (st.attention.draw(ctx, scene, cam, pal, all, now, radius, off)) fast = true;
+  }
 
   if (st.pulse) {
     const t = (now - st.pulse.start) / 1200;
@@ -359,7 +377,6 @@ function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, state:
 function drawEdgePulses(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState, now: number): void {
   const model = scene.model!;
   const { width: w, height: h } = cam;
-  const cx = w / 2, cy = h / 2;
   for (const [id, list] of st.sessions) {
     const m = model.nodes.get(id);
     const act = activity(list);
@@ -368,20 +385,7 @@ function drawEdgePulses(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera
     const s = cam.toScreen(p);
     const margin = screenRadius(m, cam) + 8;
     if (s.x >= -margin && s.x <= w + margin && s.y >= -margin && s.y <= h + margin) continue;
-    // Where the ray from the centre towards the node leaves the canvas.
-    const dx = s.x - cx, dy = s.y - cy;
-    const tx = dx !== 0 ? (dx > 0 ? w - cx : -cx) / dx : Infinity;
-    const ty = dy !== 0 ? (dy > 0 ? h - cy : -cy) / dy : Infinity;
-    // Where the ray leaves the canvas, as a distance along its perimeter (clockwise from the top-left corner):
-    // it moves smoothly round the corners as the direction turns, and so does the band (aim-fal.17).
-    let u: number;
-    if (tx <= ty) {
-      const y = cy + dy * tx;
-      u = dx > 0 ? w + y : 2 * w + h + (h - y);
-    } else {
-      const x = cx + dx * ty;
-      u = dy > 0 ? w + h + (w - x) : x;
-    }
+    const u = perimeterAt(w, h, s);
     const waiting = act === "waiting";
     const phase = (Math.sin((now / (waiting ? 520 : 900)) * Math.PI) + 1) / 2;
     drawEdgeBand(ctx, w, h, u, pal.session[act]!, {
@@ -390,6 +394,22 @@ function drawEdgePulses(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera
       across: (waiting ? 12 : 9) * (0.85 + 0.3 * phase),
     });
   }
+}
+
+/** Where the ray from the canvas centre towards screen point `s` leaves the canvas, as a distance along its
+ *  perimeter (clockwise from the top-left corner): it moves smoothly round the corners as the direction turns, and
+ *  so does the band (aim-fal.17). */
+function perimeterAt(w: number, h: number, s: Point): number {
+  const cx = w / 2, cy = h / 2;
+  const dx = s.x - cx, dy = s.y - cy;
+  const tx = dx !== 0 ? (dx > 0 ? w - cx : -cx) / dx : Infinity;
+  const ty = dy !== 0 ? (dy > 0 ? h - cy : -cy) / dy : Infinity;
+  if (tx <= ty) {
+    const y = cy + dy * tx;
+    return dx > 0 ? w + y : 2 * w + h + (h - y);
+  }
+  const x = cx + dx * ty;
+  return dy > 0 ? w + h + (w - x) : x;
 }
 
 /** A band clinging to the canvas edge around perimeter position `u`: brightest on the edge and at `u`, fading
