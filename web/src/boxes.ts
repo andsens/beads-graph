@@ -125,9 +125,9 @@ export function lineHeight(px: number): number {
 }
 
 /** The path of a box around `c`, grown by `grow` pixels on every side. */
-export function boxPath(ctx: CanvasRenderingContext2D, x: number, y: number, b: Box, grow = 0): void {
+export function boxPath(ctx: CanvasRenderingContext2D, x: number, y: number, b: Box, grow = 0, corner = 4 + grow): void {
   const hw = b.hw + grow, hh = b.hh + grow;
-  ctx.roundRect(x - hw, y - hh, 2 * hw, 2 * hh, Math.min(4 + grow, hh));
+  ctx.roundRect(x - hw, y - hh, 2 * hw, 2 * hh, Math.min(corner, hh));
 }
 
 /** How far from the centre the box border is in direction (ux, uy), a unit vector: where an edge meets it. */

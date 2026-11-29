@@ -77,10 +77,11 @@ export function screenBox(m: ModelNode, cam: Camera): Box | undefined {
 }
 
 /** A node's outline, grown by `grow` pixels: its box, or the diamond of a decision (half diagonal 1.25 r, its sides
- *  moved out by `grow`). Starts a new path. */
-export function outlinePath(ctx: CanvasRenderingContext2D, c: Point, r: number, box: Box | undefined, grow: number): void {
+ *  moved out by `grow`). A box keeps its corners rounded by `corner` pixels, by default as round as a box grown that far
+ *  would be. Starts a new path. */
+export function outlinePath(ctx: CanvasRenderingContext2D, c: Point, r: number, box: Box | undefined, grow: number, corner?: number): void {
   ctx.beginPath();
-  if (box) boxPath(ctx, c.x, c.y, box, grow);
+  if (box) boxPath(ctx, c.x, c.y, box, grow, corner);
   else {
     const d = r * 1.25 + grow * Math.SQRT2;
     ctx.moveTo(c.x, c.y - d);
@@ -654,7 +655,7 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
       return true;
     };
     // A frame out of view: the edge band points at it, like activity, fading with the frame.
-    // The band of a placer frame under the pointer stands out as a node band does: a click flies there.
+    // The band of a frame under the pointer stands out as a node band does: a click flies there.
     const off = (s: Point, strength: number, key: string) => {
       const hover = key === st.hoveredFrame;
       drawEdgeBand(ctx, cam.width, cam.height, perimeterAt(cam.width, cam.height, s), pal.attention, {
@@ -676,7 +677,11 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
       ctx.strokeStyle = pal.me;
       ctx.globalAlpha = 1 - t;
       ctx.lineWidth = 3;
-      outlinePath(ctx, c, screenRadius(m, cam), screenBox(m, cam), 6 + t * 40);
+      // It grows out of the selection outline the node has and keeps its shape (Anders, on aim-fal.50: "should match
+      // whatever border there is already"): a box keeps the corners of that outline, a diamond stays a diamond.
+      const box = screenBox(m, cam);
+      const from = box ? BOX_SELECTION : 4;
+      outlinePath(ctx, c, screenRadius(m, cam), box, from + t * 40, 4 + BOX_SELECTION);
       ctx.stroke();
       ctx.globalAlpha = 1;
     }
@@ -839,7 +844,7 @@ export function edgeBandAt(scene: Scene, cam: Camera, st: RenderState, sx: numbe
 /** How far along the canvas edge either way the band towards a frame out of view reaches. */
 const FRAME_BAND_HALF = 100;
 
-/** The placer frame whose band on the canvas edge is under screen point (sx, sy), if any (aim-fal.50): its key and the
+/** The frame (a placer or a highlight) whose band on the canvas edge is under screen point (sx, sy), if any (aim-fal.50): its key and the
  *  box a click flies to. */
 export function frameBandAt(cam: Camera, st: RenderState, sx: number, sy: number, now: number): { key: string; box: { x0: number; y0: number; x1: number; y1: number } } | undefined {
   if (!st.attention) return undefined;

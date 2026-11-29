@@ -475,7 +475,9 @@ pub(crate) struct AppState<T> {
     /// Dev mode: where the marker tool's notes go
     feedback_parent: Option<String>,
     /// What agents highlight for the user (`graph_highlight`), by number, oldest first, each until it runs out or is
-    /// dropped: in memory only, for views that open after the event. An agent may have several (Anders, aim-fal.47)
+    /// dropped: in memory only, for views that open after the event. An agent may have several (Anders, aim-fal.47).
+    /// A highlight holds until a view reports the user active (`POST /api/highlights/countdown`); only then it counts
+    /// down (Anders, aim-fal.47: "It should. Mousing over the log should pause the countdown")
     highlights: std::sync::Mutex<Highlights>,
 }
 
@@ -486,17 +488,37 @@ struct Highlights {
     all: BTreeMap<u64, Highlight>,
 }
 
-/// One highlight: who made it, the data of its `event: highlight` without `seconds`, and when it runs out
+/// One highlight: who made it, the data of its `event: highlight` without `seconds`, and its countdown
 struct Highlight {
     agent: String,
     data: serde_json::Value,
-    until: std::time::Instant,
+    left: Countdown,
+}
+
+/// Where the countdown of a highlight is
+#[derive(Clone, Copy)]
+enum Countdown {
+    /// Held, with this much left: it came while nobody was active, or a view paused it
+    Held(Duration),
+    /// Counting down: it runs out then
+    Until(std::time::Instant),
+}
+
+impl Highlight {
+    fn showing(&self, now: std::time::Instant) -> bool {
+        match self.left {
+            Countdown::Held(_) => true,
+            Countdown::Until(t) => t > now,
+        }
+    }
 }
 
 /// Which highlights a clear drops
 pub(crate) enum Clear<'a> {
-    /// Every one of this agent (its `graph_highlight` with `clear`)
+    /// Every one of this agent (its `graph_highlight` with `clear: true`)
     Agent(&'a str),
+    /// Those of this agent with these IDs (its `graph_highlight` with `clear: [<id>, …]`)
+    AgentIds(&'a str, &'a [String]),
     /// The one with this ID (`DELETE /api/highlights/{id}`)
     Id(&'a str),
     /// Every one (`DELETE /api/highlights`)
@@ -612,6 +634,7 @@ where
             "/api/highlights",
             get(get_highlights::<T>).delete(delete_highlights::<T>),
         )
+        .route("/api/highlights/countdown", post(post_countdown::<T>))
         .route("/api/highlights/{id}", delete(delete_highlight::<T>))
         .route("/api/camera", get(get_camera::<T>).put(put_camera::<T>))
         .route(
@@ -846,12 +869,12 @@ impl<T> AppState<T> {
             .send(Bytes::from(format!("event: attention\ndata: {data}\n\n")));
     }
 
-    /// `event: highlight`: `agent` highlights `data` (its box, IDs, label) for `seconds`, beside the highlights it
-    /// already has. Answers the new highlight's ID.
+    /// `event: highlight`: `agent` highlights `data` (its box, IDs, label) for `seconds` once a view reports the user
+    /// active, beside the highlights it already has. Answers the new highlight's ID.
     pub(crate) fn highlight(&self, agent: &str, mut data: serde_json::Value, seconds: u64) -> String {
         let mut hs = self.highlights.lock().expect("highlights lock");
         let now = std::time::Instant::now();
-        hs.all.retain(|_, h| h.until > now);
+        hs.all.retain(|_, h| h.showing(now));
         hs.last += 1;
         let n = hs.last;
         let id = format!("h{n}");
@@ -862,7 +885,7 @@ impl<T> AppState<T> {
             Highlight {
                 agent: agent.to_owned(),
                 data: data.clone(),
-                until: now + Duration::from_secs(seconds),
+                left: Countdown::Held(Duration::from_secs(seconds)),
             },
         );
         drop(hs);
@@ -878,12 +901,14 @@ impl<T> AppState<T> {
     pub(crate) fn clear_highlights(&self, which: Clear<'_>) -> Vec<String> {
         let mut hs = self.highlights.lock().expect("highlights lock");
         let now = std::time::Instant::now();
-        hs.all.retain(|_, h| h.until > now);
+        hs.all.retain(|_, h| h.showing(now));
+        let is = |id: &str, n: u64| id.strip_prefix('h').and_then(|x| x.parse::<u64>().ok()) == Some(n);
         let mut gone = Vec::new();
         hs.all.retain(|n, h| {
             let hit = match which {
                 Clear::Agent(a) => h.agent == a,
-                Clear::Id(id) => id.strip_prefix('h').and_then(|x| x.parse::<u64>().ok()) == Some(*n),
+                Clear::AgentIds(a, ids) => h.agent == a && ids.iter().any(|id| is(id, *n)),
+                Clear::Id(id) => is(id, *n),
                 Clear::All => true,
             };
             if hit {
@@ -901,18 +926,41 @@ impl<T> AppState<T> {
         gone
     }
 
-    /// The highlights still showing, oldest first, each with the `seconds` it has left
+    /// The highlights still showing, oldest first, each with the `seconds` it has left and `held` while its countdown
+    /// waits
     fn highlights(&self) -> Vec<serde_json::Value> {
         let mut hs = self.highlights.lock().expect("highlights lock");
         let now = std::time::Instant::now();
-        hs.all.retain(|_, h| h.until > now);
+        hs.all.retain(|_, h| h.showing(now));
         hs.all.values()
             .map(|h| {
                 let mut v = h.data.clone();
-                v["seconds"] = serde_json::json!((h.until - now).as_secs_f64().ceil() as u64);
+                let (left, held) = match h.left {
+                    Countdown::Held(d) => (d, true),
+                    Countdown::Until(t) => (t - now, false),
+                };
+                v["seconds"] = serde_json::json!(left.as_secs_f64().ceil() as u64);
+                if held {
+                    v["held"] = serde_json::json!(true);
+                }
                 v
             })
             .collect()
+    }
+
+    /// A view reports the user active (`run`): every held highlight counts down from what it has left. Or the user
+    /// points at the log (not `run`): every highlight counting down holds where it is.
+    fn countdown(&self, run: bool) {
+        let mut hs = self.highlights.lock().expect("highlights lock");
+        let now = std::time::Instant::now();
+        hs.all.retain(|_, h| h.showing(now));
+        for h in hs.all.values_mut() {
+            h.left = match (h.left, run) {
+                (Countdown::Held(d), true) => Countdown::Until(now + d),
+                (Countdown::Until(t), false) => Countdown::Held(t - now),
+                (c, _) => c,
+            };
+        }
     }
 
     /// `event: placement`: these nodes wait for a placer
@@ -1098,6 +1146,22 @@ where
 
 async fn get_highlights<T>(State(s): State<Arc<AppState<T>>>) -> Json<serde_json::Value> {
     Json(serde_json::json!({ "highlights": s.highlights() }))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CountdownBody {
+    run: bool,
+}
+
+/// The user is active on a view (`run: true`): held highlights count down; or points at its log (`run: false`):
+/// they hold (aim-fal.47)
+async fn post_countdown<T>(
+    State(s): State<Arc<AppState<T>>>,
+    Json(b): Json<CountdownBody>,
+) -> StatusCode {
+    s.countdown(b.run);
+    StatusCode::NO_CONTENT
 }
 
 /// Drops every highlight, for every view (the log's "Clear all", aim-fal.47)

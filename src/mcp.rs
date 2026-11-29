@@ -421,7 +421,8 @@ fn tools() -> Value {
     (either or both), with `label` on it, e.g. the nodes you are asking about or a plan you just filed. When the \
     frame is out of his view, an entry in the log at the upper right says who highlights what; a click on it takes him \
     there. `from` names you in the log (a few words, e.g. `Orchestrator (aim-fal)`). The highlight stays for `seconds` (default \
-    30) once Anders is at the view, beside any others of yours; he may drop it sooner. `clear: true` drops all of yours. \
+    30) once Anders is at the view, beside any others of yours; he may drop it sooner. The answer gives its `id`. \
+    `clear: true` drops all of yours, `clear: [<id>, …]` those of yours with these IDs. \
     Changes nothing in the graph or the layout.",
             "inputSchema": {
                 "type": "object",
@@ -439,7 +440,10 @@ fn tools() -> Value {
                     "label": {"type": "string", "description": "Optional: what to look at, a word or two (at most 20 characters)"},
                     "from": {"type": "string", "description": "Who highlights, a few words (at most 40 characters)"},
                     "seconds": {"type": "integer", "minimum": 5, "maximum": 3600, "description": "How long it stays (default 30)"},
-                    "clear": {"type": "boolean", "description": "Drop all your highlights instead"}
+                    "clear": {
+                        "anyOf": [{"type": "boolean"}, {"type": "array", "items": {"type": "string"}}],
+                        "description": "Drop highlights instead: true for all yours, or the IDs of some of yours"
+                    }
                 }
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
@@ -752,8 +756,15 @@ struct HighlightArgs {
     label: Option<String>,
     from: Option<String>,
     seconds: Option<u64>,
-    #[serde(default)]
-    clear: bool,
+    clear: Option<ClearHighlights>,
+}
+
+/// `clear` of `graph_highlight`: all of the agent (`true`; `false` clears nothing), or those with these IDs
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum ClearHighlights {
+    All(bool),
+    Ids(Vec<String>),
 }
 
 /// `text` trimmed, on one line, cut to `max` characters
@@ -991,9 +1002,21 @@ where
         }
         "graph_highlight" => {
             let a: HighlightArgs = args(raw)?;
-            if a.clear {
-                let gone = s.clear_highlights(crate::serve::Clear::Agent(agent));
-                return Ok(Answer::Json(json!({"cleared": gone})));
+            match &a.clear {
+                Some(ClearHighlights::All(true)) => {
+                    let gone = s.clear_highlights(crate::serve::Clear::Agent(agent));
+                    return Ok(Answer::Json(json!({"cleared": gone})));
+                }
+                Some(ClearHighlights::Ids(ids)) => {
+                    let gone = s.clear_highlights(crate::serve::Clear::AgentIds(agent, ids));
+                    let missing: Vec<&String> = ids.iter().filter(|id| !gone.contains(id)).collect();
+                    let mut answer = json!({"cleared": gone});
+                    if !missing.is_empty() {
+                        answer["missing"] = json!(missing);
+                    }
+                    return Ok(Answer::Json(answer));
+                }
+                Some(ClearHighlights::All(false)) | None => {}
             }
             let known: HashSet<&str> = graph.nodes.iter().map(|n| n.id.as_str()).collect();
             let mut ids: Vec<String> = Vec::new();

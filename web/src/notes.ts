@@ -1,12 +1,15 @@
 // Notes at the top: a log of highlights (aim-fal.47) and a note per running placer whose frame is out of view
 // (aim-fal.45).
 //
-// The log: a highlight out of view gets an entry, the newest last, and keeps it after it ran out, then marked ended.
+// The log: a highlight that comes out of view gets an entry, the newest last, and keeps it after it ran out, then
+// marked ended. One that came in view gets none, also when the user pans away from it (Anders, aim-fal.47).
 // The ended entries clear 10 s after the next interaction with the graph (the mouse moving over it, a press, a wheel).
 // A click on an entry pans and zooms to its box and puts the log back to waiting: the ended entries then clear 10 s
 // after the interaction that follows. An entry's "x" drops the entry and ends its highlight in every view; "Clear all"
 // drops every entry and ends every highlight (Anders: "Everywhere", "All"). The collapse button folds the log to the
-// right into one button with the number of entries, which opens it again.
+// right into one button with the number of entries, which opens it again. While the pointer is over the log, the
+// countdowns pause: those of the highlights, and the clear of the ended entries (Anders: "Mousing over the log should
+// pause the countdown").
 //
 // A placer note: a click pans and zooms to the frame, then the note fades, as it does when the frame comes into view or
 // the placer finishes. After its "x" a placer gets a note again only once it runs again.
@@ -38,6 +41,10 @@ export interface NotesHost {
   end(key: string): void;
   /** Ends every highlight, in every view ("Clear all"). */
   endAll(): void;
+  /** The pointer is over the log: the countdowns of the highlights pause. */
+  pause(): void;
+  /** The pointer left the log: they run again. */
+  resume(): void;
 }
 
 export class Notes {
@@ -56,6 +63,9 @@ export class Notes {
   /** Ended entries due to clear, and the timer that clears them. */
   private due = new Set<string>();
   private timer: number | undefined;
+  /** When the pending clear happens; while the pointer is over the log, how long it had left instead. */
+  private dueAt = 0;
+  private dueLeft: number | undefined;
 
   constructor(
     root: HTMLElement,
@@ -88,6 +98,20 @@ export class Notes {
     this.expand.title = "Open the log of highlights";
     this.expand.addEventListener("click", () => this.fold(false));
     this.log.append(this.entries, bar, this.expand);
+    this.log.addEventListener("pointerenter", () => {
+      if (this.timer !== undefined) {
+        window.clearTimeout(this.timer);
+        this.timer = undefined;
+        this.dueLeft = Math.max(0, this.dueAt - performance.now());
+      }
+      this.host.pause();
+    });
+    this.log.addEventListener("pointerleave", () => {
+      const left = this.dueLeft;
+      this.dueLeft = undefined;
+      if (left !== undefined) this.startClear(left);
+      this.host.resume();
+    });
     this.placerRoot = document.createElement("div");
     this.placerRoot.className = "placers";
     root.append(this.log, this.placerRoot);
@@ -123,9 +147,15 @@ export class Notes {
   /** The user moved the mouse over the graph, pressed on it or turned the wheel over it: the entries ended by now
    *  clear CLEAR_AFTER later. While that is pending, further interactions change nothing. */
   interacted(): void {
-    if (this.timer !== undefined) return;
+    if (this.timer !== undefined || this.dueLeft !== undefined) return;
     for (const [key, s] of this.logged) if (s.ended) this.due.add(key);
     if (!this.due.size) return;
+    this.startClear(CLEAR_AFTER);
+  }
+
+  /** The entries due clear `ms` from now. */
+  private startClear(ms: number): void {
+    this.dueAt = performance.now() + ms;
     this.timer = window.setTimeout(() => {
       this.timer = undefined;
       for (const key of this.due) {
@@ -134,7 +164,7 @@ export class Notes {
       }
       this.due.clear();
       this.sync();
-    }, CLEAR_AFTER);
+    }, ms);
   }
 
   /** A placer that stopped: an "x" on its note no longer holds. */
@@ -149,6 +179,7 @@ export class Notes {
       // Back to waiting: nothing clears until the next interaction with the graph.
       window.clearTimeout(this.timer);
       this.timer = undefined;
+      this.dueLeft = undefined;
       this.due.clear();
     });
     s.el.querySelector(".close")!.addEventListener("click", () => this.drop(s.target.key));

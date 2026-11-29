@@ -81,7 +81,8 @@ bridge that starts it can read the URL.
 | `GET /api/sections` | `{"sections": [{"id": "<name>", "label": "…", "scheme": "…", "ids": ["<id>", …]}]}`: the sections placers defined (below), in the order they were first set |
 | `GET /api/bases` | `{"bases": [{"id": "<root>", "title": "…", "outline": [[0.0, 0.0], …], "nodes": 12}]}`: the project bases (below) as the layout has them now, in graph order; `outline` a closed polygon in layout units, `nodes` how many placed nodes are on it |
 | `GET /api/icons` | `{"icons": {"<root>": "<svg …>…</svg>"}, "missing": ["<root>", …]}`: the stored project icons (below), and the project roots without one, in graph order |
-| `GET /api/highlights` | `{"highlights": [<the data of event: highlight>, …]}`: the highlights still showing, oldest first, each with the `seconds` it has left (section 6); kept in memory only, so a view that opens later shows them too |
+| `GET /api/highlights` | `{"highlights": [<the data of event: highlight>, …]}`: the highlights still showing, oldest first, each with the `seconds` it has left and `"held": true` while its countdown waits (section 6); kept in memory only, so a view that opens later shows them too |
+| `POST /api/highlights/countdown` | `{"run": true}`: the user is active on a view, every held highlight counts down from what it has left; `{"run": false}`: the user points at the log, every highlight counting down holds where it is (section 6); `204` |
 | `DELETE /api/highlights` | drops every highlight (the log's `Clear all`, section 6) and sends `event: highlight` with their IDs in `clear` (none when none showed); `204` |
 | `DELETE /api/highlights/{id}` | drops that highlight (an `×` in the log, section 6) and sends `event: highlight` with `clear: [<id>]`; `204`, or `404` when it no longer shows |
 | `PUT /api/placement` | `{"auto": true}` or `false`: the placement mode (below), stored beside the layout; applies to nodes that turn up from then on |
@@ -232,13 +233,19 @@ show the open notes as pins. Without `--dev` neither endpoint exists (404), and 
 | `scope` | `everything`, `repo`, `idea`; a scope highlights its nodes and draws every other node very dim (Anders, aim-fal.28), and the status line counts the issues in scope. `repo` naming the repo of the issue store (`GET /api/workspace`) opens as `everything`; a repo without issues shows everything dim. The status line says which | `everything` |
 | `repo` | `<owner>/<name>`, with `scope=repo` | — |
 | `id` | an issue ID, with `scope=idea`: that issue's system (it, its descendants, and the nodes they share edges with, faded); the rest dim | — |
-| `focus` | an issue ID to centre on | — |
+| `focus` | an issue ID to fly to and open (below) | — |
 | `theme` | `light`, `dark` | the browser's `prefers-color-scheme` |
 | `me` | the name "waits on me" matches against `assignee` | `anders` |
 
 The view's URL is its deep link: the view keeps `scope`, `repo`, `id` and `focus` in its own address
 (`history.replaceState`) as you navigate, so a copied URL opens the same view on the same node. A host turns that into
 its own deep link (Paseo: a plugin screen opened with the same parameters).
+
+A reload or a remount puts back what the view showed (Anders, on aim-fal.50): the camera, the selection, and its card
+or side panel only if one was open. The view keeps that per view in `sessionStorage`, with the `focus` the URL had then
+and the one the page loaded with. A `focus` in the URL that is neither of those is a deep link (a chat link, a typed
+URL): the view flies there and opens the node, as every fly-to does. Without that state (a new tab), `focus` likewise
+opens its node; else the view goes to its stored camera.
 
 ## 4. View ↔ host messages
 
@@ -416,22 +423,28 @@ The core sends `event: highlight` to every `/api/events` client, its data line o
   others (Anders, aim-fal.47).
 - `box`, in layout units: the `region`, joined with the bounds of the outlines of the named nodes that are placed. `ids`: the nodes
   named, without repeats. `label` (at most 20 characters, Anders, aim-fal.47) and `from`: on one line, trimmed, left
-  out when empty. `seconds`: how long it shows once its countdown starts. The core counts it down from the event
-  and then drops the highlight from `GET /api/highlights`.
-- `{"clear": ["<id>", …]}`: these highlights were dropped, by their agent (`clear: true`) or in a view (an `×` or
+  out when empty. `seconds`: how long it shows once its countdown starts. The core holds it, as the view does,
+  until a view reports the user active (`POST /api/highlights/countdown` with `run: true`), pauses it while a view reports
+  the pointer on the log (`run: false`), and drops it from `GET /api/highlights` once its seconds have run out
+  (Anders, aim-fal.47: "It should. Mousing over the log should pause the countdown").
+- `{"clear": ["<id>", …]}`: these highlights were dropped, by their agent (`clear: true`, or `clear` with their IDs) or in a view (an `×` or
   `Clear all` in the log, through `DELETE /api/highlights[/{id}]`).
 
 The view draws a highlight as a viewfinder frame like the attention frame, opening from a little larger, with the tag
-`<from>: <label>`, or `<from>` without a label (`from` defaults to `agent on <node>` for a session on a node, else
+`<from> is highlighting: <label>`, or `<from> is highlighting` without a label (Anders, aim-fal.47) (`from` defaults to `agent on <node>` for a session on a node, else
 `an agent`), and rings its `ids` briefly. It holds the frame until Anders is active on the graph: the mouse moving over
 it, a press on it, the wheel over it, or `+`, `-` or `0`. Only then the countdown of `seconds` starts, and after it the
 frame fades (aim-fal.47, Anders: "no fade out until you move the mouse"). A highlight that comes while he is away is
-still there when they are back, in the view that was open. The edge band points at a frame out of view. A held highlight
+still there when they are back, in the view that was open, and after a reload. While the pointer is on the log, the
+countdowns pause, the clear of ended entries too, and go on from where they were when it leaves; the view tells the
+core both. The edge band points at a frame out of view; a click on it frames the box and opens nothing (Anders, on
+aim-fal.50). A held highlight
 redraws only with the scene. A `clear` fades the frames it names from where they are.
 
 The log in the upper right (aim-fal.47; left of the side panel while that is open), aligned to the right edge: a
-highlight whose box is wholly out of view while it shows gets an entry, the newest last, reading `<from> is
-highlighting` or `<from> is highlighting: <label>`; one in view gets none. The entry stays when the box comes into view,
+highlight whose box is wholly out of view when it comes gets an entry, the newest last, reading `<from> is
+highlighting` or `<from> is highlighting: <label>`; one that comes in view gets none, also when Anders pans away from
+it while it shows (aim-fal.47). The entry stays when the box comes into view,
 and when the highlight runs out or is dropped; it is then marked `ended`. The entries ended by the time Anders is next
 active on the graph (as above) clear 10 s later; until then further activity changes nothing. A click on an entry,
 ended or not, pans and zooms to its box and cancels a pending clear: the ended entries then clear 10 s after the next
@@ -454,7 +467,7 @@ check and the render the second.
 | `layout_section_clear` (on hold, not offered) | `ids` (section IDs) | drops those sections, the nodes stay where they are; `cleared`, `missing` (named but not stored) and `sections` as for a set |
 | `graph_icon_set` | `id` (an issue at the top of a tree), `svg` (one `<svg>` element; empty or left out drops the icon) | stores the project icon (section 2) and sends `event: icons`; `set` or `cleared` (the ID). An ID with a parent, or an SVG the core refuses, is a tool error saying why |
 | `layout_unplaced` | — | `unplaced`: the unplaced nodes with `id`, `title`, `type`, `parent`, and `x`, `y` where the core put them |
-| `graph_highlight` | `ids` (issue IDs, at most 400) and/or `region` (`{x0, y0, x1, y1}`), `label` (optional, at most 20 characters, Anders, aim-fal.47), `from` (who highlights, at most 40), `seconds` (5 to 3600, default 30, Anders, aim-fal.47); or `clear: true` | sends `event: highlight` (below) and keeps it for `seconds`, beside the agent's other highlights; `id`, `highlighted` (a count), `box`, `seconds`, and `unplaced` (named nodes without a position), left out when none; `clear` drops every highlight of the agent and answers `cleared`, their IDs. Neither IDs nor a region, an ID not in the graph, or nothing placed to frame is a tool error. Changes nothing in the graph or the layout |
+| `graph_highlight` | `ids` (issue IDs, at most 400) and/or `region` (`{x0, y0, x1, y1}`), `label` (optional, at most 20 characters, Anders, aim-fal.47), `from` (who highlights, at most 40), `seconds` (5 to 3600, default 30, Anders, aim-fal.47); or `clear`: `true`, or a list of highlight IDs | sends `event: highlight` (below) and keeps it for `seconds` once Anders is active, beside the agent's other highlights; `id`, `highlighted` (a count), `box`, `seconds`, and `unplaced` (named nodes without a position), left out when none; `clear: true` drops every highlight of the agent, `clear` with IDs those of the agent with these IDs (Anders, aim-fal.47); it answers `cleared`, their IDs, and with IDs `missing`, those named that showed no highlight of the agent, left out when none. Neither IDs nor a region, an ID not in the graph, or nothing placed to frame is a tool error. Changes nothing in the graph or the layout |
 
 `checks`: `overlaps`, pairs of nodes (`a`, `b`, `gap`, `needed`) whose outlines are less than 20 units apart (8 between
 a decision and a node it shares an edge with): `gap` is the space between the outlines, along the axis they are apart

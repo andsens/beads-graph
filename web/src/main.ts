@@ -1,4 +1,4 @@
-import { fetchBases, fetchIcons, dropHighlight, dropHighlights, fetchCamera, fetchGraphText, fetchHighlights, fetchLayout, fetchSections, fetchWorkspace, type LayoutEvent, putCamera, watchEvents } from "./api";
+import { fetchBases, fetchIcons, dropHighlight, dropHighlights, highlightCountdown, fetchCamera, fetchGraphText, fetchHighlights, fetchLayout, fetchSections, fetchWorkspace, type LayoutEvent, putCamera, watchEvents } from "./api";
 import type { Graph } from "./types";
 import { Camera, type ViewRect } from "./camera";
 import { Card } from "./card";
@@ -21,6 +21,8 @@ import { Search } from "./search";
 import type { Section, Session, ThemeMode } from "./types";
 
 const params = readParams(location.search);
+/** The focus the page loaded with: a deep link, unless this view wrote it or already went there (viewState). */
+const loadFocus = params.focus;
 const canvas = document.getElementById("graph") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d")!;
 const overlay = document.getElementById("overlay") as HTMLCanvasElement;
@@ -138,6 +140,15 @@ const notes = new Notes(document.getElementById("notes")!, {
     if (state.attention!.endAll(performance.now())) wakeOverlay();
     void dropHighlights();
   },
+  pause() {
+    state.attention!.pause(performance.now());
+    void highlightCountdown(false);
+  },
+  resume() {
+    const now = performance.now();
+    for (const until of state.attention!.resume(now)) window.setTimeout(wakeOverlay, until - now + 20);
+    void highlightCountdown(true);
+  },
 });
 
 // The search box (aim-fal.48): a picked match opens the side panel on its node, as if More was pressed on its card,
@@ -156,7 +167,7 @@ const search = new Search(document.getElementById("search") as HTMLInputElement,
 /** Fly to a node and open it (aim-fal.50): once the camera is there it is selected, its side panel opens as if More
  *  was pressed on its card, and it pulses. Every move to a node goes this way: a search pick, a node picked in the side
  *  panel, the host focus, a band on the canvas edge, an edge end (aim-fal.51). */
-function flyTo(id: string): void {
+function flyTo(id: string, instant = false): void {
   const m = scene.model?.nodes.get(id);
   if (!m) return;
   // An open card would ride along with its node; it closes. A side panel already open stays on its node till then.
@@ -170,6 +181,7 @@ function flyTo(id: string): void {
   const k = Math.min(Math.max(cam.k, FLY_MIN_K), fit);
   cam.moveTo(p.x, p.y, k, {
     view,
+    instant,
     done() {
       if (!scene.model?.nodes.has(id)) return;
       openPanel(id);
@@ -234,7 +246,10 @@ function activity(): void {
   notes.interacted();
   const now = performance.now();
   // A held highlight keeps no frames going: wake the overlay when it starts to fade.
-  for (const until of state.attention!.active(now)) window.setTimeout(wakeOverlay, until - now + 20);
+  const started = state.attention!.active(now);
+  for (const until of started) window.setTimeout(wakeOverlay, until - now + 20);
+  // The core holds them too, for a view that opens later, until a view says the user is here.
+  if (started.length) void highlightCountdown(true);
 }
 
 const grid = new BackgroundGrid(document.getElementById("grid")!);
@@ -246,7 +261,6 @@ function select(id: string | undefined): void {
   if (!id) panelOpen = false;
   if (id === state.selected) return;
   state.selected = id;
-  writeSelection(id);
   // The URL is the deep link: it follows the node you look at, and keeps it when you close the panel.
   if (id) {
     params.focus = id;
@@ -473,24 +487,29 @@ async function load(first: boolean): Promise<void> {
     }
     scene.setModel(model, false);
     scheduleBases(0);
-    const resume = initial ? takeResume() : undefined;
-    if (resume) {
-      // Back from a dev-mode reload: the same camera and selection; scope and focus came back through the URL.
-      cam.moveTo(resume.x, resume.y, resume.k, true);
-      if (resume.selected && model.nodes.has(resume.selected)) state.selected = resume.selected;
+    const shown = (id: string | undefined) => (id && model.nodes.has(id) ? id : undefined);
+    const back = initial ? readViewState() : undefined;
+    if (back) {
+      // A reload or a remount puts back what was there (Anders, on aim-fal.50): the camera, the selection, and its
+      // card or side panel only if one was open.
+      cam.moveTo(back.x, back.y, back.k, true);
+      const sel = shown(back.selected);
+      if (sel && back.open) {
+        state.selected = sel;
+        panelOpen = back.open === "panel";
+      }
       initial = false;
     } else if (first) {
       // Where to look (aim-fal.15): focus in the URL, else where this view was left, else (the idea scope) its
-      // sun, else everything fitted.
-      const shown = (id: string | undefined) => (id && model.nodes.has(id) ? id : undefined);
+      // sun, else everything fitted. A deep link on page load opens its node, as every fly-to does (aim-fal.50).
       const focus = shown(params.focus);
-      if (focus) focusOn(focus, initial);
+      if (focus && initial) {
+        if (stored) cam.moveTo(stored.x, stored.y, stored.zoom, true);
+        flyTo(focus, true);
+      } else if (focus) focusOn(focus, initial);
       else if (stored) cam.moveTo(stored.x, stored.y, stored.zoom, initial);
       else if (params.scope === "idea" && shown(params.id)) focusOn(params.id!, initial);
       else fitAll(initial);
-      // Coming back to the screen (the host remounts the view) brings back the selection too.
-      const sel = shown(readSelection());
-      if (!focus && sel) state.selected = sel;
       initial = false;
     }
     cameraReady = true;
@@ -547,7 +566,7 @@ const pointers = new Map<number, { x: number; y: number }>();
 // A drag pans, wherever it starts: on a node too (aim-fal.24, nodes are the agents' to place). `id` is the node under
 // the press, selected when the press ends without moving.
 // `fly` is the node a press flies to when it ends without moving: on its band at the canvas edge (aim-fal.50), or on the
-// knob of an edge end at the selected node (aim-fal.51). `area` is the placer frame a press on its band flies to.
+// knob of an edge end at the selected node (aim-fal.51). `area` is the frame (placer or highlight) a press on its band flies to.
 type Area = { x0: number; y0: number; x1: number; y1: number };
 let gesture: { kind: "pan" | "pinch"; id?: string; fly?: string; area?: Area; moved: boolean; startX: number; startY: number; dist?: number } | undefined;
 // With the space bar held, moving the mouse pans without a button (as in drawing apps; aim-fal.24).
@@ -978,22 +997,60 @@ document.addEventListener("visibilitychange", () => {
 // lost its surface) comes back blank: draw it again.
 for (const c of [canvas, overlay]) c.addEventListener("contextrestored", () => invalidate());
 
-const SELECTION_KEY = "beads-graph:selected:";
-function readSelection(): string | undefined {
+// What a reload or a remount puts back (Anders, on aim-fal.50: "a. If possible. Assuming it's a client side state
+// save"): per view, in this tab only, the camera, the selection, whether its card or side panel was open, and the
+// focus in the URL then, which this view wrote by selecting or went to already. A focus in the URL that is neither is a
+// deep link (a chat link, a typed URL): it flies there and opens the node instead.
+const VIEW_STATE_KEY = "beads-graph:view:";
+
+interface ViewState {
+  x: number;
+  y: number;
+  k: number;
+  selected?: string;
+  open?: "card" | "panel";
+  /** The focus in the URL when it was saved, and the one the page had loaded with. */
+  focus?: string;
+  loaded?: string;
+}
+
+function saveViewState(): void {
+  if (!cameraReady || !Number.isFinite(cam.k)) return;
+  const v: ViewState = {
+    x: cam.x,
+    y: cam.y,
+    k: cam.k,
+    selected: state.selected,
+    // A selected node shows its card unless the side panel is open (refreshPanel).
+    open: state.selected ? (panelOpen ? "panel" : "card") : undefined,
+    focus: params.focus,
+    loaded: loadFocus,
+  };
   try {
-    return sessionStorage.getItem(SELECTION_KEY + viewKey()) ?? undefined;
+    sessionStorage.setItem(VIEW_STATE_KEY + viewKey(), JSON.stringify(v));
+  } catch {
+    // No storage (a sandboxed frame): a reload goes by the URL and the stored camera.
+  }
+}
+
+/** What this view showed before the page reloaded, unless the URL brings a deep link. */
+function readViewState(): ViewState | undefined {
+  try {
+    const raw = sessionStorage.getItem(VIEW_STATE_KEY + viewKey());
+    if (!raw) return undefined;
+    const v = JSON.parse(raw) as ViewState;
+    if (![v.x, v.y, v.k].every(Number.isFinite)) return undefined;
+    const link = params.focus !== undefined && params.focus !== v.focus && params.focus !== v.loaded;
+    return link ? undefined : v;
   } catch {
     return undefined;
   }
 }
-function writeSelection(id: string | undefined): void {
-  try {
-    if (id) sessionStorage.setItem(SELECTION_KEY + viewKey(), id);
-    else sessionStorage.removeItem(SELECTION_KEY + viewKey());
-  } catch {
-    // No storage: the selection lasts until the view is remounted.
-  }
-}
+
+window.addEventListener("pagehide", saveViewState);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") saveViewState();
+});
 
 const MOTION_SETTLE = 150;
 let lastCam = { x: NaN, y: NaN, k: NaN };
@@ -1043,40 +1100,11 @@ function frame(now: number): void {
   if (camMoving || sceneMoving || scene.busy || overlayLive) schedule();
 }
 
-// --- Dev mode: reload on rebuild and come back to the same place ----------------------------------------
+// --- Dev mode: reload on rebuild and come back to the same place (saveViewState) -------------------------
 
-const RESUME_KEY = "beads-graph:resume";
-
-interface Resume {
-  url: string;
-  at: number;
-  x: number;
-  y: number;
-  k: number;
-  selected?: string;
-}
-
-async function reloadView(): Promise<void> {
-  const r: Resume = { url: location.href, at: Date.now(), x: cam.x, y: cam.y, k: cam.k, selected: state.selected };
-  try {
-    sessionStorage.setItem(RESUME_KEY, JSON.stringify(r));
-  } catch {
-    // No storage (a sandboxed frame): the reload still comes back to the scope and focus in the URL.
-  }
+function reloadView(): void {
+  saveViewState();
   location.reload();
-}
-
-function takeResume(): Resume | undefined {
-  try {
-    const raw = sessionStorage.getItem(RESUME_KEY);
-    sessionStorage.removeItem(RESUME_KEY);
-    if (!raw) return undefined;
-    const r = JSON.parse(raw) as Resume;
-    const fresh = Date.now() - r.at < 30_000;
-    return fresh && r.url === location.href && [r.x, r.y, r.k].every(Number.isFinite) ? r : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 scopeState();

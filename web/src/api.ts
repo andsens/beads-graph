@@ -51,6 +51,16 @@ export async function dropHighlight(id: string): Promise<void> {
   }
 }
 
+/** The user is active on this view (`run`): the core counts held highlights down; or points at the log (not `run`):
+ *  it holds them (contract section 2). */
+export async function highlightCountdown(run: boolean): Promise<void> {
+  try {
+    await fetch("api/highlights/countdown", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ run }) });
+  } catch {
+    // The core is away: this view counts down all the same.
+  }
+}
+
 /** Ends every highlight in every view (contract section 2). */
 export async function dropHighlights(): Promise<void> {
   try {

@@ -1352,8 +1352,22 @@ async fn mcp_highlight_sends_and_keeps_it() {
     assert_eq!(v["highlights"][0]["id"], "h1");
     assert_eq!(v["highlights"][0]["agent"], "orch");
     assert_eq!(v["highlights"][0]["box"], want_box);
-    assert!(v["highlights"][0]["seconds"].as_u64().unwrap() <= 30);
+    // nobody was active yet: both hold, with all their seconds
+    assert_eq!(v["highlights"][0]["seconds"], 30);
+    assert_eq!(v["highlights"][0]["held"], true);
     assert_eq!(v["highlights"][1]["id"], "h2");
+
+    // a view reports activity: they count down; the log pointed at: they hold again
+    let countdown = |run: bool| post_json(&app, "/api/highlights/countdown", serde_json::json!({ "run": run }));
+    assert_eq!(countdown(true).await.0, StatusCode::NO_CONTENT);
+    let (_, body) = get(&app, "/api/highlights").await;
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert!(v["highlights"][0].get("held").is_none(), "{v}");
+    assert!(v["highlights"][0]["seconds"].as_u64().unwrap() <= 30);
+    assert_eq!(countdown(false).await.0, StatusCode::NO_CONTENT);
+    let (_, body) = get(&app, "/api/highlights").await;
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["highlights"][1]["held"], true, "{v}");
 
     // mistakes: nothing named, an unknown ID
     for args in [
@@ -1380,6 +1394,15 @@ async fn mcp_highlight_sends_and_keeps_it() {
     let (err, r) = tool_as(&app, "orch", "graph_highlight", serde_json::json!({"ids": [a.clone()]})).await;
     assert!(!err, "{r}");
     assert_eq!(next_event(&mut ev, "highlight").await["id"], "h4");
+    let (err, r) = tool_as(&app, "orch", "graph_highlight", serde_json::json!({"ids": [b.clone()]})).await;
+    assert!(!err, "{r}");
+    assert_eq!(next_event(&mut ev, "highlight").await["id"], "h5");
+
+    // clear with IDs drops those of the agent; another agent's ID stays and comes back as missing
+    let (err, r) = tool_as(&app, "orch", "graph_highlight", serde_json::json!({"clear": ["h5", "h3"]})).await;
+    assert!(!err, "{r}");
+    assert_eq!(next_event(&mut ev, "highlight").await, serde_json::json!({"clear": ["h5"]}));
+    assert_eq!(r, serde_json::json!({"cleared": ["h5"], "missing": ["h3"]}));
     let (status, body) = post_json(
         &app,
         "/mcp?agent=orch",

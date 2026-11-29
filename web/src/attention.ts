@@ -7,9 +7,10 @@
 // Highlights (aim-fal.45): an agent points the user to part of the graph with `graph_highlight`; the core sends
 // `event: highlight`, the overlay draws it as a viewfinder frame with the agent's label, until it runs out. Its
 // countdown starts only once the user is active on the graph (aim-fal.47, Anders: "no fade out until you move the
-// mouse"), so one that comes while they are away is still there when they are back. An agent may have several at once. A
-// highlight out of view gets an entry in the log at the top (aim-fal.47), and the frame of a running placer out of view
-// a note there (notes.ts).
+// mouse"), so one that comes while they are away is still there when they are back; pointing at the log pauses it. An agent
+// may have several at once. A highlight that comes out of view gets an entry in the log at the top (aim-fal.47), and
+// the frame of a running placer out of view a note there (notes.ts). The band towards a frame out of view flies there
+// on a click (aim-fal.50).
 import type { Camera } from "./camera";
 import type { Point } from "./layout";
 import type { Scene } from "./scene";
@@ -48,7 +49,8 @@ export interface Target {
   kind: "highlight" | "placer";
   text: string;
   box: Box;
-  /** Its box lies wholly out of view. */
+  /** Its box lies wholly out of view, and for a highlight also did when it came: one that came in view never gets an
+   *  entry, also when the user pans away from it (Anders, aim-fal.47). */
   out: boolean;
 }
 
@@ -58,11 +60,13 @@ interface Highlight {
   ids: string[];
   label?: string;
   from?: string;
-  /** How long it holds once its countdown starts. */
+  /** How long it holds once its countdown starts, or (paused) what it had left. */
   ms: number;
-  /** When it came, and when it starts to fade: unset until the user is active. */
+  /** When it came, and when it starts to fade: unset until the user is active, and while the countdown is paused. */
   start: number;
   until?: number;
+  /** Its box was in view when the view first looked: no log entry, ever. */
+  cameInView?: boolean;
 }
 
 interface Box {
@@ -133,6 +137,9 @@ export class Attention {
   private rings = new Map<string, number>();
   /** The placers the host reports running. */
   private running = new Set<string>();
+  /** The user points at the log: no countdown runs (Anders, aim-fal.47: "Mousing over the log should pause the
+   *  countdown"). */
+  private paused = false;
 
   add(e: AttentionEvent, now: number): void {
     const to = { x0: e.box.x0 - PAD, y0: e.box.y0 - PAD, x1: e.box.x1 + PAD, y1: e.box.y1 + PAD };
@@ -161,12 +168,33 @@ export class Attention {
    *  started now begin to fade, so the overlay can be woken then; a held highlight keeps no frame loop going. */
   active(now: number): number[] {
     const at: number[] = [];
+    if (this.paused) return at;
     for (const h of this.highlights.values()) {
       if (h.until !== undefined) continue;
       h.until = now + h.ms;
       at.push(h.until);
     }
     return at;
+  }
+
+  /** The user points at the log: every countdown running holds where it is. Answers whether one did. */
+  pause(now: number): boolean {
+    this.paused = true;
+    let any = false;
+    for (const h of this.highlights.values()) {
+      if (h.until === undefined || h.until <= now) continue;
+      h.ms = h.until - now;
+      h.until = undefined;
+      any = true;
+    }
+    return any;
+  }
+
+  /** The pointer left the log: the countdowns run again, from what they had left, and the held ones start, as on
+   *  activity. Answers when they begin to fade. */
+  resume(now: number): number[] {
+    this.paused = false;
+    return this.active(now);
   }
 
   /** The highlight `key` ends now (an "x" in the log, or dropped elsewhere): it fades from where it is. Answers
@@ -191,9 +219,9 @@ export class Attention {
     const out: Target[] = [];
     for (const [key, h] of this.highlights) {
       if (h.until !== undefined && now >= h.until) continue;
-      const who = h.from ?? speaker(h.agent, sessions);
-      // Anders: "X is highlighting", with the agent's text when it gave one ("An area should be possible too").
-      out.push({ key, kind: "highlight", text: h.label ? `${who} is highlighting: ${h.label}` : `${who} is highlighting`, box: h.box, out: offscreen(cam, h.box) });
+      const off = offscreen(cam, h.box);
+      h.cameInView ??= !off;
+      out.push({ key, kind: "highlight", text: highlightText(h, sessions), box: h.box, out: off && !h.cameInView });
     }
     for (const [agent, f] of this.frames) {
       if (!this.running.has(agent) || f.ended !== undefined || !offscreen(cam, f.to)) continue;
@@ -245,14 +273,20 @@ export class Attention {
     return this.frames.size === 0 && this.rings.size === 0 && this.highlights.size === 0;
   }
 
-  /** The placer frames out of view, whose bands on the canvas edge fly to them on a click (Anders, on aim-fal.50):
-   *  the key `p:<agent>`, the screen point the band points at, and the box the frame glides to. */
+  /** The frames out of view, whose bands on the canvas edge fly to them on a click (Anders, on aim-fal.50): placer
+   *  frames, keyed `p:<agent>`, and highlights, keyed by their ID; the screen point the band points at, and the box a
+   *  click frames. */
   framesOut(cam: Camera, now: number): { key: string; at: Point; box: Box }[] {
     const out: { key: string; at: Point; box: Box }[] = [];
     for (const [agent, f] of this.frames) {
       if (this.strength(agent, f, now) <= 0) continue;
       const s = frameOnScreen(cam, current(f, now));
       if (s.out) out.push({ key: `p:${agent}`, at: { x: s.cx, y: s.cy }, box: f.to });
+    }
+    for (const [key, h] of this.highlights) {
+      if (h.until !== undefined && now >= h.until) continue;
+      const s = frameOnScreen(cam, h.box);
+      if (s.out) out.push({ key, at: { x: s.cx, y: s.cy }, box: h.box });
     }
     return out;
   }
@@ -304,8 +338,7 @@ export class Attention {
         offscreen({ x: cx, y: cy }, strength, key);
         continue;
       }
-      const tag = h.label ? `${h.from ?? speaker(h.agent, sessions)}: ${h.label}` : (h.from ?? speaker(h.agent, sessions));
-      drawFrame(ctx, cx - hw, cy - hh, 2 * hw, 2 * hh, tag, pal.attention, pal.bg, strength);
+      drawFrame(ctx, cx - hw, cy - hh, 2 * hw, 2 * hh, highlightText(h, sessions), pal.attention, pal.bg, strength);
     }
     for (const [id, t] of this.rings) {
       const age = (now - t) / RING;
@@ -333,6 +366,13 @@ function offscreen(cam: Camera, b: Box): boolean {
   const a = cam.toScreen({ x: b.x0, y: b.y0 });
   const z = cam.toScreen({ x: b.x1, y: b.y1 });
   return z.x < 0 || z.y < 0 || a.x > cam.width || a.y > cam.height;
+}
+
+/** What a highlight says, on its frame and in its log entry (Anders, aim-fal.47): "X is highlighting", with the
+ *  agent's text when it gave one ("An area should be possible too"). */
+function highlightText(h: Highlight, sessions: Session[]): string {
+  const who = h.from ?? speaker(h.agent, sessions);
+  return h.label ? `${who} is highlighting: ${h.label}` : `${who} is highlighting`;
 }
 
 /** Who highlights, when the agent didn't say: its node's session, else "an agent". */

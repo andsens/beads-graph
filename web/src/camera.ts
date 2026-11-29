@@ -14,7 +14,8 @@ export interface MoveOptions {
   instant?: boolean;
   /** Where on the canvas the target lands, centred; the whole canvas by default. */
   view?: ViewRect;
-  /** Called once the flight ends, or when a pan or zoom of the user stops it; not when another move replaces it. */
+  /** Called once the flight arrives; not when a pan or zoom of the user aborts it (Anders, on aim-fal.50: "It's an
+   *  abort/"cancel flying"") nor when another move replaces it. */
   done?: () => void;
 }
 
@@ -50,11 +51,9 @@ export class Camera {
     this.y += before.y - after.y;
   }
 
-  /** The user takes the camera: a flight stops where it is, and what waited for its end happens now. */
+  /** The user takes the camera: a flight stops where it is, and what waited for its arrival is dropped. */
   private interrupt(): void {
-    const done = this.anim?.done;
     this.anim = undefined;
-    done?.();
   }
 
   /** The whole canvas, as a view rect. */
