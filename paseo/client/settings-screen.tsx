@@ -66,15 +66,19 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
             "A br database for --db. Empty: the workspace br finds from the daemon's environment (BEADS_DIR, BEADS_DB, .beads).",
           )}
           {input("viewUrl", "View URL", "A view served elsewhere, such as serve --dev, to embed instead. Empty: start the binary.")}
-          <SettingsAction
-            label="Save"
-            error={settings.saveError}
-            actionLabel={settings.saving ? "Saving…" : "Save"}
-            disabled={settings.saving || Object.keys(draft).length === 0}
-            onPress={() => void save()}
-          />
         </SettingsCard>
       </SettingsSection>
+      {/* Saves both sections, so it sits on its own below them rather than inside View (Anders: "weirdly placed"). */}
+      <SettingsCard>
+        <SettingsAction
+          label="Save changes"
+          hint="Saves the settings of both sections."
+          error={settings.saveError}
+          actionLabel={settings.saving ? "Saving…" : "Save"}
+          disabled={settings.saving || Object.keys(draft).length === 0}
+          onPress={() => void save()}
+        />
+      </SettingsCard>
     </View>
   );
 }
