@@ -7,7 +7,7 @@ import { Minimap } from "./minimap";
 import { buildModel } from "./model";
 import { Panel } from "./panel";
 import { readParams, writeParams, type ViewParams } from "./params";
-import { decisionKey, hitTest, quietKey, render, renderOverlay, type RenderState } from "./render";
+import { decisionKey, edgeBandAt, hitTest, quietKey, render, renderOverlay, type RenderState } from "./render";
 import { Scene } from "./scene";
 import { SessionControls } from "./session-controls";
 import { BackgroundGrid } from "./background";
@@ -89,6 +89,8 @@ const host = new Host({
     focusOn(nodeId);
     params.focus = nodeId;
     writeParams(params);
+    // A fly-to to a node opens it (aim-fal.50); focusOn frames its subtree around it.
+    if (scene.model?.nodes.has(nodeId)) openPanel(nodeId);
   },
   theme(mode) {
     hostTheme = mode;
@@ -110,8 +112,7 @@ const card = new Card(document.getElementById("card")!, controls, {
 });
 const panel = new Panel(document.getElementById("panel")!, host, controls, {
   select(id) {
-    select(id);
-    centreOn(id);
+    flyTo(id);
   },
   close() {
     select(undefined);
@@ -145,17 +146,25 @@ const search = new Search(document.getElementById("search") as HTMLInputElement,
     const m = scene.model?.nodes.get(id);
     if (m?.dim) await setView({ scope: "idea", id: m.root, focus: id });
     if (!scene.model?.nodes.has(id)) return;
-    panelOpen = true;
-    select(id);
-    refreshPanel();
-    showFound(id);
+    flyTo(id);
   },
 });
 
-function showFound(id: string): void {
+/** Fly to a node and open it (aim-fal.50): selected, its side panel open as if More was pressed on its card, and a
+ *  pulse once the camera is about there. Every move to a node goes this way: a search pick, a node picked in the side
+ *  panel, a band on the canvas edge, an edge end (aim-fal.51). */
+function flyTo(id: string): void {
+  if (!scene.model?.nodes.has(id)) return;
+  openPanel(id);
   centreOn(id);
   state.pulse = { id, start: performance.now() + 400 };
   invalidate();
+}
+
+function openPanel(id: string): void {
+  panelOpen = true;
+  select(id);
+  refreshPanel();
 }
 
 function updateNotes(): void {
@@ -461,7 +470,8 @@ resize();
 const pointers = new Map<number, { x: number; y: number }>();
 // A drag pans, wherever it starts: on a node too (aim-fal.24, nodes are the agents' to place). `id` is the node under
 // the press, selected when the press ends without moving.
-let gesture: { kind: "pan" | "pinch"; id?: string; moved: boolean; startX: number; startY: number; dist?: number } | undefined;
+// `fly` is the node a press on its band at the canvas edge flies to, when the press ends without moving (aim-fal.50).
+let gesture: { kind: "pan" | "pinch"; id?: string; fly?: string; moved: boolean; startX: number; startY: number; dist?: number } | undefined;
 // With the space bar held, moving the mouse pans without a button (as in drawing apps; aim-fal.24).
 let spaceHeld = false;
 let lastMove: { x: number; y: number } | undefined;
@@ -481,8 +491,9 @@ canvas.addEventListener("pointerdown", (e) => {
     gesture = { kind: "pinch", moved: true, startX: 0, startY: 0, dist: Math.hypot(a.x - b.x, a.y - b.y) };
     return;
   }
-  const id = hitTest(scene, cam, p.x, p.y);
-  gesture = { kind: "pan", id, moved: false, startX: p.x, startY: p.y };
+  const fly = edgeBandAt(scene, cam, state, p.x, p.y);
+  const id = fly ? undefined : hitTest(scene, cam, p.x, p.y);
+  gesture = { kind: "pan", id, fly, moved: false, startX: p.x, startY: p.y };
 });
 
 canvas.addEventListener("pointermove", (e) => {
@@ -496,9 +507,11 @@ canvas.addEventListener("pointermove", (e) => {
       invalidate();
       return;
     }
-    const h = hitTest(scene, cam, p.x, p.y);
-    if (h !== state.hovered) {
+    const band = edgeBandAt(scene, cam, state, p.x, p.y);
+    const h = band ? undefined : hitTest(scene, cam, p.x, p.y);
+    if (h !== state.hovered || band !== state.hoveredBand) {
       state.hovered = h;
+      state.hoveredBand = band;
       canvas.style.cursor = cursorAt();
       invalidate();
     }
@@ -529,7 +542,12 @@ const endPointer = (e: PointerEvent) => {
     return;
   }
   lastGestureMoved = gesture.moved;
-  if (!gesture.moved && markerOn) void annotate(gesture.startX, gesture.startY, gesture.id);
+  if (!gesture.moved && gesture.fly) {
+    // Its node comes into view and the band goes.
+    state.hoveredBand = undefined;
+    flyTo(gesture.fly);
+  }
+  else if (!gesture.moved && markerOn) void annotate(gesture.startX, gesture.startY, gesture.id);
   else if (!gesture.moved) openCard(gesture.id);
   canvas.style.cursor = cursorAt();
   gesture = undefined;
@@ -620,8 +638,9 @@ function forgetRecovered(list: Session[]): void {
 canvas.addEventListener("pointercancel", endPointer);
 canvas.addEventListener("pointerleave", () => {
   lastMove = undefined;
-  if (state.hovered && !gesture) {
+  if ((state.hovered || state.hoveredBand) && !gesture) {
     state.hovered = undefined;
+    state.hoveredBand = undefined;
     invalidate();
   }
 });
@@ -643,7 +662,7 @@ canvas.addEventListener(
 );
 
 function cursorAt(): string {
-  return state.hovered && !spaceHeld ? "pointer" : "grab";
+  return (state.hovered || state.hoveredBand) && !spaceHeld ? "pointer" : "grab";
 }
 
 /** Typing goes to text fields as it is; everywhere else keys steer the view. */

@@ -28,6 +28,8 @@ export interface RenderState {
   attention?: Attention;
   /** Rings that no longer pulse, by quietKey or decisionKey: their node's card or panel was opened (aim-fal.36). */
   quiet?: (key: string) => boolean;
+  /** The node whose band on the canvas edge is under the pointer: a click flies there (aim-fal.50). */
+  hoveredBand?: string;
 }
 
 /** Radius in layout units: of a decision, half the diagonal of its diamond over 1.25; of a box, a size for the
@@ -619,28 +621,72 @@ function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, box: B
   ctx.restore();
 }
 
-/** Activity out of view: the canvas edge glows towards each active node, in its animation colour. */
-function drawEdgePulses(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState, now: number): void {
-  const model = scene.model!;
+/** A band on the canvas edge towards a node with a moving ring out of view: where on the perimeter, how far along
+ *  the edge either way it reaches, and the ring state. */
+interface EdgePulse {
+  id: string;
+  u: number;
+  half: number;
+  state: Ring["state"];
+}
+
+function edgePulses(scene: Scene, cam: Camera, st: RenderState): EdgePulse[] {
+  const model = scene.model;
+  if (!model) return [];
   const { width: w, height: h } = cam;
+  const out: EdgePulse[] = [];
   for (const id of ringCandidates(model, st)) {
     const m = model.nodes.get(id);
     const ring = m && nodeRing(m, st.sessions.get(id), st.quiet);
     const p = scene.pos.get(id);
     // Every moving ring out of view pulses in the band, in its colour (Anders, on aim-fal.36); a still one is no news.
     if (!m || m.dim || !ring?.moving || !p) continue;
-    const act = ring.state;
     const s = cam.toScreen(p);
     const margin = (screenBox(m, cam)?.hw ?? screenRadius(m, cam)) + 8;
     if (s.x >= -margin && s.x <= w + margin && s.y >= -margin && s.y <= h + margin) continue;
-    const u = perimeterAt(w, h, s);
+    out.push({ id, u: perimeterAt(w, h, s), half: ring.state !== "running" ? 120 : 90, state: ring.state });
+  }
+  return out;
+}
+
+/** How deep into the canvas a band on its edge takes clicks, in CSS pixels. */
+export const BAND_HIT = 22;
+
+/** The node whose edge band is under screen point (sx, sy), if any: the band whose centre lies nearest along the
+ *  edge, within its reach (aim-fal.50). */
+export function edgeBandAt(scene: Scene, cam: Camera, st: RenderState, sx: number, sy: number): string | undefined {
+  const { width: w, height: h } = cam;
+  const dTop = sy, dRight = w - sx, dBottom = h - sy, dLeft = sx;
+  const d = Math.min(dTop, dRight, dBottom, dLeft);
+  if (d < 0 || d > BAND_HIT) return undefined;
+  // The point projected onto its nearest side, as a perimeter position (clockwise from the top-left corner).
+  const u = d === dTop ? sx : d === dRight ? w + sy : d === dBottom ? w + h + (w - sx) : 2 * w + h + (h - sy);
+  const P = 2 * (w + h);
+  let best: string | undefined;
+  let bestD = Infinity;
+  for (const b of edgePulses(scene, cam, st)) {
+    const along = Math.min(Math.abs(u - b.u), P - Math.abs(u - b.u));
+    if (along <= b.half && along < bestD) {
+      best = b.id;
+      bestD = along;
+    }
+  }
+  return best;
+}
+
+/** Activity out of view: the canvas edge glows towards each active node, in its animation colour. The band under
+ *  the pointer stands out: brighter and deeper, still pulsing. */
+function drawEdgePulses(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState, now: number): void {
+  const { width: w, height: h } = cam;
+  for (const b of edgePulses(scene, cam, st)) {
     // Waiting and failed need you: a stronger band than running.
-    const waiting = act !== "running";
+    const waiting = b.state !== "running";
     const phase = (Math.sin((now / (waiting ? 520 : 900)) * Math.PI) + 1) / 2;
-    drawEdgeBand(ctx, w, h, u, pal.session[act] ?? pal.finished, {
-      alpha: (waiting ? 0.5 : 0.28) + (waiting ? 0.35 : 0.2) * phase,
-      half: waiting ? 120 : 90,
-      across: (waiting ? 12 : 9) * (0.85 + 0.3 * phase),
+    const hover = b.id === st.hoveredBand;
+    drawEdgeBand(ctx, w, h, b.u, pal.session[b.state] ?? pal.finished, {
+      alpha: Math.min(1, (waiting ? 0.5 : 0.28) + (waiting ? 0.35 : 0.2) * phase + (hover ? 0.4 : 0)),
+      half: b.half,
+      across: (waiting ? 12 : 9) * (0.85 + 0.3 * phase) * (hover ? 2.2 : 1),
     });
   }
 }
