@@ -60,7 +60,9 @@ nodes, open a system ("Its system alone" in the details) or go back to "Everythi
 Nodes are boxes (aim-fal.25): tasks, features and epics have a fixed width per type (`src/boxes.ts`), with the title
 wrapped inside on up to three lines and cut after that; decisions are diamonds. Titles wrap by the character widths
 in `src/box-metrics.json`, which the core shares (`src/boxes.rs`), so its overlap checks see the boxes drawn here.
-Zoomed out, a box drops its text and shrinks, and then gets a label below it.
+Zoomed out below a 6 px title font, a box keeps its size for one zoom step (to 4.8 px) and draws each title line as a
+faint bar of the line length, so it still reads as text; further out it drops the bars, shrinks, and gets a label
+below it.
 
 Controls: drag to pan (from a node too: nodes don't move), or move the mouse with the space bar held; wheel or pinch
 to zoom, `+` `-` `0` (fit), arrows, `Esc`, `/` (search: a dropdown of matches, an exact ID on top; Enter or a click opens the match in the side panel, switching to its idea when it lies outside the view); click a node for details, double click to open or start its session; the
