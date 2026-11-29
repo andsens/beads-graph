@@ -74,10 +74,11 @@ bridge that starts it can read the URL.
 | `GET /` | the view (embedded static files) |
 | `GET /api/graph` | Graph JSON, the whole graph |
 | `GET /api/graph?repo=<owner>/<name>` | Graph JSON, the part that belongs to that repository: nodes labelled `repo:<owner>--<name>`, their descendants without a `repo:` label of their own, and the ancestors of all of them |
-| `GET /api/events` | server-sent events; `event: graph` with an empty data line after every change to the graph, `event: layout` after every change to the layout (below), `event: placement` when unplaced nodes wait for a placer (below), `event: attention` after every layout MCP call that names a region or nodes (section 6), and in dev mode `event: reload` after every rebuild of the view |
+| `GET /api/events` | server-sent events; `event: graph` with an empty data line after every change to the graph, `event: layout` after every change to the layout (below), `event: placement` when unplaced nodes wait for a placer (below), `event: attention` after every layout MCP call that names a region or nodes (section 6), `event: sections` after every change to the sections (below), and in dev mode `event: reload` after every rebuild of the view |
 | `GET /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": false}}}` |
 | `PUT /api/layout` | the same shape; replaces the stored positions |
 | `PATCH /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": true}, "<id>": null}}`; sets the positions named, drops those given as `null`, keeps the rest |
+| `GET /api/sections` | `{"sections": [{"id": "<name>", "label": "…", "scheme": "…", "ids": ["<id>", …]}]}`: the sections placers defined (below), in the order they were first set |
 | `PUT /api/placement` | `{"auto": true}` or `false`: the placement mode (below), stored beside the layout; applies to nodes that turn up from then on |
 | `GET /api/placement` | `{"unplaced": ["<id>", …], "auto": true, "workspace": "<dir>"}`: the unplaced nodes (below), in graph order, the placement mode, and the directory of the graph's br workspace (the one holding `.beads`), where a placer runs; `workspace` is left out when the core doesn't know it |
 | `GET /api/workspace` | `{"dir": "<dir>", "repo": "<owner>/<name>"}`: the directory of the graph's br workspace and the repository it is in (its git remote `origin`, read from the git config, so the core needs no git); each left out when unknown |
@@ -121,6 +122,17 @@ line the change as JSON on one line: `{"positions": {"<id>": {"x": 0.0, "y": 0.0
 change back too. An `event: layout` with an empty data line means the client missed changes (it fell behind the
 stream) and fetches `GET /api/layout` whole. A client applies layout events to what it shows and keeps them: a view
 that is open while an agent places nodes moves them there and never writes its older positions back over them.
+
+Sections (aim-fal.44): a placer may group nodes it laid out together by one placement scheme into a section: an
+`id` it names (unique in the graph; by convention the root issue first, `aim-fal/core`), a `label`, the `scheme` (free
+text, the catalogue of the MCP server instructions) and the node `ids`. The core keeps them per graph in a file beside
+the layout's (`<layout>.sections.json`), so a `PUT /api/layout` leaves them be. Only the MCP tools write them (section
+6). After every change the core sends `event: sections`, its data line the whole list in the shape of `GET
+/api/sections`; one with an empty data line means the client missed changes and fetches `GET /api/sections`. A
+section keeps IDs that leave the graph; the view skips them. The view draws each section as a light rounded frame
+around where its nodes are drawn now (so it follows layout changes as they come), with room below for their titles
+and the label on its top edge, under the edges and nodes, in both themes. A frame takes the strongest scope of its
+nodes: very dim when all of them are outside the scope, faded when all are context. Frames are not interactive.
 
 The camera is the view's state too, one per view and graph, beside the layout: `x` and `y` are the layout point at the
 centre of the canvas, `zoom` is CSS pixels per layout unit. `<view>` names the view by its scope: `everything`,
@@ -275,7 +287,7 @@ tool descriptions. They are the place to change how agents lay out the graph; `s
 
 | Tool | Arguments | Answer |
 |---|---|---|
-| `layout_read` | any of `ids` (issue IDs), `around` (an issue ID) with `depth` (edges out, default 1, at most 6; parent links count), `subtree` (an issue ID: it and its descendants through `parent`), `repo` (`owner/name`: the nodes `GET /api/graph?repo=` answers), `all` (`true`: every node), `region` (`{x0, y0, x1, y1}`: every placed node inside); `margin` (default 150). At most 400 nodes | `nodes`: the named nodes with `x`, `y` (absent when not stored), `pinned`, `radius`, `title`, `type`, `status`, `parent`; `edges`: those with an end among them; `outside`: where the far ends of those edges are placed; `nearby`: other placed nodes in the named nodes' bounds grown by `margin`; `bounds`; `checks` |
+| `layout_read` | any of `ids` (issue IDs), `around` (an issue ID) with `depth` (edges out, default 1, at most 6; parent links count), `subtree` (an issue ID: it and its descendants through `parent`), `repo` (`owner/name`: the nodes `GET /api/graph?repo=` answers), `all` (`true`: every node), `region` (`{x0, y0, x1, y1}`: every placed node inside); `margin` (default 150). At most 400 nodes | `nodes`: the named nodes with `x`, `y` (absent when not stored), `pinned`, `radius`, `title`, `type`, `status`, `parent`; `edges`: those with an end among them; `outside`: where the far ends of those edges are placed; `nearby`: other placed nodes in the named nodes' bounds grown by `margin`; `bounds`; `checks`; `sections`: the stored sections (section 2) with any of the named nodes, whole |
 | `layout_place` | `positions`: issue ID to `{x, y}` | stores them with `pinned: true` and no `auto`; `placed` (a count) and `checks` for those nodes |
 | `layout_move` | `ids`, `dx`, `dy`, `subtree` (default false: with it, each node's descendants through `parent` move too) | adds `dx`, `dy` to their stored positions, `pinned: true` and no `auto`; `moved` (a count), `skipped` (named nodes without a position) and `checks` for the moved nodes |
 
@@ -309,6 +321,8 @@ fades out a few seconds after its last call. A held frame redraws only with the 
 An image costs the agent about one token per 28 × 28 pixels (Anders, D, 2026-11-29), so `layout_metrics` is the first
 check and the render the second.
 
+| `layout_section_set` | `id`, `label`, `scheme` (each some text), `ids` (issue IDs, at least one) | creates the section, or replaces the one with that `id` whole; duplicate IDs count once; `set` (the `id`) and `sections`: every stored section with `id`, `label`, `scheme` and `nodes` (a count) |
+| `layout_section_clear` | `ids` (section IDs) | drops those sections, the nodes stay where they are; `cleared`, `missing` (named but not stored) and `sections` as for a set |
 | `layout_unplaced` | — | `unplaced`: the unplaced nodes with `id`, `title`, `type`, `parent`, and `x`, `y` where the core put them |
 
 `checks`: `overlaps`, pairs of nodes (`a`, `b`, `distance`, `needed`) closer than their radii plus 20 units (8 between a
@@ -323,4 +337,4 @@ of a tree with children, a decision without children 4.5, three quarters of that
 Answers come as `structuredContent` and as the same JSON in a text block. The agent's mistakes (an ID not in the
 graph, missing or malformed arguments, too many nodes for one read: more than 400) are tool results with
 `isError: true` and change nothing; unknown tools and methods are JSON-RPC errors. Every place and move is a `PATCH` of
-the layout, with its `event: layout`.
+the layout, with its `event: layout`; every set or clear that changes the sections sends `event: sections`.

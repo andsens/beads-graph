@@ -26,6 +26,9 @@ export interface Palette {
   selection: string;
   /** Where a placer looks (aim-fal.34): its viewfinder frame, the rings on nodes it moves, its edge band. */
   attention: string;
+  /** Section frames (aim-fal.44): a light fill and border behind their nodes, the label at the top edge. */
+  sectionFill: string;
+  sectionStroke: string;
   session: Record<string, string>;
   minimapView: string;
 }
@@ -52,6 +55,8 @@ export const palettes: Record<ThemeMode, Palette> = {
     me: "#ea580c",
     selection: "#111827",
     attention: "#0891b2",
+    sectionFill: "rgba(40,45,60,0.035)",
+    sectionStroke: "rgba(40,45,60,0.17)",
     session: { running: "#16a34a", waiting: "#ea580c", idle: "#9ca3af", failed: "#dc2626", done: "#0d9488" },
     minimapView: "rgba(37,99,235,0.18)",
   },
@@ -76,6 +81,8 @@ export const palettes: Record<ThemeMode, Palette> = {
     me: "#fb923c",
     selection: "#f9fafb",
     attention: "#22d3ee",
+    sectionFill: "rgba(220,228,240,0.035)",
+    sectionStroke: "rgba(220,228,240,0.15)",
     session: { running: "#4ade80", waiting: "#fb923c", idle: "#6b7280", failed: "#f87171", done: "#2dd4bf" },
     minimapView: "rgba(96,165,250,0.20)",
   },

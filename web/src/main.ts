@@ -1,4 +1,4 @@
-import { fetchCamera, fetchGraphText, fetchLayout, fetchWorkspace, type LayoutEvent, putCamera, watchEvents } from "./api";
+import { fetchCamera, fetchGraphText, fetchLayout, fetchSections, fetchWorkspace, type LayoutEvent, putCamera, watchEvents } from "./api";
 import type { Graph } from "./types";
 import { Camera } from "./camera";
 import { Card } from "./card";
@@ -15,7 +15,7 @@ import { askNote, fetchNotes, postNote, type Note } from "./dev";
 import { applyView, ideaView } from "./scope";
 import { palettes } from "./theme";
 import { Attention, parseAttention } from "./attention";
-import type { Session, ThemeMode } from "./types";
+import type { Section, Session, ThemeMode } from "./types";
 
 const params = readParams(location.search);
 const canvas = document.getElementById("graph") as HTMLCanvasElement;
@@ -209,6 +209,19 @@ async function applyLayout(e: LayoutEvent | undefined): Promise<void> {
     e = { replace: true, positions: layout.positions };
   }
   if (scene.applyStored(e.positions, e.replace)) invalidate();
+}
+
+// Section frames (aim-fal.44): the list comes whole with every `event: sections`; without data (missed changes) and
+// once at the start it is fetched. A fetch answered after a newer event is dropped.
+let sectionsSeq = 0;
+async function applySections(list: Section[] | undefined): Promise<void> {
+  const seq = ++sectionsSeq;
+  if (!list) {
+    list = await fetchSections();
+    if (seq !== sectionsSeq) return;
+  }
+  scene.sections = list;
+  invalidate();
 }
 
 let initial = true;
@@ -879,7 +892,9 @@ void load(true).finally(() => {
       overlaySlow = false;
       schedule();
     },
+    (list) => void applySections(list),
   );
+  void applySections(undefined);
   host.ready();
 });
 invalidate();

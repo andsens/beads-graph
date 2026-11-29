@@ -48,6 +48,25 @@ pub struct Layout {
     pub positions: BTreeMap<String, Position>,
 }
 
+/// A section of the layout (aim-fal.44): nodes a placer laid out together by one scheme. The view draws a frame
+/// around them with the label at its top edge.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Section {
+    /// The name the placer gave it, unique in the graph
+    pub id: String,
+    pub label: String,
+    /// The placement scheme the section follows (the catalogue of the MCP server instructions)
+    pub scheme: String,
+    pub ids: Vec<String>,
+}
+
+/// The body of `GET /api/sections` and of `event: sections`, and the sections file
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Sections {
+    #[serde(default)]
+    pub sections: Vec<Section>,
+}
+
 /// The body of `GET` and `PUT /api/camera`: the layout point at the centre of the canvas, and CSS pixels per layout
 /// unit
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -163,6 +182,39 @@ impl LayoutStore {
     /// /api/layout` replaces the layout file whole, and must not take the cameras with it.
     pub fn cameras_path(&self) -> PathBuf {
         self.path.with_extension("cameras.json")
+    }
+
+    /// The sections of this graph, in a file beside the layout's (`<layout>.sections.json`), so `PUT /api/layout`
+    /// leaves them be
+    pub fn sections_path(&self) -> PathBuf {
+        self.path.with_extension("sections.json")
+    }
+
+    /// The stored sections; none stored yet is none
+    pub async fn sections(&self) -> Result<Sections> {
+        let _guard = self.lock.lock().await;
+        self.read_sections().await
+    }
+
+    async fn read_sections(&self) -> Result<Sections> {
+        let path = self.sections_path();
+        match tokio::fs::read(&path).await {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .with_context(|| format!("reading {}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Sections::default()),
+            Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+        }
+    }
+
+    /// Changes the stored sections by `f` in one read-modify-write; written only when `f` answers true. Answers the
+    /// sections after the change.
+    pub async fn update_sections(&self, f: impl FnOnce(&mut Sections) -> bool) -> Result<Sections> {
+        let _guard = self.lock.lock().await;
+        let mut sections = self.read_sections().await?;
+        if f(&mut sections) {
+            write_atomic(&self.sections_path(), &serde_json::to_vec(&sections)?).await?;
+        }
+        Ok(sections)
     }
 
     /// The placement mode of this graph, in a file beside the layout's (`<layout>.placement.json`)
@@ -364,6 +416,7 @@ where
                 .put(put_layout::<T>)
                 .patch(patch_layout::<T>),
         )
+        .route("/api/sections", get(get_sections::<T>))
         .route("/api/camera", get(get_camera::<T>).put(put_camera::<T>))
         .route(
             "/api/placement",
@@ -523,6 +576,14 @@ impl<T> AppState<T> {
             .send(Bytes::from(format!("event: layout\ndata: {data}\n\n")));
     }
 
+    /// `event: sections`: the sections as they are now, whole
+    pub(crate) fn sections_changed(&self, sections: &Sections) {
+        let data = serde_json::to_string(sections).expect("sections serialise");
+        let _ = self
+            .frames
+            .send(Bytes::from(format!("event: sections\ndata: {data}\n\n")));
+    }
+
     /// Puts the nodes without a stored position beside their parent (`auto`), and tells the clients. Answers how many.
     pub(crate) async fn place_new(&self) -> Result<usize>
     where
@@ -602,7 +663,7 @@ async fn events<T>(State(s): State<Arc<AppState<T>>>) -> Response {
         RELOAD_EVENT
     } else {
         // a layout event without data: fetch the layout whole
-        "event: graph\ndata:\n\nevent: layout\ndata:\n\n"
+        "event: graph\ndata:\n\nevent: layout\ndata:\n\nevent: sections\ndata:\n\n"
     };
     let changes = BroadcastStream::new(s.frames.subscribe())
         .map(move |frame| frame.unwrap_or_else(|_| Bytes::from_static(lagged.as_bytes())));
@@ -680,6 +741,10 @@ where
 
 async fn get_layout<T>(State(s): State<Arc<AppState<T>>>) -> Result<Json<Layout>, ApiError> {
     Ok(Json(s.layout.load().await?))
+}
+
+async fn get_sections<T>(State(s): State<Arc<AppState<T>>>) -> Result<Json<Sections>, ApiError> {
+    Ok(Json(s.layout.sections().await?))
 }
 
 async fn put_layout<T>(
@@ -884,9 +949,10 @@ where
         return Ok(missing);
     }
     let tracker = s.tracker.clone();
-    let comment = tokio::task::spawn_blocking(move || tracker.add_comment(&c.id, &c.text, c.steering))
-        .await
-        .context("filing the comment")??;
+    let comment =
+        tokio::task::spawn_blocking(move || tracker.add_comment(&c.id, &c.text, c.steering))
+            .await
+            .context("filing the comment")??;
     Ok(Json(comment).into_response())
 }
 

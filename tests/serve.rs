@@ -641,6 +641,8 @@ async fn mcp_handshake() {
             "layout_move",
             "layout_metrics",
             "layout_render",
+            "layout_section_set",
+            "layout_section_clear",
             "layout_unplaced"
         ]
     );
@@ -1141,4 +1143,97 @@ async fn mcp_calls_send_attention() {
     .await;
     assert_eq!(r["result"]["isError"], false, "{r}");
     assert_eq!(next_attention(&mut ev).await["tool"], "layout_metrics");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_sets_and_clears_sections() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let epic = create(t, "plan", |i| i.kind = Some("epic".into()));
+    let a = create(t, "a", |i| i.parent = Some(epic.clone()));
+    let b = create(t, "b", |i| i.parent = Some(epic.clone()));
+    let app = app(&ws);
+
+    let (status, body) = get(&app, "/api/sections").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        serde_json::json!({"sections": []})
+    );
+
+    let mut ev = events(&app).await;
+    let (err, r) = tool(
+        &app,
+        "layout_section_set",
+        serde_json::json!({"id": "p/core", "label": "Core", "scheme": "spine", "ids": [a.clone(), b.clone(), a.clone()]}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    assert_eq!(
+        r["sections"],
+        serde_json::json!([{"id": "p/core", "label": "Core", "scheme": "spine", "nodes": 2}])
+    );
+    expect_frame(
+        &mut ev,
+        &format!(
+            r#"event: sections
+data: {{"sections":[{{"id":"p/core","label":"Core","scheme":"spine","ids":["{a}","{b}"]}}]}}"#
+        ),
+    )
+    .await;
+
+    // stored beside the layout, and a PUT of the layout leaves it
+    assert_eq!(
+        put_json(&app, "/api/layout", r#"{"positions":{}}"#).await,
+        StatusCode::NO_CONTENT
+    );
+    let (_, body) = get(&app, "/api/sections").await;
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["sections"][0]["ids"], serde_json::json!([a, b]));
+    assert!(ws.dir.path().join("state/layout.sections.json").exists());
+
+    // the same id replaces; a read names the sections of its nodes
+    let (err, _) = tool(
+        &app,
+        "layout_section_set",
+        serde_json::json!({"id": "p/core", "label": "Core work", "scheme": "timeline", "ids": [b.clone()]}),
+    )
+    .await;
+    assert!(!err);
+    let (err, r) = tool(&app, "layout_read", serde_json::json!({"ids": [b.clone()]})).await;
+    assert!(!err, "{r}");
+    assert_eq!(
+        r["sections"],
+        serde_json::json!([{"id": "p/core", "label": "Core work", "scheme": "timeline", "ids": [b]}])
+    );
+    let (_, r) = tool(&app, "layout_read", serde_json::json!({"ids": [a.clone()]})).await;
+    assert_eq!(r["sections"], serde_json::json!([]));
+
+    // mistakes change nothing
+    let (err, r) = tool(
+        &app,
+        "layout_section_set",
+        serde_json::json!({"id": "x", "label": "X", "scheme": "s", "ids": ["nope-1"]}),
+    )
+    .await;
+    assert!(err, "{r}");
+    let (err, _) = tool(
+        &app,
+        "layout_section_set",
+        serde_json::json!({"id": " ", "label": "X", "scheme": "s", "ids": [a.clone()]}),
+    )
+    .await;
+    assert!(err);
+
+    let mut ev = events(&app).await;
+    let (err, r) = tool(
+        &app,
+        "layout_section_clear",
+        serde_json::json!({"ids": ["p/core", "p/gone"]}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    assert_eq!(r["cleared"], serde_json::json!(["p/core"]));
+    assert_eq!(r["missing"], serde_json::json!(["p/gone"]));
+    expect_frame(&mut ev, "event: sections\ndata: {\"sections\":[]}").await;
 }

@@ -130,6 +130,8 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
 
   ctx.lineWidth = 1;
 
+  if (scene.sections.length) drawSections(ctx, scene, cam, pal, scr);
+
   // Tree spokes: parent to child, faint, one path; those with an end outside the scope dim, in a second one. Spokes
   // at the hovered or selected node are emphasised (aim-fal.37): the solid edge colour, thicker, in passes of their own.
   ctx.setLineDash([]);
@@ -283,6 +285,74 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const shown = st.notes.filter((n) => (n.nodeId ? model.nodes.has(n.nodeId) && !model.nodes.get(n.nodeId)!.dim : st.everything));
     if (shown.length) drawNotes(ctx, scene, cam, pal, shown);
   }
+}
+
+/** Room a section frame leaves around its nodes, in CSS pixels: to the sides and top, and below for the titles. */
+const SECTION_PAD = 14;
+const SECTION_TITLE_ROOM = 16;
+const SECTION_FONT = "600 11px system-ui, sans-serif";
+
+/** Section frames (aim-fal.44): a rounded box around each section's nodes where they are drawn now, so it follows
+ *  live layout changes, with the label on its top edge. Drawn first, under edges and nodes. A frame takes the
+ *  strongest of its nodes' scope: dim when all of them are out of the scope, faded when all are context. */
+function drawSections(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, scr: Map<string, Point>): void {
+  const model = scene.model!;
+  const titles = cam.k > 0.3;
+  ctx.font = SECTION_FONT;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "left";
+  ctx.lineJoin = "round";
+  for (const sec of scene.sections) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    let strength = 0;
+    for (const id of sec.ids) {
+      const m = model.nodes.get(id);
+      const c = scr.get(id);
+      if (!m || !c) continue;
+      // A box (aim-fal.25) holds its title; a circle has it below, in the room the frame leaves at its bottom.
+      const box = screenBox(m, cam);
+      const r = screenRadius(m, cam);
+      const hw = box ? box.hw : r, hh = box ? box.hh : r;
+      x0 = Math.min(x0, c.x - hw);
+      y0 = Math.min(y0, c.y - hh);
+      x1 = Math.max(x1, c.x + hw);
+      y1 = Math.max(y1, c.y + hh);
+      strength = Math.max(strength, (m.dim ? DIM : 1) * (m.faded ? FADED : 1));
+    }
+    if (!Number.isFinite(x0)) continue;
+    const pad = SECTION_PAD;
+    x0 -= pad;
+    y0 -= pad + (titles ? 6 : 0);
+    x1 += pad;
+    y1 += pad + (titles ? SECTION_TITLE_ROOM : 0);
+    if (x1 < 0 || y1 < 0 || x0 > cam.width || y0 > cam.height) continue;
+    const w = x1 - x0, h = y1 - y0;
+    ctx.globalAlpha = strength;
+    ctx.beginPath();
+    ctx.roundRect(x0, y0, w, h, Math.min(14, w / 4, h / 4));
+    ctx.fillStyle = pal.sectionFill;
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = pal.sectionStroke;
+    ctx.stroke();
+    // The label on the top edge, cut out of the border by a stroke in the background colour; left out when the
+    // frame is too narrow for a few letters of it.
+    const room = w - 28;
+    if (room < 24) continue;
+    let text = sec.label;
+    if (textWidth(ctx, SECTION_FONT, text) > room) {
+      while (text.length > 1 && textWidth(ctx, SECTION_FONT, text + "…") > room) text = text.slice(0, -1);
+      text = text.trimEnd() + "…";
+    }
+    ctx.font = SECTION_FONT;
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = pal.bg;
+    ctx.strokeText(text, x0 + 14, y0);
+    ctx.fillStyle = pal.textMuted;
+    ctx.fillText(text, x0 + 14, y0);
+  }
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = 1;
 }
 
 /** Drawn as a diamond: decisions, satellites or not. */

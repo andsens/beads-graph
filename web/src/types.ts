@@ -45,6 +45,14 @@ export interface StoredPosition {
   auto?: boolean;
 }
 
+/** A section of the layout (aim-fal.44): nodes a placer laid out together by one scheme, drawn inside a frame. */
+export interface Section {
+  id: string;
+  label: string;
+  scheme: string;
+  ids: string[];
+}
+
 export interface Layout {
   positions: Record<string, StoredPosition>;
 }

@@ -203,6 +203,42 @@ fn tools() -> Value {
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
         {
+            "name": "layout_section_set",
+            "title": "Set a section",
+            "description": "\
+    Creates or replaces a section: a set of nodes you laid out together by one placement scheme. The view draws a \
+    light frame around them with the label at its top edge, under the edges and nodes, following them as they move. \
+    `id` names the section, unique in the graph: start it with the root issue of the tree it is in, e.g. \
+    `aim-fal/core`. Setting an `id` again replaces that section whole. `scheme` names the scheme the section \
+    follows; `ids` are its nodes. Keep sections apart, so their frames don't overlap. layout_read answers name the \
+    sections its nodes are in.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "The section's name, e.g. aim-fal/core"},
+                    "label": {"type": "string", "description": "Shown at the top of the frame: a few words"},
+                    "scheme": {"type": "string", "description": "The placement scheme the section follows"},
+                    "ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "Issue IDs of its nodes"}
+                },
+                "required": ["id", "label", "scheme", "ids"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
+            "name": "layout_section_clear",
+            "title": "Clear sections",
+            "description": "\
+    Drops sections by their `id`; their nodes stay where they are. Sections not stored are listed as `missing`.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "Section IDs"}
+                },
+                "required": ["ids"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
             "name": "layout_unplaced",
             "title": "List unplaced nodes",
             "description": "\
@@ -330,8 +366,14 @@ where
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
             match name {
-                "layout_read" | "layout_place" | "layout_move" | "layout_metrics"
-                | "layout_render" | "layout_unplaced" => match call(s, name, args, agent).await {
+                "layout_read"
+                | "layout_place"
+                | "layout_move"
+                | "layout_metrics"
+                | "layout_render"
+                | "layout_unplaced"
+                | "layout_section_set"
+                | "layout_section_clear" => match call(s, name, args, agent).await {
                     Ok(Answer::Json(v)) => ok(id, text_result(&v, false)),
                     Ok(Answer::Text(t)) => ok(
                         id,
@@ -477,6 +519,30 @@ struct MoveArgs {
     subtree: bool,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SectionArgs {
+    id: String,
+    label: String,
+    scheme: String,
+    ids: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ClearArgs {
+    ids: Vec<String>,
+}
+
+/// The sections, each with how many nodes it has instead of their IDs: what a set or clear answers
+fn section_summary(sections: &crate::serve::Sections) -> Value {
+    sections
+        .sections
+        .iter()
+        .map(|c| json!({"id": c.id, "label": c.label, "scheme": c.scheme, "nodes": c.ids.len()}))
+        .collect()
+}
+
 fn unknown(ids: &[String]) -> Failure {
     Failure::Tool(format!("not in the graph: {}", ids.join(", ")))
 }
@@ -549,9 +615,18 @@ where
                 selection(s, &shape, args(raw)?, placement::MAX_NODES).await?;
             let report = placement::read(&shape, &layout, &ids, margin);
             look(s, agent, name, region, &ids, &layout, false);
-            Ok(Answer::Json(
-                serde_json::to_value(report).expect("report serialises"),
-            ))
+            let mut v = serde_json::to_value(report).expect("report serialises");
+            let named: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
+            let sections: Vec<crate::serve::Section> = s
+                .layout
+                .sections()
+                .await?
+                .sections
+                .into_iter()
+                .filter(|c| c.ids.iter().any(|id| named.contains(id.as_str())))
+                .collect();
+            v["sections"] = serde_json::to_value(sections).expect("sections serialise");
+            Ok(Answer::Json(v))
         }
         "layout_unplaced" => {
             let layout = s.layout.load().await?;
@@ -746,6 +821,87 @@ where
             );
             Ok(Answer::Json(
                 json!({"moved": moved.len(), "skipped": skipped, "checks": placement::checks(&shape, &layout, &moved)}),
+            ))
+        }
+        "layout_section_set" => {
+            let a: SectionArgs = args(raw)?;
+            let id = a.id.trim().to_string();
+            let label = a.label.trim().to_string();
+            let scheme = a.scheme.trim().to_string();
+            if id.is_empty() || label.is_empty() || scheme.is_empty() {
+                return Err(Failure::Tool(
+                    "id, label and scheme: each needs some text".into(),
+                ));
+            }
+            if a.ids.is_empty() {
+                return Err(Failure::Tool("ids: none given".into()));
+            }
+            let missing: Vec<String> = a
+                .ids
+                .iter()
+                .filter(|id| !shape.contains(id))
+                .cloned()
+                .collect();
+            if !missing.is_empty() {
+                return Err(unknown(&missing));
+            }
+            let mut ids: Vec<String> = Vec::new();
+            for n in a.ids {
+                if !ids.contains(&n) {
+                    ids.push(n);
+                }
+            }
+            let section = crate::serve::Section {
+                id: id.clone(),
+                label,
+                scheme,
+                ids,
+            };
+            let mut changed = false;
+            let sections = s
+                .layout
+                .update_sections(|all| {
+                    match all.sections.iter_mut().find(|c| c.id == id) {
+                        Some(c) if *c == section => return false,
+                        Some(c) => *c = section,
+                        None => all.sections.push(section),
+                    }
+                    changed = true;
+                    true
+                })
+                .await?;
+            if changed {
+                s.sections_changed(&sections);
+            }
+            Ok(Answer::Json(
+                json!({"set": id, "sections": section_summary(&sections)}),
+            ))
+        }
+        "layout_section_clear" => {
+            let a: ClearArgs = args(raw)?;
+            if a.ids.is_empty() {
+                return Err(Failure::Tool("ids: none given".into()));
+            }
+            let mut cleared = Vec::new();
+            let sections = s
+                .layout
+                .update_sections(|all| {
+                    all.sections.retain(|c| {
+                        let drop = a.ids.contains(&c.id);
+                        if drop {
+                            cleared.push(c.id.clone());
+                        }
+                        !drop
+                    });
+                    !cleared.is_empty()
+                })
+                .await?;
+            let missing: Vec<&String> = a.ids.iter().filter(|id| !cleared.contains(id)).collect();
+            if !cleared.is_empty() {
+                s.sections_changed(&sections);
+            }
+            Ok(Answer::Json(
+                json!({"cleared": cleared, "missing": missing, "sections": section_summary(&sections)}),
             ))
         }
         _ => unreachable!("tool names are matched by the caller"),

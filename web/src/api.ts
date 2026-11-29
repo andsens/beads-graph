@@ -1,5 +1,5 @@
 // The core HTTP API of docs/contracts.md, section 2. Paths are relative so the view works under any prefix.
-import type { Comment, Graph, Layout, StoredPosition } from "./types";
+import type { Comment, Graph, Layout, Section, StoredPosition } from "./types";
 
 /** The whole graph, or with `repo` the part of it that belongs to that repository, as the JSON text the core
  *  sent: the caller compares it with the last one before parsing. */
@@ -19,6 +19,24 @@ export async function fetchLayout(): Promise<Layout> {
   } catch {
     return { positions: {} };
   }
+}
+
+/** The sections placers defined (aim-fal.44); none when the core can't say. */
+export async function fetchSections(): Promise<Section[]> {
+  try {
+    const res = await fetch("api/sections");
+    return res.ok ? validSections(await res.json()) : [];
+  } catch {
+    return [];
+  }
+}
+
+function validSections(body: unknown): Section[] {
+  const list = (body as { sections?: unknown } | null)?.sections;
+  if (!Array.isArray(list)) return [];
+  return list.filter(
+    (c): c is Section => !!c && typeof c.id === "string" && typeof c.label === "string" && Array.isArray(c.ids),
+  );
 }
 
 /** What changed in the layout: positions set, or dropped (`null`). The view only reads it: agents place nodes
@@ -69,12 +87,14 @@ export function putCamera(view: string, c: StoredCamera, keepalive = false): voi
 }
 
 /** Calls onChange after every `event: graph`, onLayout after every `event: layout`, onReload after every
- *  `event: reload` (dev mode: the view was rebuilt), and onAttention with the data of every `event: attention`. */
+ *  `event: reload` (dev mode: the view was rebuilt), onAttention with the data of every `event: attention`, and
+ *  onSections with the sections of every `event: sections` (undefined: missed changes, fetch them). */
 export function watchEvents(
   onChange: () => void,
   onLayout: (e: LayoutEvent | undefined) => void,
   onReload: () => void,
   onAttention?: (data: string) => void,
+  onSections?: (sections: Section[] | undefined) => void,
 ): void {
   if (typeof EventSource === "undefined") return;
   const es = new EventSource("api/events");
@@ -90,6 +110,18 @@ export function watchEvents(
     onLayout(e && typeof e.positions === "object" && e.positions ? e : undefined);
   });
   es.addEventListener("reload", () => onReload());
+  if (onSections)
+    es.addEventListener("sections", (ev) => {
+      // Empty data: the client missed changes and fetches the sections whole.
+      const data = (ev as MessageEvent<string>).data;
+      let list: Section[] | undefined;
+      try {
+        list = data ? validSections(JSON.parse(data)) : undefined;
+      } catch {
+        list = undefined;
+      }
+      onSections(list);
+    });
   if (onAttention) es.addEventListener("attention", (ev) => onAttention((ev as MessageEvent<string>).data));
 }
 
