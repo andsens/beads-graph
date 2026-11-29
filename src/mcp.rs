@@ -32,32 +32,92 @@ Coordinates are layout units: x grows to the right, y grows downwards. A task is
 an epic 15 (5 more at the top of a tree), a decision 4.5; done nodes are smaller. Each node's title is drawn \
 centred below it.
 
-How to lay out:
+Edges point from the issue that waits to the one it waits on: a `blocks` edge goes from the blocked issue (`from`) \
+to its blocker (`to`), a parent-child edge from the child to its parent. Work happens from `to` to `from`.
 
-1. A parent and its children form one group. Put the children around their parent or in a fan to one side of it, \
-close enough that the group reads as one, with clear space between it and the next group.
-2. A chain of `blocks` edges reads in one direction: put what is blocked after what blocks it (to the right, or \
+Layout fits the subject matter. Pick a scheme from the catalogue below for each section of the graph; one idea \
+may use several schemes in different sections. Radial is one scheme among many (hub and spokes), not the default.
+
+Sections. A section is a part of a tree that reads as one subject: a parent with its children, a blocks chain and \
+what hangs off it, the issues of one repo, a cluster of loose ideas. A small tree is one section; a big one has \
+several, usually one per child epic or feature, plus one for the loose leaves of the root. Give each section its \
+own area, with clear space between it and the next. Record each section with layout_section_set: an `id` that \
+starts with the root issue (`aim-fal/core`), a short `label` naming its subject, the `scheme` (spine, timeline, \
+lanes, tree, layered, matrix, decision-column, decision-tree, clusters, hub) and its node `ids`. The view draws it \
+as a framed box with the label. layout_read answers with the sections of the nodes it names; when you change the \
+sections of a tree, clear the ones that no longer fit with layout_section_clear.
+
+The catalogue. Each entry gives the signals that call for it and its geometry. Signals to read: the type mix \
+(epics, features, tasks, decisions), how many `blocks` edges there are and whether they form one chain or a \
+tangle, the depth of the tree, `repo:` labels, and what the titles and descriptions are about.
+
+1. Spine with side branches. Signals: an epic or feature with one main thread of work (a long blocks chain) and \
+extras that hang off it. Geometry: the main thread on a straight line, in the order of the work; side issues at \
+right angles to it, beside the step they belong to.
+2. Timeline or pipeline. Signals: a plan of ordered steps, a blocks chain that covers most of the section. \
+Geometry: steps left to right in the order they happen, done steps towards the left; parallel steps of the same \
+stage stacked in one column.
+3. Swimlanes. Signals: work spread over several repos or components (`repo:` labels, component names in titles). \
+Geometry: one horizontal lane per repo or component; work inside a lane \
+left to right; edges between lanes run vertically.
+4. Top-down tree. Signals: a deep breakdown (three levels or more), few blocks edges across branches. Geometry: \
+parent above its children, children in a row below it, each level one row lower; subtrees side by side, never \
+interleaved.
+5. Layered dependency graph. Signals: many blocks edges with no main thread. Geometry: layers by dependency depth \
+(issues with no blocker in the first layer, then what waits only on those, and so on), layers as columns left to \
+right; order the nodes within each layer to cross as few edges as possible.
+6. Matrix. Signals: the same steps repeated on N targets (titles like \"X for A\", \"X for B\"). Geometry: a grid, \
+one row per target and one column per step, so that a row reads as one target and a column as one step.
+7. Decision column. Signals: a section with several decisions. Geometry: its decisions in a column beside its work, \
+oldest at the top, each at the height of the issue it governs where that works; this replaces decisions orbiting \
+their parent.
+8. Decision tree. Signals: research or a question with options (titles that ask, decisions that choose). \
+Geometry: the question on top, the options branching below it, the chosen one continuing downwards with its \
+follow-up work, rejected ones ending as short stubs.
+9. Theme clusters. Signals: a backlog of loose ideas or tasks with few edges between them. Geometry: pack the \
+issues into tight clusters by topic (what the titles are about), clusters a little apart from each other.
+10. Hub and spokes. Signals: only a real hub, one node with many independent leaves that have no edges among \
+themselves. Geometry: leaves on a ring or an arc around the hub.
+11. Sections of mixed schemes. Signals: a big tree whose parts are about different kinds of work. Geometry: each \
+section laid out with its own scheme, sections in their own areas, placed so the edges between sections are short \
+and cross little.
+
+How to reorder a tree:
+
+a. Read it (layout_read with its subtree, layout_metrics for the numbers before).
+b. Work out the sections and pick a scheme for each from its signals.
+c. Place section by section: work out the positions for the scheme, place them with layout_place, and fix what \
+the checks report; record the section with layout_section_set. Then arrange the sections relative to each other.
+d. Measure again, and report per section: its nodes (or its top node), the scheme and the reason for it, then the \
+overlaps and crossings before and after.
+
+Rules for every scheme:
+
+1. A parent and its children form one group; keep the group close enough to read as one, with clear space between \
+it and the next group.
+2. A chain of `blocks` edges reads in one direction: put the blocked issue after its blocker (to the right, or \
 below), in the order the work happens.
-3. A decision sits right beside what it governs (its parent, else the node it is related to, else the node it \
-blocks), about 30 units from it.
+3. A decision sits beside what it governs (its parent, else the node it is related to, else the node it blocks), \
+about 30 units from it, or in the decision column of its section (scheme 7).
 4. Keep the rims of two nodes at least 20 units apart, so their titles don't run into each other. A decision and \
 the node it governs may sit closer (8).
 5. Cross as few edges as you can. Order siblings so their edges to other groups leave on the side those groups are \
 on. Put groups with many edges between them next to each other. An edge that has to cross a group goes round it, \
 not through it.
-6. A new node goes beside its parent, in the free space of its group, without moving what is already placed. \
-The core already put each new node beside its parent by a simple rule; layout_unplaced lists them, and they stay \
-unplaced until you place or move them. If \
-there's no room, move the group's nodes apart a little rather than piling up; leave other groups alone unless \
-you were asked to reorder.
+6. When you place new nodes (not when you reorder), leave what is already placed where it is. A new node goes into \
+the free space of its section where the section's scheme puts it: the next step of a timeline, a new row of a \
+tree, its lane; add it to the section's ids with layout_section_set. The core already put each new node beside its parent by a simple rule; layout_unplaced lists them, \
+and they stay unplaced until you place or move them. If there's no room, move the section's nodes apart a little \
+rather than piling up; leave other sections alone. A reorder may move every node of the scope it was given.
 7. Roots (issues without a parent) with their trees are islands. Keep islands apart from each other by at least \
 the width of a small group (about 150 units).
 
 The checks: `overlaps` lists node pairs closer than rule 4 allows, `crossings` the edge pairs whose straight lines \
 cross. Only parent and `blocks` edges count: the view draws `related` and other edges only for a selected or hovered \
-node, so rule 5 is about parent and `blocks` edges. Every place and move answers with the checks for the nodes it touched. Aim for no overlaps; crossings \
-that remain should be the ones you couldn't avoid. To check a group as a whole, layout_metrics gives the numbers \
-as text; layout_render draws a small picture, for when the numbers don't tell you enough.";
+node, so rule 5 is about parent and `blocks` edges. Every place and move answers with the checks for the nodes it \
+touched. Aim for no overlaps; crossings that remain should be the ones you couldn't avoid. To check a section as a \
+whole, layout_metrics gives the numbers as text; layout_render draws a small picture, for when the numbers don't \
+tell you enough.";
 
 fn tools() -> Value {
     json!([
@@ -100,7 +160,7 @@ fn tools() -> Value {
             "title": "Place nodes",
             "description": "\
     Puts nodes at the positions given, in layout units, and marks them placed. The view moves them there at once. \
-    Follow the layout rules of the server instructions: children around their parent, `blocks` chains in one \
+    Follow the server instructions: the scheme of the node's section, `blocks` chains in one \
     direction, decisions beside what they govern, 20 units between rims, as few crossing edges as you can. The answer \
     holds the checks for the placed nodes: fix any overlap it reports.",
             "inputSchema": {

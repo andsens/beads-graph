@@ -61,10 +61,10 @@ export function placerPrompt(job: PlacerJob): string {
         ? [`the part of the graph that belongs to ${scope.repo}`, `{"repo": "${scope.repo}"}`]
         : [`${scope.id} and its descendants`, `{"subtree": "${scope.id}"}`];
   return [
-    `Reorder the layout of ${what} in the beads graph, following the beads-graph MCP server's instructions: groups around their parents, blocks chains in one direction, decisions beside what they govern, no overlaps, as few crossing edges as you can.`,
-    `First measure it: layout_metrics with ${selector}. Then work group by group: layout_read with the subtree of each group's top node, layout_place for nodes, layout_move for whole groups. Use layout_render only when the numbers don't settle it.`,
+    `Reorder the layout of ${what} in the beads graph, following the beads-graph MCP server's instructions. Fit the layout to the subject matter: work out the sections, pick a scheme from the catalogue in the instructions for each section, from its signals, and lay each section out in its scheme. Radial is one scheme among many. Rules for every scheme: blocks chains in one direction, decisions beside what they govern, no overlaps, as few crossing edges as you can.`,
+    `First measure it: layout_metrics with ${selector}. Then layout_read with ${selector}, decide the sections and their schemes, and place section by section: layout_place for nodes, layout_move for whole sections, layout_section_set to record each section with its scheme. You may move every node of ${what}. Use layout_render only when the numbers don't settle it.`,
     `Place every node of ${what} that layout_unplaced lists, too: new nodes may wait in an area beside the graph until someone places them.`,
-    `Leave nodes outside ${what} where they are, and don't change the issues themselves. At the end, measure again with the same selector and report the overlaps and crossings before and after.`,
+    `Leave nodes outside ${what} where they are, and don't change the issues themselves. At the end, measure again with the same selector. Report each section: its top node or its nodes, the scheme you chose and the reason for it. Then the overlaps and crossings before and after.`,
   ].join("\n\n");
 }
 
