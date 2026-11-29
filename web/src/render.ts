@@ -1,6 +1,6 @@
 // Drawing the scene on canvas, and hit-testing against the same geometry.
 import type { Camera } from "./camera";
-import { RING, type Point } from "./layout";
+import type { Point } from "./layout";
 import type { ModelNode } from "./model";
 import type { Scene } from "./scene";
 import type { Palette } from "./theme";
@@ -90,25 +90,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   const segVisible = (a: Point, b: Point) =>
     !((a.x < -M && b.x < -M) || (a.y < -M && b.y < -M) || (a.x > width + M && b.x > width + M) || (a.y > height + M && b.y > height + M));
 
-  // Ring guides around each sun with planets: depth reads as distance. Only circles that cross the viewport.
   ctx.lineWidth = 1;
-  ctx.strokeStyle = pal.ringGuide;
-  ctx.beginPath();
-  const diag = Math.hypot(width, height);
-  for (const sun of scene.ideal?.suns ?? []) {
-    const m = model.nodes.get(sun.id)!;
-    if (m.children.length === 0 || m.hidden) continue;
-    const c = S(sun.id);
-    const dc = Math.hypot(c.x - width / 2, c.y - height / 2);
-    const maxRing = model.maxRing.get(sun.id) ?? 0;
-    for (let i = 1; i <= maxRing; i++) {
-      const r = i * RING * cam.k;
-      if (r < 6 || dc - r > diag / 2 || r - dc > diag / 2) continue;
-      ctx.moveTo(c.x + r, c.y);
-      ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
-    }
-  }
-  ctx.stroke();
 
   // Tree spokes: parent to child, faint, one path.
   ctx.strokeStyle = pal.edgeTree;

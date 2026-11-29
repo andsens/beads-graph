@@ -15,10 +15,6 @@ export interface ModelNode {
   satelliteOf?: string;
   /** The root (sun) of the system this node belongs to. */
   root: string;
-  /** Dependency depth from the root: at least one ring past the parent, one past every blocker in its system. */
-  ring: number;
-  /** Closed, and so is everything below it. */
-  doneSubtree: boolean;
   visual: Visual;
   waitsOnMe: boolean;
   openDecision: boolean;
@@ -32,8 +28,6 @@ export interface Model {
   nodes: Map<string, ModelNode>;
   /** Roots in graph order: issues without a parent in this graph, satellites excepted. Each is its own sun. */
   roots: string[];
-  /** The outermost ring in each root's system. */
-  maxRing: Map<string, number>;
   edges: GraphEdge[];
 }
 
@@ -55,8 +49,6 @@ export function buildModel(g: Graph, me: string): Model {
       children: [],
       satellites: [],
       root: node.id,
-      ring: 0,
-      doneSubtree: false,
       visual: visualOf(node),
       waitsOnMe: node.assignee === me && node.status !== "closed",
       openDecision: (node.labels ?? []).includes("open-decision"),
@@ -118,20 +110,7 @@ export function buildModel(g: Graph, me: string): Model {
   };
   for (const r of roots) setRoot(r, r);
 
-  computeRings(nodes, edges);
-
-  const done = (id: string): boolean => {
-    const m = nodes.get(id)!;
-    const childrenDone = m.children.map(done).every(Boolean);
-    m.doneSubtree = m.node.status === "closed" && childrenDone;
-    return m.doneSubtree;
-  };
-  for (const r of roots) done(r);
-
-  const maxRing = new Map<string, number>();
-  for (const m of nodes.values()) maxRing.set(m.root, Math.max(maxRing.get(m.root) ?? 0, m.ring));
-
-  return { nodes, roots, maxRing, edges };
+  return { nodes, roots, edges };
 }
 
 function isRelatedLike(t: string): boolean {
@@ -151,48 +130,4 @@ function breakParentCycles(nodes: Map<string, ModelNode>): void {
       cur = nodes.get(cur.parent);
     }
   }
-}
-
-function computeRings(nodes: Map<string, ModelNode>, edges: GraphEdge[]): void {
-  const blockers = new Map<string, string[]>();
-  for (const e of edges) {
-    if (e.type !== "blocks") continue;
-    const list = blockers.get(e.from) ?? [];
-    list.push(e.to);
-    blockers.set(e.from, list);
-  }
-  const memo = new Map<string, number>();
-  const visiting = new Set<string>();
-  const ring = (id: string): number => {
-    const known = memo.get(id);
-    if (known !== undefined) return known;
-    const m = nodes.get(id)!;
-    if (!m.parent) {
-      memo.set(id, 0);
-      return 0;
-    }
-    if (visiting.has(id)) return 0; // a blocks cycle: depth stops here
-    visiting.add(id);
-    let r = ring(m.parent) + 1;
-    for (const b of blockers.get(id) ?? []) {
-      const bm = nodes.get(b);
-      // Only blockers drawn on the rings of the same system define depth; satellites and other suns don't.
-      if (!bm || bm.satelliteOf || bm.root !== m.root || isAncestor(nodes, b, id) || isAncestor(nodes, id, b)) continue;
-      r = Math.max(r, ring(b) + 1);
-    }
-    visiting.delete(id);
-    memo.set(id, r);
-    return r;
-  };
-  for (const m of nodes.values()) if (!m.satelliteOf) m.ring = ring(m.node.id);
-  for (const m of nodes.values()) if (m.satelliteOf) m.ring = nodes.get(m.satelliteOf)!.ring;
-}
-
-function isAncestor(nodes: Map<string, ModelNode>, maybeAncestor: string, id: string): boolean {
-  let cur = nodes.get(id)?.parent;
-  while (cur) {
-    if (cur === maybeAncestor) return true;
-    cur = nodes.get(cur)?.parent;
-  }
-  return false;
 }

@@ -29,6 +29,8 @@ export interface StoredPosition {
   x: number;
   y: number;
   pinned: boolean;
+  /** The core's spot by its simple rule: the node is unplaced until someone places it (contract section 2). */
+  auto?: boolean;
 }
 
 export interface Layout {

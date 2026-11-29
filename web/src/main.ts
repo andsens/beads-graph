@@ -1,5 +1,5 @@
 import { fetchCamera, fetchGraphText, fetchLayout, type LayoutChange, type LayoutEvent, patchLayout, putCamera, watchEvents } from "./api";
-import type { Graph } from "./types";
+import type { Graph, StoredPosition } from "./types";
 import { Camera } from "./camera";
 import { Host } from "./host";
 import { Minimap } from "./minimap";
@@ -87,9 +87,6 @@ const panel = new Panel(document.getElementById("panel")!, host, {
     select(id);
     centreOn(id);
   },
-  tidy(id) {
-    scene.tidy(id);
-  },
   close() {
     select(undefined);
   },
@@ -128,7 +125,7 @@ function refreshPanel(): void {
 }
 
 function centreOn(id: string): void {
-  const p = scene.restingTarget(id);
+  const p = scene.target(id);
   cam.moveTo(p.x, p.y, Math.max(cam.k, 0.8));
 }
 
@@ -145,7 +142,7 @@ function focusOn(id: string, instant = false): void {
   };
   visit(id);
   const b = scene.targetBounds(ids)!;
-  const p = scene.restingTarget(id);
+  const p = scene.target(id);
   // Centre on the node itself, wide enough to take in its subtree.
   const hw = Math.max(p.x - b[0], b[2] - p.x, 120);
   const hh = Math.max(p.y - b[1], b[3] - p.y, 120);
@@ -166,7 +163,7 @@ function fitAll(instant = false): void {
 // The view sends only the difference (aim-fal.21), so positions agents place through the core survive an open tab.
 let known = new Map<string, string>();
 let putTimer: number | undefined;
-const posKey = (p: { x: number; y: number; pinned: boolean }) => `${p.x},${p.y},${p.pinned ? 1 : 0}`;
+const posKey = (p: StoredPosition) => `${p.x},${p.y},${p.pinned ? 1 : 0},${p.auto ? 1 : 0}`;
 
 /** Sends what changed since the core last heard from or told this view. */
 async function sendLayout(): Promise<void> {

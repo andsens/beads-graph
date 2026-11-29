@@ -20,27 +20,18 @@ Like the core's `serve --dev` (contract section 2), the dev server rebuilds on e
 `static/` and sends `event: reload`; an open view reloads itself and comes back to the same scope and focus (from
 its URL), camera and selection (from sessionStorage), and positions (written before the reload).
 
-## Layout (aim-rw0)
+## Layout (aim-fal.21)
 
-- One sun per root (an issue without a parent in the graph); suns are packed along a spiral in graph order.
-  One global layout (aim-y1f0): every scope lays out the whole graph and shares the stored positions; a scope
-  only picks what shows and where the camera looks. `scope=idea&id=X` shows X, its descendants and their
+- The view draws the stored layout and computes none of its own: agents place nodes through the core's MCP server
+  (contract section 6), Anders drags them. One global layout (aim-y1f0): every scope shares the stored positions;
+  a scope only picks what shows and where the camera looks. `scope=idea&id=X` shows X, its descendants and their
   decisions, plus every node that shares an edge with them, faded, and centres on X. `scope=repo` shows what
   `GET /api/graph?repo=` returns.
-- Ring = dependency depth: at least one past the parent, one past every `blocks` dependency in the same system.
-  Done subtrees sit closer to the core.
-- Each subtree owns an angular sector sized by its capacity (subtree size plus 30 % slack, rounded up to a step).
-  New children land in the slack; a sector and its later siblings move only when a capacity crosses a step.
-  The root sector is the whole circle, so slack running out there rebalances the whole sun.
-- Siblings in graph JSON order (the contract has no creation time). Where a sun or subtree starts its children
-  (and so where its slack sits) comes from a hash of its ID; a hash of the issue ID also offsets every node.
-- Decisions orbit the node they govern: their parent, else the node they are `related` to, else the node they
-  block.
-- Every change animates from where nodes were. The view sends only the positions it changed, with
-  `PATCH /api/layout`, and applies every `event: layout` as it comes (aim-fal.21): a node an agent places through
-  the core's MCP server moves there in an open view, and the view never writes its older position back. A node is
-  pinned only when dragged or placed (a dragged sun takes its system along). "Tidy subtree" in the details panel
-  drops the pins below a node.
+- A new node gets a spot beside its parent from the core within moments (`auto`, contract section 2). Until then the
+  view draws it beside its parent, or the node it governs, at an angle from a hash of its ID, and never stores that.
+- Every change animates from where nodes were. The view sends only what it changed, with `PATCH /api/layout`, and
+  applies every `event: layout` as it comes: a node an agent places moves there in an open view, and the view never
+  writes its older position back. Dragging a node places it (`pinned`, no longer `auto`); nothing comes along.
 
 Each view (everything, a repo, an idea) reopens where it was left: the camera goes to the core per view
 (`/api/camera`) when it comes to rest and when the page hides, and comes back on load; a view never opened starts
