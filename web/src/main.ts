@@ -1,13 +1,13 @@
 import { dropHighlight, dropHighlights, fetchCamera, fetchGraphText, fetchHighlights, fetchLayout, fetchSections, fetchWorkspace, type LayoutEvent, putCamera, watchEvents } from "./api";
 import type { Graph } from "./types";
-import { Camera } from "./camera";
+import { Camera, type ViewRect } from "./camera";
 import { Card } from "./card";
 import { Host } from "./host";
 import { Minimap } from "./minimap";
 import { buildModel } from "./model";
 import { Panel } from "./panel";
 import { readParams, writeParams, type ViewParams } from "./params";
-import { decisionKey, edgeBandAt, edgeEndAt, hitTest, quietKey, render, renderOverlay, type RenderState } from "./render";
+import { decisionKey, edgeBandAt, edgeEndAt, frameBandAt, hitTest, quietKey, render, renderOverlay, worldHalfSize, type RenderState } from "./render";
 import { Scene } from "./scene";
 import { SessionControls } from "./session-controls";
 import { BackgroundGrid } from "./background";
@@ -86,11 +86,10 @@ const host = new Host({
     updateNotes();
   },
   focus(nodeId) {
-    focusOn(nodeId);
     params.focus = nodeId;
     writeParams(params);
-    // A fly-to to a node opens it (aim-fal.50); focusOn frames its subtree around it.
-    if (scene.model?.nodes.has(nodeId)) openPanel(nodeId);
+    // The same fly-to as everywhere (Anders, on aim-fal.50: "Yup. Same flying"): the panel opens on arrival.
+    flyTo(nodeId);
   },
   theme(mode) {
     hostTheme = mode;
@@ -129,8 +128,7 @@ const panel = new Panel(document.getElementById("panel")!, host, controls, {
 // frames the target.
 const notes = new Notes(document.getElementById("notes")!, {
   go(t) {
-    cam.frame(t.box.x0, t.box.y0, t.box.x1, t.box.y1, false, 1.5);
-    invalidate();
+    flyToArea(t.box);
   },
   end(key) {
     if (state.attention!.end(key, performance.now())) wakeOverlay();
@@ -155,15 +153,56 @@ const search = new Search(document.getElementById("search") as HTMLInputElement,
   },
 });
 
-/** Fly to a node and open it (aim-fal.50): selected, its side panel open as if More was pressed on its card, and a
- *  pulse once the camera is about there. Every move to a node goes this way: a search pick, a node picked in the side
- *  panel, a band on the canvas edge, an edge end (aim-fal.51). */
+/** Fly to a node and open it (aim-fal.50): once the camera is there it is selected, its side panel opens as if More
+ *  was pressed on its card, and it pulses. Every move to a node goes this way: a search pick, a node picked in the side
+ *  panel, the host focus, a band on the canvas edge, an edge end (aim-fal.51). */
 function flyTo(id: string): void {
-  if (!scene.model?.nodes.has(id)) return;
-  openPanel(id);
-  centreOn(id);
-  state.pulse = { id, start: performance.now() + 400 };
+  const m = scene.model?.nodes.get(id);
+  if (!m) return;
+  // An open card would ride along with its node; it closes. A side panel already open stays on its node till then.
+  if (!panelOpen) select(undefined);
+  const p = scene.target(id);
+  // The panel that opens on arrival covers the right of the canvas: the node lands in the middle of the rest, small
+  // enough to fit there.
+  const view = viewRect(true);
+  const { hw, hh } = worldHalfSize(m);
+  const fit = cam.fitZoom(p.x - hw / FLY_NODE_SHARE, p.y - hh / FLY_NODE_SHARE, p.x + hw / FLY_NODE_SHARE, p.y + hh / FLY_NODE_SHARE, view, 0, FLY_MAX_K);
+  const k = Math.min(Math.max(cam.k, FLY_MIN_K), fit);
+  cam.moveTo(p.x, p.y, k, {
+    view,
+    done() {
+      if (!scene.model?.nodes.has(id)) return;
+      openPanel(id);
+      state.pulse = { id, start: performance.now() };
+      invalidate();
+    },
+  });
   invalidate();
+}
+
+/** The zoom a fly-to to a node keeps when it can: at least FLY_MIN_K, but never so close that the node takes more than
+ *  FLY_NODE_SHARE of the width or height left beside the side panel, nor closer than FLY_MAX_K. */
+const FLY_MIN_K = 0.8;
+const FLY_MAX_K = 2;
+const FLY_NODE_SHARE = 0.5;
+
+/** Fly to an area (a highlight, a placer frame) and frame it, beside the side panel when it is open; it opens
+ *  nothing (Anders, on aim-fal.50). */
+function flyToArea(b: { x0: number; y0: number; x1: number; y1: number }): void {
+  cam.frame(b.x0, b.y0, b.x1, b.y1, false, 1.5, viewRect(panelOpen && !!state.selected));
+  invalidate();
+}
+
+/** The part of the canvas that shows the graph: all of it, or with `panel` the part left of the side panel (its
+ *  width and margins as in style.css, so it holds before the panel opens). On a narrow screen the panel covers
+ *  nearly all; then the whole canvas. */
+function viewRect(panel: boolean): ViewRect {
+  const whole = cam.whole;
+  if (!panel) return whole;
+  const el = document.getElementById("panel")!;
+  const left = el.hidden ? cam.width - Math.min(380, window.innerWidth - 20) - 10 : el.getBoundingClientRect().left;
+  const x1 = left - 10;
+  return x1 >= 240 ? { ...whole, x1 } : whole;
 }
 
 function openPanel(id: string): void {
@@ -241,11 +280,6 @@ function openCard(id: string | undefined): void {
   panelOpen = false;
   select(id);
   refreshPanel();
-}
-
-function centreOn(id: string): void {
-  const p = scene.target(id);
-  cam.moveTo(p.x, p.y, Math.max(cam.k, 0.8));
 }
 
 /** Centre on a node and frame it with its subtree and decisions. */
@@ -483,8 +517,9 @@ const pointers = new Map<number, { x: number; y: number }>();
 // A drag pans, wherever it starts: on a node too (aim-fal.24, nodes are the agents' to place). `id` is the node under
 // the press, selected when the press ends without moving.
 // `fly` is the node a press flies to when it ends without moving: on its band at the canvas edge (aim-fal.50), or on the
-// knob of an edge end at the near node (aim-fal.51).
-let gesture: { kind: "pan" | "pinch"; id?: string; fly?: string; moved: boolean; startX: number; startY: number; dist?: number } | undefined;
+// knob of an edge end at the selected node (aim-fal.51). `area` is the placer frame a press on its band flies to.
+type Area = { x0: number; y0: number; x1: number; y1: number };
+let gesture: { kind: "pan" | "pinch"; id?: string; fly?: string; area?: Area; moved: boolean; startX: number; startY: number; dist?: number } | undefined;
 // With the space bar held, moving the mouse pans without a button (as in drawing apps; aim-fal.24).
 let spaceHeld = false;
 let lastMove: { x: number; y: number } | undefined;
@@ -505,8 +540,9 @@ canvas.addEventListener("pointerdown", (e) => {
     return;
   }
   const fly = edgeBandAt(scene, cam, state, p.x, p.y) ?? edgeEndAt(scene, cam, state, p.x, p.y)?.far;
-  const id = fly ? undefined : hitTest(scene, cam, p.x, p.y);
-  gesture = { kind: "pan", id, fly, moved: false, startX: p.x, startY: p.y };
+  const area = fly ? undefined : frameBandAt(cam, state, p.x, p.y, performance.now())?.box;
+  const id = fly || area ? undefined : hitTest(scene, cam, p.x, p.y);
+  gesture = { kind: "pan", id, fly, area, moved: false, startX: p.x, startY: p.y };
 });
 
 canvas.addEventListener("pointermove", (e) => {
@@ -523,14 +559,15 @@ canvas.addEventListener("pointermove", (e) => {
     }
     const band = edgeBandAt(scene, cam, state, p.x, p.y);
     const end = band ? undefined : edgeEndAt(scene, cam, state, p.x, p.y);
-    // Over a knob its node stays hovered, so its edges and knobs stay.
-    const h = band ? undefined : end ? end.node : hitTest(scene, cam, p.x, p.y);
+    const frameBand = band || end ? undefined : frameBandAt(cam, state, p.x, p.y, performance.now())?.key;
+    const h = band || end || frameBand ? undefined : hitTest(scene, cam, p.x, p.y);
     const endKey = end && `${end.node} ${end.far}`;
     const hovEnd = state.hoveredEnd && `${state.hoveredEnd.node} ${state.hoveredEnd.far}`;
-    if (h !== state.hovered || band !== state.hoveredBand || endKey !== hovEnd) {
+    if (h !== state.hovered || band !== state.hoveredBand || endKey !== hovEnd || frameBand !== state.hoveredFrame) {
       state.hovered = h;
       state.hoveredBand = band;
       state.hoveredEnd = end && { node: end.node, far: end.far };
+      state.hoveredFrame = frameBand;
       canvas.style.cursor = cursorAt();
       invalidate();
     }
@@ -561,13 +598,15 @@ const endPointer = (e: PointerEvent) => {
     return;
   }
   lastGestureMoved = gesture.moved;
-  lastGestureFly = !!gesture.fly;
-  if (!gesture.moved && gesture.fly) {
-    // Its node comes into view and the band goes; the camera moves away from the knob.
+  lastGestureFly = !!(gesture.fly || gesture.area);
+  if (!gesture.moved && (gesture.fly || gesture.area)) {
+    // Its node or frame comes into view and the band goes; the camera moves away from the knob.
     state.hoveredBand = undefined;
     state.hoveredEnd = undefined;
+    state.hoveredFrame = undefined;
     state.hovered = undefined;
-    flyTo(gesture.fly);
+    if (gesture.fly) flyTo(gesture.fly);
+    else flyToArea(gesture.area!);
   }
   else if (!gesture.moved && markerOn) void annotate(gesture.startX, gesture.startY, gesture.id);
   else if (!gesture.moved) openCard(gesture.id);
@@ -661,10 +700,11 @@ function forgetRecovered(list: Session[]): void {
 canvas.addEventListener("pointercancel", endPointer);
 canvas.addEventListener("pointerleave", () => {
   lastMove = undefined;
-  if ((state.hovered || state.hoveredBand || state.hoveredEnd) && !gesture) {
+  if ((state.hovered || state.hoveredBand || state.hoveredEnd || state.hoveredFrame) && !gesture) {
     state.hovered = undefined;
     state.hoveredBand = undefined;
     state.hoveredEnd = undefined;
+    state.hoveredFrame = undefined;
     invalidate();
   }
 });
@@ -686,7 +726,7 @@ canvas.addEventListener(
 );
 
 function cursorAt(): string {
-  return (state.hovered || state.hoveredBand) && !spaceHeld ? "pointer" : "grab";
+  return (state.hovered || state.hoveredBand || state.hoveredEnd || state.hoveredFrame) && !spaceHeld ? "pointer" : "grab";
 }
 
 /** Typing goes to text fields as it is; everywhere else keys steer the view. */

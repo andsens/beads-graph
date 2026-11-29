@@ -30,6 +30,8 @@ export interface RenderState {
   quiet?: (key: string) => boolean;
   /** The node whose band on the canvas edge is under the pointer: a click flies there (aim-fal.50). */
   hoveredBand?: string;
+  /** The placer frame (`p:<agent>`) whose band on the canvas edge is under the pointer: a click flies there. */
+  hoveredFrame?: string;
   /** The edge end under the pointer (aim-fal.51): its knob at `node` grows and names `far`, where a click flies. */
   hoveredEnd?: { node: string; far: string };
 }
@@ -54,6 +56,19 @@ export function labelRow(r: number, big = false): { top: number; bottom: number 
 
 function screenRadius(m: ModelNode, cam: Camera): number {
   return Math.max(2, nodeRadius(m) * cam.k);
+}
+
+/** Half the width and height of a node in layout units, as drawn with its title readable: its box, or the diamond of
+ *  a decision. */
+export function worldHalfSize(m: ModelNode): { hw: number; hh: number } {
+  if (!isBox(m)) {
+    const d = nodeRadius(m) * 1.25;
+    return { hw: d, hh: d };
+  }
+  // At a zoom where the title shows, the box scales with the zoom.
+  const k = 100;
+  const b = boxAt(m, k);
+  return { hw: b.hw / k, hh: b.hh / k };
 }
 
 /** The box of a work node (aim-fal.25); none for a decision, which is a diamond. */
@@ -495,12 +510,15 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
       return true;
     };
     // A frame out of view: the edge band points at it, like activity, fading with the frame.
-    const off = (s: Point, strength: number) =>
+    // The band of a placer frame under the pointer stands out as a node band does: a click flies there.
+    const off = (s: Point, strength: number, key: string) => {
+      const hover = key === st.hoveredFrame;
       drawEdgeBand(ctx, cam.width, cam.height, perimeterAt(cam.width, cam.height, s), pal.attention, {
-        alpha: 0.45 * strength,
-        half: 100,
-        across: 10,
+        alpha: Math.min(1, 0.45 * strength + (hover ? 0.4 : 0)),
+        half: FRAME_BAND_HALF,
+        across: 10 * (hover ? 2.2 : 1),
       });
+    };
     if (st.attention.draw(ctx, scene, cam, pal, all, now, outline, off)) fast = true;
   }
 
@@ -671,16 +689,34 @@ export const BAND_HIT = 22;
 /** The node whose edge band is under screen point (sx, sy), if any: the band whose centre lies nearest along the
  *  edge, within its reach (aim-fal.50). */
 export function edgeBandAt(scene: Scene, cam: Camera, st: RenderState, sx: number, sy: number): string | undefined {
+  return bandAt(cam, sx, sy, edgePulses(scene, cam, st));
+}
+
+/** How far along the canvas edge either way the band towards a frame out of view reaches. */
+const FRAME_BAND_HALF = 100;
+
+/** The placer frame whose band on the canvas edge is under screen point (sx, sy), if any (aim-fal.50): its key and the
+ *  box a click flies to. */
+export function frameBandAt(cam: Camera, st: RenderState, sx: number, sy: number, now: number): { key: string; box: { x0: number; y0: number; x1: number; y1: number } } | undefined {
+  if (!st.attention) return undefined;
+  const frames = st.attention.framesOut(cam, now);
+  const key = bandAt(cam, sx, sy, frames.map((f) => ({ id: f.key, u: perimeterAt(cam.width, cam.height, f.at), half: FRAME_BAND_HALF })));
+  return frames.find((f) => f.key === key);
+}
+
+/** Of `bands` on the canvas edge, the one under screen point (sx, sy): the one whose centre lies nearest along the
+ *  edge, within its reach. */
+function bandAt(cam: Camera, sx: number, sy: number, bands: { id: string; u: number; half: number }[]): string | undefined {
   const { width: w, height: h } = cam;
   const dTop = sy, dRight = w - sx, dBottom = h - sy, dLeft = sx;
   const d = Math.min(dTop, dRight, dBottom, dLeft);
-  if (d < 0 || d > BAND_HIT) return undefined;
+  if (d < 0 || d > BAND_HIT || !bands.length) return undefined;
   // The point projected onto its nearest side, as a perimeter position (clockwise from the top-left corner).
   const u = d === dTop ? sx : d === dRight ? w + sy : d === dBottom ? w + h + (w - sx) : 2 * w + h + (h - sy);
   const P = 2 * (w + h);
   let best: string | undefined;
   let bestD = Infinity;
-  for (const b of edgePulses(scene, cam, st)) {
+  for (const b of bands) {
     const along = Math.min(Math.abs(u - b.u), P - Math.abs(u - b.u));
     if (along <= b.half && along < bestD) {
       best = b.id;
@@ -1001,7 +1037,7 @@ function isFocused(st: { selected?: string; hovered?: string }, id: string): boo
   return st.selected === id || st.hovered === id;
 }
 
-// Edge ends (aim-fal.51): at the hovered or selected node, a knob on each of its edges where the edge meets it; a
+// Edge ends (aim-fal.51): at the selected node, a knob on each of its edges where the edge meets it; a
 // click on one flies to the node at the other end of that edge.
 
 /** Knob radius at rest and under the pointer, how far it takes clicks, and how far out along the edge its centre
@@ -1024,9 +1060,10 @@ export interface EdgeEnd {
   uy: number;
 }
 
-/** The nodes that show knobs: selected, hovered, and the one whose knob is under the pointer. */
+/** The nodes that show knobs: the selected one only, so they stay put while the pointer moves to them (Anders, on
+ *  aim-fal.51: "You have to select the node first!"). */
 function knobNodes(st: RenderState): string[] {
-  return [...new Set([st.selected, st.hovered, st.hoveredEnd?.node].filter((x): x is string => !!x))];
+  return st.selected ? [st.selected] : [];
 }
 
 /** The ends of the edges drawn at node `id`, one per node at the other end, for the knobs. */

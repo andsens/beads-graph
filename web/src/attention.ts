@@ -245,6 +245,18 @@ export class Attention {
     return this.frames.size === 0 && this.rings.size === 0 && this.highlights.size === 0;
   }
 
+  /** The placer frames out of view, whose bands on the canvas edge fly to them on a click (Anders, on aim-fal.50):
+   *  the key `p:<agent>`, the screen point the band points at, and the box the frame glides to. */
+  framesOut(cam: Camera, now: number): { key: string; at: Point; box: Box }[] {
+    const out: { key: string; at: Point; box: Box }[] = [];
+    for (const [agent, f] of this.frames) {
+      if (this.strength(agent, f, now) <= 0) continue;
+      const s = frameOnScreen(cam, current(f, now));
+      if (s.out) out.push({ key: `p:${agent}`, at: { x: s.cx, y: s.cy }, box: f.to });
+    }
+    return out;
+  }
+
   /** Draws the frames and rings, and hands each frame out of view to `offscreen` (screen point, strength).
    *  Answers whether anything still animates; a held frame of a running placer is drawn again only with the scene. */
   draw(
@@ -256,7 +268,9 @@ export class Attention {
     now: number,
     /** Starts a path round node `id` at screen point `c`, its outline grown by `grow` pixels; false when unknown. */
     outline: (id: string, c: Point, grow: number) => boolean,
-    offscreen: (at: Point, strength: number) => void,
+    /** A frame out of view: the screen point its band points at, how strongly, and its key (`p:<agent>` for a placer
+     *  frame, else the highlight). */
+    offscreen: (at: Point, strength: number, key: string) => void,
   ): boolean {
     let animating = false;
     for (const [agent, f] of this.frames) {
@@ -266,14 +280,9 @@ export class Attention {
         continue;
       }
       if (this.changing(agent, f, now)) animating = true;
-      const b = current(f, now);
-      const a = cam.toScreen({ x: b.x0, y: b.y0 });
-      const z = cam.toScreen({ x: b.x1, y: b.y1 });
-      // At least a small square on screen, so a frame round one node at a low zoom still reads as one.
-      const cx = (a.x + z.x) / 2, cy = (a.y + z.y) / 2;
-      const hw = Math.max(18, (z.x - a.x) / 2), hh = Math.max(18, (z.y - a.y) / 2);
-      if (cx + hw < 0 || cy + hh < 0 || cx - hw > cam.width || cy - hh > cam.height) {
-        offscreen({ x: cx, y: cy }, strength);
+      const { cx, cy, hw, hh, out } = frameOnScreen(cam, current(f, now));
+      if (out) {
+        offscreen({ x: cx, y: cy }, strength, `p:${agent}`);
         continue;
       }
       drawFrame(ctx, cx - hw, cy - hh, 2 * hw, 2 * hh, label(agent, sessions), pal.attention, pal.bg, strength);
@@ -292,7 +301,7 @@ export class Attention {
       const cx = (a.x + z.x) / 2, cy = (a.y + z.y) / 2;
       const hw = Math.max(18, (z.x - a.x) / 2) + grow, hh = Math.max(18, (z.y - a.y) / 2) + grow;
       if (cx + hw < 0 || cy + hh < 0 || cx - hw > cam.width || cy - hh > cam.height) {
-        offscreen({ x: cx, y: cy }, strength);
+        offscreen({ x: cx, y: cy }, strength, key);
         continue;
       }
       const tag = h.label ? `${h.from ?? speaker(h.agent, sessions)}: ${h.label}` : (h.from ?? speaker(h.agent, sessions));
@@ -330,6 +339,16 @@ function offscreen(cam: Camera, b: Box): boolean {
 function speaker(agent: string, sessions: Session[]): string {
   const s = sessions.find((x) => x.id === agent);
   return s?.nodeId ? `agent on ${s.nodeId}` : "an agent";
+}
+
+/** A frame on screen: its centre and half sizes, at least a small square so a frame round one node at a low zoom
+ *  still reads as one, and whether it lies wholly out of view. */
+function frameOnScreen(cam: Camera, b: Box): { cx: number; cy: number; hw: number; hh: number; out: boolean } {
+  const a = cam.toScreen({ x: b.x0, y: b.y0 });
+  const z = cam.toScreen({ x: b.x1, y: b.y1 });
+  const cx = (a.x + z.x) / 2, cy = (a.y + z.y) / 2;
+  const hw = Math.max(18, (z.x - a.x) / 2), hh = Math.max(18, (z.y - a.y) / 2);
+  return { cx, cy, hw, hh, out: cx + hw < 0 || cy + hh < 0 || cx - hw > cam.width || cy - hh > cam.height };
 }
 
 function current(f: Frame, now: number): Box {

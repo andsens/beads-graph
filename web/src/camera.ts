@@ -1,5 +1,23 @@
 import type { Point } from "./layout";
 
+/** The part of the canvas a move is for, in CSS pixels: all of it, unless something covers a side, as the side panel
+ *  covers the right (aim-fal.50). */
+export interface ViewRect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export interface MoveOptions {
+  /** Jump instead of flying. */
+  instant?: boolean;
+  /** Where on the canvas the target lands, centred; the whole canvas by default. */
+  view?: ViewRect;
+  /** Called once the flight ends, or when a pan or zoom of the user stops it; not when another move replaces it. */
+  done?: () => void;
+}
+
 /** World to screen: s = (w - c) * k + size / 2, in CSS pixels. */
 export class Camera {
   x = 0;
@@ -7,7 +25,7 @@ export class Camera {
   k = 1;
   width = 1;
   height = 1;
-  private anim?: { path: FlyPath; start: number; dur: number };
+  private anim?: { path: FlyPath; start: number; dur: number; done?: () => void };
 
   toScreen(p: Point): Point {
     return { x: (p.x - this.x) * this.k + this.width / 2, y: (p.y - this.y) * this.k + this.height / 2 };
@@ -18,13 +36,13 @@ export class Camera {
   }
 
   panBy(dx: number, dy: number): void {
-    this.anim = undefined;
+    this.interrupt();
     this.x -= dx / this.k;
     this.y -= dy / this.k;
   }
 
   zoomAt(sx: number, sy: number, factor: number): void {
-    this.anim = undefined;
+    this.interrupt();
     const before = this.toWorld(sx, sy);
     this.k = clampZoom(this.k * factor);
     const after = this.toWorld(sx, sy);
@@ -32,26 +50,51 @@ export class Camera {
     this.y += before.y - after.y;
   }
 
-  /** Frame the box [x0,y0]-[x1,y1], animated unless instant. */
-  frame(x0: number, y0: number, x1: number, y1: number, instant = false, maxK = 2): void {
-    const pad = 40;
-    const k = clampZoom(Math.min((this.width - 2 * pad) / Math.max(x1 - x0, 1), (this.height - 2 * pad) / Math.max(y1 - y0, 1), maxK));
-    this.moveTo((x0 + x1) / 2, (y0 + y1) / 2, k, instant);
+  /** The user takes the camera: a flight stops where it is, and what waited for its end happens now. */
+  private interrupt(): void {
+    const done = this.anim?.done;
+    this.anim = undefined;
+    done?.();
   }
 
-  /** Fly to (x, y) at zoom k (aim-fal.50), unless instant: out partway, across, back in, longer the farther. */
-  moveTo(x: number, y: number, k: number, instant = false): void {
+  /** The whole canvas, as a view rect. */
+  get whole(): ViewRect {
+    return { x0: 0, y0: 0, x1: this.width, y1: this.height };
+  }
+
+  /** The zoom that fits the box [x0,y0]-[x1,y1] into `view` with `pad` pixels round it, at most maxK. */
+  fitZoom(x0: number, y0: number, x1: number, y1: number, view = this.whole, pad = 40, maxK = 2): number {
+    const vw = view.x1 - view.x0, vh = view.y1 - view.y0;
+    return clampZoom(Math.min((vw - 2 * pad) / Math.max(x1 - x0, 1), (vh - 2 * pad) / Math.max(y1 - y0, 1), maxK));
+  }
+
+  /** Frame the box [x0,y0]-[x1,y1] in `view` (the whole canvas by default), animated unless instant. */
+  frame(x0: number, y0: number, x1: number, y1: number, instant = false, maxK = 2, view?: ViewRect): void {
+    const k = this.fitZoom(x0, y0, x1, y1, view, 40, maxK);
+    this.moveTo((x0 + x1) / 2, (y0 + y1) / 2, k, { instant, view });
+  }
+
+  /** Fly to (x, y) at zoom k (aim-fal.50), unless instant: out partway, across, back in, longer the farther. The point
+   *  lands in the centre of `view`. */
+  moveTo(x: number, y: number, k: number, opts: MoveOptions | boolean = {}): void {
+    const { instant = false, view, done } = typeof opts === "boolean" ? { instant: opts } : opts;
+    // The camera centre that puts (x, y) in the middle of the view rect.
+    if (view) {
+      x -= ((view.x0 + view.x1) / 2 - this.width / 2) / k;
+      y -= ((view.y0 + view.y1) / 2 - this.height / 2) / k;
+    }
     if (instant) {
       this.anim = undefined;
       this.x = x;
       this.y = y;
       this.k = k;
+      done?.();
       return;
     }
     // The path works in view widths (world units across the screen), so the zoom out scales with the screen too.
     const w = Math.min(this.width, this.height);
     const path = flyPath([this.x, this.y, w / this.k], [x, y, w / k]);
-    this.anim = { path, start: performance.now(), dur: flyDuration(path.S) };
+    this.anim = { path, start: performance.now(), dur: flyDuration(path.S), done };
   }
 
   /** Advances an animated move; true while one runs. */
@@ -63,7 +106,10 @@ export class Camera {
     this.x = x;
     this.y = y;
     this.k = Math.min(this.width, this.height) / w;
-    if (t >= 1) this.anim = undefined;
+    if (t >= 1) {
+      this.anim = undefined;
+      a.done?.();
+    }
     return true;
   }
 }
