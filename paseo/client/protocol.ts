@@ -29,7 +29,12 @@ const ViewMessageSchema = z.discriminatedUnion("type", [
     sessionId: z.string().min(1),
     text: z.string().min(1),
   }),
-  z.object({ type: z.literal("reorder"), scope: z.string().min(1) }),
+  z.object({
+    type: z.literal("reorder"),
+    scope: z.string().min(1),
+    level: z.enum(["all", "areas"]).optional(),
+    steering: z.string().optional(),
+  }),
   AnswerSchema.extend({ type: z.literal("answer") }),
 ]);
 export type ViewMessage = z.infer<typeof ViewMessageSchema>;

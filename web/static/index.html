@@ -36,6 +36,12 @@
 <form id="reorder-menu" hidden>
   <div class="title">Reorder the layout of</div>
   <div id="reorder-scopes"></div>
+  <div class="title">Level</div>
+  <div id="reorder-levels">
+    <label><input type="radio" name="level" value="all" checked> All nodes</label>
+    <label title="Projects move whole; nothing inside them is rearranged"><input type="radio" name="level" value="areas"> Only areas</label>
+  </div>
+  <textarea id="reorder-steering" rows="3" placeholder="Steering for the placer (optional)"></textarea>
   <div class="actions"><button type="submit">Start</button> <button type="button" id="reorder-cancel" class="secondary">Cancel</button></div>
 </form>
 <div id="legend" hidden>

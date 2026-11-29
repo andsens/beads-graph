@@ -8,6 +8,12 @@ import {
   parseViewMessage,
 } from "./protocol";
 
+/** What a reorder carries besides its scope (aim-fal.59): its level and the user's steering. */
+export interface ReorderOptions {
+  level?: "all" | "areas";
+  steering?: string;
+}
+
 export interface HostBridgeOptions {
   /** Posts a message to the embedded view. */
   post(message: Envelope<HostMessage>): void;
@@ -17,7 +23,7 @@ export interface HostBridgeOptions {
   startSession(nodeId: string): Promise<unknown>;
   sendMessage(sessionId: string, text: string): Promise<unknown>;
   /** Starts a placer that reorders the layout of a scope (contract section 4). */
-  reorder(scope: string): Promise<unknown>;
+  reorder(scope: string, options?: ReorderOptions): Promise<unknown>;
   /** Answers a pending question or permission of a session (aim-fal.53). */
   answer(answer: Answer): Promise<unknown>;
   onError?(error: unknown): void;
@@ -84,7 +90,7 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
           }
           return;
         case "reorder":
-          if (offers("reorder")) options.reorder(message.scope).catch(fail);
+          if (offers("reorder")) options.reorder(message.scope, { level: message.level, steering: message.steering }).catch(fail);
           return;
         case "answer":
           if (offers("answer")) {

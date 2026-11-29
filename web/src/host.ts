@@ -50,9 +50,14 @@ export class Host {
     if (this.can("answer")) this.post("answer", { ...answer });
   }
 
-  /** Ask the host for an agent that reorders the layout of a scope (`everything`, `repo:…`, `idea:…`). */
-  reorder(scope: string): void {
-    if (this.can("reorder")) this.post("reorder", { scope });
+  /**
+   * Ask the host for an agent that reorders the layout of a scope (`everything`, `repo:…`, `idea:…`), at a level
+   * (`all` nodes or only `areas`), with optional steering text for it (aim-fal.59).
+   */
+  reorder(scope: string, level: "all" | "areas", steering: string): void {
+    if (!this.can("reorder")) return;
+    const text = steering.trim();
+    this.post("reorder", text ? { scope, level, steering: text } : { scope, level });
   }
 
   private post(type: string, fields: Record<string, unknown>): void {

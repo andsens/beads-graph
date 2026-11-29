@@ -47,11 +47,11 @@ export function useHostBridge(config: HostBridgeConfig) {
       },
       sendMessage: (sessionId, text) => sendMessage({ sessionId, text }),
       answer: (input) => answer(input),
-      reorder: async (scope) => {
+      reorder: async (scope, options) => {
         const where = latest.current.startIn;
         if (!where) return;
         // The placer shows up in Paseo; the view moves its nodes as they are placed.
-        await reorder({ scope, ...where });
+        await reorder({ scope, ...options, ...where });
       },
       onError: (error) => latest.current.onError?.(error),
     });

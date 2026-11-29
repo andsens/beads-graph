@@ -8,7 +8,7 @@ import {
 import { homedir, hostname } from "node:os";
 import { answerPrompt, followSessions, sendMessage, startSession, watchAgents } from "./server/bridge";
 import { DEFAULT_BINARY } from "./server/default-binary";
-import { Placers, followPlacement } from "./server/placer";
+import { Placers, followPlacement, readStandingRules } from "./server/placer";
 import { ICON_BATCH, followIcons } from "./server/icons";
 import { repoFromRemote } from "./server/repo";
 import { skillInstructions } from "./server/skill";
@@ -21,6 +21,7 @@ import {
   answerRpc,
   bridgeSettings,
   reorderRpc,
+  rulesStatusRpc,
   sendMessageRpc,
   sessionsSubscription,
   startSessionRpc,
@@ -38,7 +39,7 @@ export default function contribute(server: PluginServerContext) {
   // The daemon gives handlers and hooks one Paseo client per connection; the placement follower,
   // which runs outside any handler, uses the latest one seen.
   let latest: PaseoApi | null = null;
-  const placers = new Placers();
+  const placers = new Placers(log);
 
   server.handle(sessionsSubscription, (_input, { paseo, push, signal }) => {
     latest = paseo;
@@ -185,13 +186,24 @@ export default function contribute(server: PluginServerContext) {
     return { url: await coreBase() };
   });
 
-  server.handle(reorderRpc, async ({ scope, workspaceId, cwd }, context) => {
+  server.handle(reorderRpc, async ({ scope, level, steering, workspaceId, cwd }, context) => {
     latest = context.paseo;
     const state = await settings.read();
     if (state.status !== "ready") throw new Error(`beads-graph settings: ${state.error}`);
     await coreBase();
-    const sessionId = await placers.dispatch(context.paseo, state.values, { kind: "reorder", scope }, { workspaceId, cwd });
+    const job = { kind: "reorder" as const, scope, level, steering };
+    const sessionId = await placers.dispatch(context.paseo, state.values, job, { workspaceId, cwd });
     return { sessionId };
+  });
+
+  // The settings screen shows whether the standing rules file reads (aim-fal.59); the path may be
+  // one not saved yet.
+  server.handle(rulesStatusRpc, async ({ path }) => {
+    if (!path.trim()) return { ok: true, message: "" };
+    const read = await readStandingRules(path);
+    if (read.text === null) return { ok: false, message: read.problem ?? "" };
+    const lines = read.text.split("\n").length;
+    return { ok: true, message: `Read: ${lines} ${lines === 1 ? "line" : "lines"}. Placers started from now on get them.` };
   });
 
   // Every interactive agent gets the skill for filing issues (skills/filing-issues/SKILL.md), unless

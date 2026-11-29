@@ -343,14 +343,22 @@ and stops with it.
 | `open-session` | `sessionId` | Show this session in the host. |
 | `start-session` | `nodeId` | Start a session working on this node. The host decides how (which agent, which workspace). |
 | `send-message` | `sessionId`, `text` | Send this text to the session (steering, without leaving the view). |
-| `reorder` | `scope`: `everything`, `repo:<owner>/<name>` or `idea:<id>` (the names of section 2's cameras) | Start an agent that lays out that scope again through the MCP server (section 6). The host decides how, as for `start-session`. |
+| `reorder` | `scope`: `everything`, `repo:<owner>/<name>` or `idea:<id>` (the names of section 2's cameras); optional `level`: `all` (the default) or `areas`; optional `steering`: text | Start an agent that lays out that scope again through the MCP server (section 6). The host decides how, as for `start-session`. At `areas`, projects and roots without children move whole and nothing inside them is rearranged (as the push of section 2). `steering` goes into the agent's prompt (aim-fal.59). |
 | `answer` | `sessionId`, `promptId` (a prompt's `id`), `behavior`: `allow` or `deny`; optional `answers`: question text to answer (an option label, the picked labels joined by `, ` for a multiple choice, or the typed text), optional `actionId` (an action's `id`) | Answer what the session asks (aim-fal.53). Paseo: the agent's `respondToPermission` (@getpaseo/client 0.18.0), with `answers` as `updatedInput.answers` and `actionId` as `selectedActionId`; the daemon's Claude provider refuses a question allowed without answers and keeps it pending. A refusal shows in the host. |
 
 The view sends only types the host listed in `capabilities`.
 
 Reorder (Anders, C, 2026-11-29): the view's Reorder control offers its scopes as options, the current view first and
 chosen by default, then the selected node with its descendants (`idea:<selected>`), then `everything`, without
-repeats; Start sends `reorder` with the one chosen.
+repeats; Start sends `reorder` with the one chosen. Below the scopes (aim-fal.59, Anders, 2026-11-30): the level, All
+nodes (chosen by default) or Only areas, and a text field for steering, sent when not blank.
+
+Standing rules (aim-fal.59, Anders, 2026-11-30): a host setting names a text file with the user's arranging
+preferences in free text, a file so they can sync. The host reads it whenever it starts a placer (placements and
+reorders, not icon agents) and puts the text in the prompt; empty, missing or unreadable, the placer runs without
+rules and the host says so. Standing rules and steering rank above the scheme catalogue and the re-layout
+threshold of the MCP instructions (section 6), within the job's scope and level; the placer names each rule it
+couldn't apply in its report.
 
 Icon agents (aim-fal.46): when its icon model is set (a host setting, `provider/model` of a small model, empty by
 default), the host follows the core's projects without an icon (`GET /api/icons` when it connects, 20 s after a burst

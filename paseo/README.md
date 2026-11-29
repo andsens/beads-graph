@@ -14,7 +14,7 @@ exists.
 | `client/bridge.ts` | The host side of the protocol, without the DOM |
 | `client/web.ts` | The iframe and `window` messaging (web only) |
 | `client/use-host-bridge.ts` | The bridge wired to the plugin's RPCs, for any surface that embeds the view |
-| `client/settings-screen.tsx` | Settings: new sessions, and how the view is served |
+| `client/settings-screen.tsx` | Settings: new sessions and placers (standing rules), and how the view is served |
 | `shared/view.ts` | The view RPCs (base URL, repository of a directory), screen and panel IDs |
 | `server/view-server.ts` | Starting `beads-graph serve` once, reading its `listening` line, stopping it with the plugin |
 | `server/repo.ts` | `owner/name` from a git remote |
@@ -63,13 +63,23 @@ first view URL it serves), it follows the core's unplaced nodes (`GET api/placem
 `event: placement`) and starts one placer agent per batch, labelled `beads-graph.placer`, in the
 br workspace's directory, with `autoArchive`; a batch that comes while the last placer still runs
 is skipped, and the core announces what is still unplaced again later. The view's Reorder sends
-`reorder` with a scope; the plugin starts a placer for it where the view would start a session.
+`reorder` with a scope, a level (All nodes, or Only areas: projects move whole and nothing inside them is
+rearranged) and optional steering text; the plugin starts a placer for it where the view would start a session.
 Every launch of an agent with a node label or the placer label gets the core's MCP server as
 `beads-graph` (`agent.open.before`), at the core's current address, never stored with the agent.
 Every interactive agent also gets the skill for filing issues appended to its system prompt, unless the setting Skill for filing issues is off (`skills/README.md` says which providers pass it on). Placers and sessions open in the workspace of the graph screen they came from, else in the one
 Paseo has for the directory (`workspaces.open`, found or made once), never a new one per agent.
 Placers use the provider and mode of the settings (mode `auto` by default); without a provider nothing is placed (the
 plugin logs it).
+
+Standing rules (aim-fal.59): the setting Standing rules holds the path of a text file (`~/` for the home
+directory) with arranging preferences in free text, such as groupings, neighbours, schemes per project or
+spacing. A file so the rules can sync, through a repo for instance. The plugin reads it anew whenever it starts
+a placer, for new nodes and reorders alike, and puts its text in the placer's prompt, after the job and before
+a reorder's steering; edits apply to the next placer without a reload. The rules and the steering rank above
+the scheme catalogue and the re-layout threshold of the MCP server's instructions, within the job's scope and
+level, and a placer names in its report each rule it couldn't apply. An empty, missing or unreadable file:
+placers run without rules, the plugin logs why, and the settings screen shows it under the field.
 
 State mapping, in Paseo's own precedence: archived or closed → `done`; a pending permission →
 `waiting`; an error (lifecycle or unread) → `failed`; running, initializing or background work →

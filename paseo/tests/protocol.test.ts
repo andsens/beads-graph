@@ -152,9 +152,14 @@ describe("createHostBridge", () => {
     expect(options.reorder).not.toHaveBeenCalled();
     const offered = setup(["sessions", "reorder"]);
     offered.bridge.receive(wrap({ type: "reorder", scope: "idea:aim-fal" }));
-    expect(offered.options.reorder).toHaveBeenCalledWith("idea:aim-fal");
+    expect(offered.options.reorder).toHaveBeenCalledWith("idea:aim-fal", { level: undefined, steering: undefined });
     offered.bridge.receive(wrap({ type: "reorder", scope: "" }));
     expect(offered.options.reorder).toHaveBeenCalledTimes(1);
+    // aim-fal.59: the level and the steering go along; an unknown level is dropped with the message
+    offered.bridge.receive(wrap({ type: "reorder", scope: "everything", level: "areas", steering: "work left" }));
+    expect(offered.options.reorder).toHaveBeenLastCalledWith("everything", { level: "areas", steering: "work left" });
+    offered.bridge.receive(wrap({ type: "reorder", scope: "everything", level: "some" }));
+    expect(offered.options.reorder).toHaveBeenCalledTimes(2);
   });
 
   it("carries an answer only when it offers answering", () => {

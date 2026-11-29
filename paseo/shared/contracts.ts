@@ -105,6 +105,10 @@ export const reorderRpc = defineRpc({
   name: "layout.reorder",
   input: z.object({
     scope: z.string().min(1),
+    /** aim-fal.59: `all` (the default) may move every node; `areas` moves projects whole. */
+    level: z.enum(["all", "areas"]).optional(),
+    /** aim-fal.59: free text from the user for this reorder's placer. */
+    steering: z.string().optional(),
     workspaceId: z.string().min(1).optional(),
     cwd: z.string().min(1).optional(),
   }),
@@ -171,6 +175,20 @@ export const bridgeSettings = defineSettings({
      * default): no icon agent starts.
      */
     iconProvider: z.string().default(""),
+    /**
+     * Standing rules (aim-fal.59): the path of a text file (`~/` for the home directory) with
+     * arranging preferences that every placer gets, placements and reorders alike. A file so
+     * the rules can sync, through a repo for instance (Anders, 2026-11-30). Read on every placer
+     * start; empty, missing or unreadable: placers run without rules and the log says so.
+     */
+    rulesFile: z.string().default(""),
   }),
 });
 export type BridgeSettings = z.infer<typeof bridgeSettings.schema>;
+
+/** What the settings screen shows about the standing rules file (aim-fal.59). */
+export const rulesStatusRpc = defineRpc({
+  name: "rules.status",
+  input: z.object({ path: z.string() }),
+  output: z.object({ ok: z.boolean(), message: z.string() }),
+});

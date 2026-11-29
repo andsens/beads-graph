@@ -55,6 +55,11 @@ Keep the layout a project has and place new nodes into its scheme. Re-lay out th
 can't go in without overlaps or new crossings, or when the scheme no longer matches how the work is grouped. Where \
 possible and sensible, re-lay out only the smallest section that makes it work.
 
+Standing rules and steering. A placer's prompt may carry standing rules (the user's arranging preferences in free \
+text: groupings, neighbours, edges, schemes per project, spacing) and, for a reorder, steering. Both win over the \
+catalogue below and over the threshold for re-laying out above, within the scope and level of the job; apply what \
+you can with these tools, and name in your report each rule you couldn't apply instead of skipping it.
+
 Edges point from the issue that waits to the one it waits on: a `blocks` edge goes from the blocked issue (`from`) \
 to its blocker (`to`), a parent-child edge from the child to its parent. Work happens from `to` to `from`.
 

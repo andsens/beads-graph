@@ -1,8 +1,11 @@
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { Placers, SseParser, followPlacement, jobKey, parseScope, placerPrompt, placerTitle } from "../server/placer";
+import { type PlacerJob, Placers, SseParser, followPlacement, jobKey, parseScope, placerPrompt, placerTitle, readStandingRules } from "../server/placer";
 import { PLACER_LABEL } from "../shared/contracts";
 
-const settings = { provider: "claude/opus", modeId: "", viewUrl: "", binary: "", db: "", autoPlace: true, filingSkill: true, iconProvider: "" };
+const settings = { provider: "claude/opus", modeId: "", viewUrl: "", binary: "", db: "", autoPlace: true, filingSkill: true, iconProvider: "", rulesFile: "" };
 
 describe("parseScope", () => {
   it("takes the view's scope names", () => {
@@ -142,5 +145,78 @@ describe("icon agents (aim-fal.46)", () => {
     const stop = followIcons("http://core/", (ids) => seen.push(ids), () => {}, fetchImpl);
     await vi.waitFor(() => expect(seen).toEqual([["aim-fal"]]));
     stop();
+  });
+});
+
+describe("steering and standing rules (aim-fal.59)", () => {
+  const RULES = "Keep work and private projects apart.";
+
+  it("give placements and reorders the standing rules, ranked above the catalogue", () => {
+    const jobs: PlacerJob[] = [{ kind: "placement", ids: ["a"] }, { kind: "reorder", scope: "everything" }];
+    for (const job of jobs) {
+      const prompt = placerPrompt(job, RULES);
+      expect(prompt).toContain("Standing rules.");
+      expect(prompt).toContain("```\n" + RULES + "\n```");
+      expect(prompt).toMatch(/come before the scheme catalogue and the threshold/);
+      expect(prompt).toMatch(/name in your report each rule you couldn't apply/);
+      expect(placerPrompt(job)).not.toContain("Standing rules");
+    }
+    expect(placerPrompt({ kind: "icons", ids: ["a"] }, RULES)).not.toContain(RULES);
+  });
+
+  it("carry a reorder's steering after the rules, and fence text with backticks in it", () => {
+    const prompt = placerPrompt({ kind: "reorder", scope: "idea:aim-fal", steering: "  timeline, ```left``` to right " }, RULES);
+    expect(prompt.indexOf("Standing rules.")).toBeLessThan(prompt.indexOf("Steering for this reorder"));
+    expect(prompt).toContain("````\ntimeline, ```left``` to right\n````");
+    expect(placerPrompt({ kind: "reorder", scope: "everything", steering: "  " })).not.toContain("Steering");
+  });
+
+  it("at the level of areas move projects whole and rearrange nothing inside", () => {
+    const prompt = placerPrompt({ kind: "reorder", scope: "everything", level: "areas" });
+    expect(prompt).toContain("only areas");
+    expect(prompt).toContain("`subtree: true`");
+    expect(prompt).toContain("never a single node of a project");
+    expect(prompt).not.toContain("pick a scheme");
+    expect(placerPrompt({ kind: "reorder", scope: "everything", level: "all" })).toBe(placerPrompt({ kind: "reorder", scope: "everything" }));
+  });
+
+  it("read the rules file, with ~/ for home, and say why when they can't", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bg-rules-"));
+    const file = join(dir, "rules.md");
+    await writeFile(file, `\n${RULES}\n\n`);
+    expect(await readStandingRules(file)).toEqual({ text: RULES });
+    expect(await readStandingRules("")).toEqual({ text: null });
+    expect((await readStandingRules(join(dir, "none.md"))).problem).toMatch(/can't be read \(ENOENT\); placers run without rules/);
+    await writeFile(file, "  \n");
+    expect((await readStandingRules(file)).problem).toMatch(/is empty/);
+    expect((await readStandingRules("~/surely-no-such-file-aim-fal-59")).problem).toContain(process.env.HOME ?? "");
+  });
+
+  it("read the file anew at every placer start and log when it can't", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "bg-rules-"));
+    const file = join(dir, "rules.md");
+    await writeFile(file, "first rule");
+    const { paseo, create } = fakePaseo(() => null);
+    const logs: string[] = [];
+    const placers = new Placers((m) => logs.push(m));
+    const withRules = { ...settings, rulesFile: file };
+    await placers.dispatch(paseo, withRules, { kind: "placement", ids: ["a"] }, { cwd: "/w" });
+    await writeFile(file, "second rule");
+    await placers.dispatch(paseo, withRules, { kind: "reorder", scope: "everything", level: "areas", steering: "tight" }, { cwd: "/w" });
+    const prompts = create.mock.calls.map((c) => (c as unknown as [{ prompt: string }])[0].prompt);
+    expect(prompts[0]).toContain("first rule");
+    expect(prompts[1]).toContain("second rule");
+    expect(prompts[1]).toContain("tight");
+    expect(logs).toEqual([]);
+    await placers.dispatch(paseo, { ...settings, rulesFile: join(dir, "gone.md") }, { kind: "reorder", scope: "idea:x" }, { cwd: "/w" });
+    expect(logs).toEqual([expect.stringContaining("placers run without rules")]);
+    expect(create.mock.calls.length).toBe(3);
+  });
+
+  it("composed prompts, for the report", () => {
+    if (!process.env.SHOW_PROMPTS) return;
+    console.log(placerPrompt({ kind: "placement", ids: ["aim-1"] }, RULES));
+    console.log("\n=====\n");
+    console.log(placerPrompt({ kind: "reorder", scope: "everything", level: "areas", steering: "Shared between work and private." }, RULES));
   });
 });

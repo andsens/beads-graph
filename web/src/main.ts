@@ -908,7 +908,8 @@ async function loadDev(): Promise<void> {
 
 // --- Reorder (aim-fal.21) ---------------------------------------------------------------------------------
 // An agent lays out a scope again through the host. The scopes on offer: the current view (the default), the
-// selected node with its descendants, and everything.
+// selected node with its descendants, and everything. A level, all nodes or only areas (projects move whole), and
+// optional steering text go along (aim-fal.59).
 
 const reorderMenu = document.getElementById("reorder-menu") as HTMLFormElement;
 
@@ -949,9 +950,12 @@ document.getElementById("reorder-cancel")!.addEventListener("click", () => (reor
 reorderMenu.addEventListener("submit", (e) => {
   e.preventDefault();
   const scope = (reorderMenu.querySelector("input[name=scope]:checked") as HTMLInputElement | null)?.value;
+  const level = (reorderMenu.querySelector("input[name=level]:checked") as HTMLInputElement | null)?.value === "areas" ? "areas" : "all";
+  const steering = document.getElementById("reorder-steering") as HTMLTextAreaElement;
   reorderMenu.hidden = true;
   if (!scope) return;
-  host.reorder(scope);
+  host.reorder(scope, level, steering.value);
+  steering.value = "";
   // The agent shows up in the host; its placements move the nodes here as they land.
 });
 

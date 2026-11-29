@@ -138,6 +138,10 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
 #reorder-menu .title { font-weight: 600; }
 #reorder-menu label { display: block; cursor: pointer; }
 #reorder-menu .actions { display: flex; gap: 6px; }
+#reorder-menu textarea {
+  font: inherit; color: inherit; background: var(--bg, transparent); border: 1px solid var(--border); border-radius: 6px;
+  padding: 4px 6px; resize: vertical; min-height: 3.5em;
+}
 .sw { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 8px; vertical-align: -1px; }
 .sw.v-ready { background: var(--ready); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ready) 22%, transparent); }
 .sw.v-active { background: var(--active); }

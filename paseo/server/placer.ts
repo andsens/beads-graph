@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { type BridgeSettings, PLACER_LABEL } from "../shared/contracts";
 import { agentConfig, workspaceFor } from "./bridge";
@@ -10,7 +12,36 @@ type PaseoApi = PluginHandlerContext["paseo"];
  * announced as unplaced, or reorder the layout of a scope (`everything`, `repo:<owner>/<name>`,
  * `idea:<id>`, the names the view uses for its cameras).
  */
-export type PlacerJob = { kind: "placement"; ids: string[] } | { kind: "reorder"; scope: string } | { kind: "icons"; ids: string[] };
+export type PlacerJob =
+  | { kind: "placement"; ids: string[] }
+  | { kind: "reorder"; scope: string; level?: ReorderLevel; steering?: string }
+  | { kind: "icons"; ids: string[] };
+
+/**
+ * How deep a reorder goes (aim-fal.59): `all` may move every node of the scope; `areas` moves
+ * projects and loose roots whole, as the core pushes them (aim-fal.46), and rearranges nothing
+ * inside them.
+ */
+export type ReorderLevel = "all" | "areas";
+
+/**
+ * The standing rules of the settings (aim-fal.59): the text of the file `rulesFile` names, read
+ * anew for every placer so edits apply without a reload. `text` is null when there are none:
+ * no file set, or one that is empty or can't be read (`problem` says which, for the log).
+ */
+export async function readStandingRules(path: string): Promise<{ text: string | null; problem?: string }> {
+  const trimmed = path.trim();
+  if (!trimmed) return { text: null };
+  const full = trimmed === "~" ? homedir() : trimmed.startsWith("~/") ? `${homedir()}${trimmed.slice(1)}` : trimmed;
+  try {
+    const text = (await readFile(full, "utf8")).trim();
+    if (!text) return { text: null, problem: `the standing rules file ${full} is empty; placers run without rules` };
+    return { text };
+  } catch (error) {
+    const reason = (error as NodeJS.ErrnoException).code ?? (error instanceof Error ? error.message : String(error));
+    return { text: null, problem: `the standing rules file ${full} can't be read (${reason}); placers run without rules` };
+  }
+}
 
 export interface Where {
   workspaceId?: string;
@@ -45,16 +76,19 @@ export function placerTitle(job: PlacerJob): string {
   return `Placer (${what})`;
 }
 
-/** The first prompt of a placer. The how is in the beads-graph MCP server's instructions. */
-export function placerPrompt(job: PlacerJob): string {
+/**
+ * The first prompt of a placer. The how is in the beads-graph MCP server's instructions. `rules`:
+ * the standing rules, given to placements and reorders alike; a reorder adds its steering.
+ */
+export function placerPrompt(job: PlacerJob, rules: string | null = null): string {
   if (job.kind === "icons") return iconPrompt(job.ids);
   if (job.kind === "placement") {
-    return [
+    return withGuidance(rules, null, [
       `New issues in the beads graph need a place in its layout: ${job.ids.join(", ")}.`,
       "Use the beads-graph MCP server and follow its instructions. Call layout_unplaced for the current list. For each node, read around its parent (layout_read), place it with layout_place, and check with layout_metrics until it reports no overlaps at those nodes. Use layout_render only when the numbers don't settle it.",
       "Leave every other node where it is, unless one has to move a little to make room in the same group. Don't change the issues themselves.",
       "You're done when layout_unplaced is empty.",
-    ].join("\n\n");
+    ]);
   }
   const scope = parseScope(job.scope);
   const [what, selector] =
@@ -63,12 +97,50 @@ export function placerPrompt(job: PlacerJob): string {
       : scope.kind === "repo"
         ? [`the part of the graph that belongs to ${scope.repo}`, `{"repo": "${scope.repo}"}`]
         : [`${scope.id} and its descendants`, `{"subtree": "${scope.id}"}`];
-  return [
+  const steering = job.steering?.trim() || null;
+  if (job.level === "areas") {
+    return withGuidance(rules, steering, [
+      `Rearrange the areas of ${what} in the beads graph, following the beads-graph MCP server's instructions: move each project (an idea with children, drawn as its base) and each root without children as a whole, and change nothing inside them. This is the level "only areas": the nodes of a project keep their places relative to each other.`,
+      `First measure it: layout_metrics with ${selector}. Then layout_read with ${selector} to see the projects and loose roots and how they sit. Move each one with layout_move, its root in \`ids\` and \`subtree: true\`, never a single node of a project. Group and order the areas by what they are about and by the edges between them, so edges between projects stay short and cross little, with clear space between neighbours. Use layout_render only when the numbers don't settle it.`,
+      `Place the nodes of ${what} that layout_unplaced lists into their project, as for new nodes: into the free space where the project's scheme puts them, without rearranging the rest.`,
+      `Leave nodes outside ${what} where they are, and don't change the issues themselves. At the end, measure again with the same selector. Report how you arranged the areas and why, then the overlaps and crossings before and after.`,
+    ]);
+  }
+  return withGuidance(rules, steering, [
     `Reorder the layout of ${what} in the beads graph, following the beads-graph MCP server's instructions. Fit the layout to the subject matter: work out the sections, pick a scheme from the catalogue in the instructions for each section, from its signals, and lay each section out in its scheme. Radial is one scheme among many. Rules for every scheme: blocks chains in one direction, decisions beside what they govern, no overlaps, as few crossing edges as you can.`,
     `First measure it: layout_metrics with ${selector}. Then layout_read with ${selector}, decide the sections and their schemes, and place section by section: layout_place for nodes, layout_move for whole sections. You may move every node of ${what}. Use layout_render only when the numbers don't settle it.`,
     `Place every node of ${what} that layout_unplaced lists, too: new nodes may wait in an area beside the graph until someone places them.`,
     `Leave nodes outside ${what} where they are, and don't change the issues themselves. At the end, measure again with the same selector. Report each section: its top node or its nodes, the scheme you chose and the reason for it. Then the overlaps and crossings before and after.`,
-  ].join("\n\n");
+  ]);
+}
+
+/**
+ * A prompt with the standing rules and the steering of a reorder after its paragraphs. They rank
+ * above the scheme catalogue and the re-layout threshold of the MCP server's instructions; a rule
+ * the placer can't apply goes in its report.
+ */
+function withGuidance(rules: string | null, steering: string | null, paragraphs: string[]): string {
+  const out = [...paragraphs];
+  if (rules) {
+    out.push(
+      "Standing rules. The user keeps these arranging preferences for every placement and reorder. They come before the scheme catalogue and the threshold for re-laying out a project in the MCP server's instructions: where a rule asks for something, do it, within the scope of this job (and the level, for a reorder). Apply what you can with your tools, and name in your report each rule you couldn't apply and why.",
+      fence(rules),
+    );
+  }
+  if (steering) {
+    out.push(
+      "Steering for this reorder, from the user. It comes before the scheme catalogue and the re-layout threshold too, and where it conflicts with a standing rule, the steering wins for this reorder. Name in your report anything of it you couldn't apply and why.",
+      fence(steering),
+    );
+  }
+  return out.join("\n\n");
+}
+
+/** Free text from the user, set apart so it can't run into the prompt around it. */
+function fence(text: string): string {
+  const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map((m) => m[0].length));
+  const marks = "`".repeat(longest + 1);
+  return `${marks}\n${text.trim()}\n${marks}`;
 }
 
 /**
@@ -79,6 +151,9 @@ export function placerPrompt(job: PlacerJob): string {
 export class Placers {
   private readonly running = new Map<string, string>();
 
+  /** `log` hears when the standing rules can't be used. */
+  constructor(private readonly log: (message: string) => void = () => {}) {}
+
   /** Starts a placer for the job, or answers null when one for the same key still runs. */
   async dispatch(paseo: PaseoApi, settings: BridgeSettings, job: PlacerJob, where: Where): Promise<string | null> {
     const key = jobKey(job);
@@ -86,10 +161,17 @@ export class Placers {
     if (last && (await stillRuns(paseo, last))) return null;
     // Icons take the small model of their own setting (aim-fal.46), in the same mode.
     const config = job.kind === "icons" ? agentConfig({ ...settings, provider: settings.iconProvider }) : agentConfig(settings);
+    // Read on every start (aim-fal.59), so an edit of the file applies to the next placer.
+    let rules: string | null = null;
+    if (job.kind !== "icons") {
+      const read = await readStandingRules(settings.rulesFile);
+      if (read.problem) this.log(read.problem);
+      rules = read.text;
+    }
     const options = {
       config,
       title: placerTitle(job),
-      prompt: placerPrompt(job),
+      prompt: placerPrompt(job, rules),
       labels: { [PLACER_LABEL]: key },
       autoArchive: true,
     };

@@ -1,4 +1,5 @@
-import { type PluginSurfaceProps, useSettings } from "@getpaseo/plugin/client";
+import { type PluginSurfaceProps, useRpc, useSettings } from "@getpaseo/plugin/client";
+import { useQuery } from "@tanstack/react-query";
 import {
   SettingsAction,
   SettingsCard,
@@ -8,7 +9,21 @@ import {
 } from "@getpaseo/plugin/client/ui";
 import { useCallback, useState } from "react";
 import { Text, View } from "react-native";
-import { type BridgeSettings, bridgeSettings } from "../shared/contracts";
+import { type BridgeSettings, bridgeSettings, rulesStatusRpc } from "../shared/contracts";
+
+const RULES_HINT =
+  "A text file (~/ for your home) with arranging preferences for the layout, in your own words: groupings, neighbours, schemes per project, spacing. Every placer gets it, for new nodes and reorders alike, and ranks it above its own layout habits; a rule it can't apply, it names in its report. Read anew at each placer start, so edits apply without a reload; a file in a repo syncs. Empty: no rules.";
+
+/** Whether the standing rules file reads (aim-fal.59), for the path being edited. */
+function useRulesStatus(path: string | null) {
+  const call = useRpc(rulesStatusRpc);
+  return useQuery({
+    queryKey: ["beads-graph", "rules-status", path],
+    queryFn: () => call({ path: path! }),
+    enabled: path !== null,
+    retry: false,
+  });
+}
 
 /** The bridge's settings: how new sessions start and how the plugin serves the view. */
 export function SettingsScreen({ theme }: PluginSurfaceProps) {
@@ -16,6 +31,7 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
   const [draft, setDraft] = useState<Partial<BridgeSettings>>({});
 
   const values = settings.status === "ready" ? settings.values : null;
+  const rules = useRulesStatus(values ? (draft.rulesFile ?? values.rulesFile) : null);
   const save = useCallback(async () => {
     if (settings.status !== "ready") return;
     if (await settings.save({ ...settings.values, ...draft }, settings.revision)) setDraft({});
@@ -54,6 +70,14 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
             hint="On: every agent Paseo opens gets the rules for titling and describing issues in its system prompt (skills/filing-issues/SKILL.md). Takes effect when an agent next opens."
             value={draft.filingSkill ?? values.filingSkill}
             onValueChange={(filingSkill) => setDraft((d) => ({ ...d, filingSkill }))}
+          />
+          <SettingsInput
+            label="Standing rules"
+            hint={rules.data?.ok && rules.data.message ? `${RULES_HINT} ${rules.data.message}` : RULES_HINT}
+            error={rules.data && !rules.data.ok ? rules.data.message : null}
+            initialValue={values.rulesFile}
+            placeholder="~/notes/graph-rules.md"
+            onChangeText={(rulesFile) => setDraft((d) => ({ ...d, rulesFile }))}
           />
         </SettingsCard>
       </SettingsSection>
