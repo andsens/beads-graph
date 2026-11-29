@@ -13,8 +13,11 @@ export interface RenderState {
   /** Node to pulse after a focus, with the time the pulse started. */
   pulse?: { id: string; start: number };
   sessions: Map<string, Session[]>;
-  /** Dev mode: where notes were made with the marker tool. */
+  /** Dev mode: where notes were made with the marker tool. Shown for nodes in the scope; a note on no node only in
+   *  the everything scope. */
   notes?: Note[];
+  /** The everything scope is showing. */
+  everything?: boolean;
   /** The camera is moving: draw a lighter frame (no dashes, only the most important labels); a full one
    *  follows when it stops. */
   moving?: boolean;
@@ -218,7 +221,10 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   ctx.globalAlpha = 1;
 
   drawLabels(ctx, scene, cam, pal, st, scr);
-  if (st.notes?.length) drawNotes(ctx, scene, cam, pal, st.notes);
+  if (st.notes?.length) {
+    const shown = st.notes.filter((n) => (n.nodeId ? model.nodes.has(n.nodeId) && !model.nodes.get(n.nodeId)!.hidden : st.everything));
+    if (shown.length) drawNotes(ctx, scene, cam, pal, shown);
+  }
 }
 
 /** Drawn as a diamond: decisions, satellites or not. */

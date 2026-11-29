@@ -332,6 +332,7 @@ where
         )
         .route("/api/camera", get(get_camera::<T>).put(put_camera::<T>))
         .route("/api/placement", get(get_placement::<T>))
+        .route("/api/workspace", get(get_workspace::<T>))
         .route("/mcp", post(crate::mcp::post::<T>).get(crate::mcp::get))
         .fallback(view::<T>)
         .with_state(state))
@@ -670,6 +671,58 @@ where
     let mut body = serde_json::json!({ "unplaced": s.unplaced().await? });
     if let Some(w) = &s.layout.workspace {
         body["workspace"] = w.to_string_lossy().into();
+    }
+    Ok(Json(body).into_response())
+}
+
+/// `owner/name` from a git remote URL (`git@host:owner/name.git`, `https://host/owner/name`,
+/// `ssh://git@host/owner/name.git`): the last two path segments; `None` without two
+pub fn repo_from_remote(remote: &str) -> Option<String> {
+    let url = remote.trim();
+    let path = match url.split_once("://") {
+        Some((_, rest)) => rest.split_once('/')?.1,
+        None => {
+            let (user_host, path) = url.split_once(':')?;
+            if user_host.contains('/') {
+                return None;
+            }
+            path
+        }
+    };
+    let path = path.trim_end_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    match segments.as_slice() {
+        [.., owner, name] => Some(format!("{owner}/{name}")),
+        _ => None,
+    }
+}
+
+/// `GET /api/workspace`: the directory of the graph's br workspace and the repository it is in, from its git remote
+/// `origin`. The view opens that repository's scope as everything: the store's own repo holds the graph, not a part
+/// of it.
+async fn get_workspace<T>(State(s): State<Arc<AppState<T>>>) -> Result<Response, ApiError>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    let mut body = serde_json::json!({});
+    if let Some(dir) = s.layout.workspace.clone() {
+        body["dir"] = dir.to_string_lossy().into();
+        let remote = tokio::task::spawn_blocking(move || {
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(&dir)
+                .args(["remote", "get-url", "origin"])
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        })
+        .await
+        .context("asking git for the workspace remote")?;
+        if let Some(repo) = remote.as_deref().and_then(repo_from_remote) {
+            body["repo"] = repo.into();
+        }
     }
     Ok(Json(body).into_response())
 }

@@ -1,4 +1,4 @@
-import { fetchCamera, fetchGraphText, fetchLayout, type LayoutChange, type LayoutEvent, patchLayout, putCamera, watchEvents } from "./api";
+import { fetchCamera, fetchGraphText, fetchLayout, fetchWorkspace, type LayoutChange, type LayoutEvent, patchLayout, putCamera, watchEvents } from "./api";
 import type { Graph, StoredPosition } from "./types";
 import { Camera } from "./camera";
 import { Host } from "./host";
@@ -243,6 +243,7 @@ async function runReload(): Promise<void> {
 
 /** Switch scope in place; the address follows. */
 function setView(next: Partial<ViewParams>): void {
+  fallback = undefined;
   // The camera belongs to the view being left; the next one is placed by load() before it saves again.
   saveCamera(false);
   cameraReady = false;
@@ -254,9 +255,29 @@ function setView(next: Partial<ViewParams>): void {
   void load(true);
 }
 
+/** Why a repo scope opens as everything, while it does; shown in the status line. */
+let fallback: string | undefined;
+
+/** Why the repo scope of `repo` would show nothing useful: no issue belongs to it, or it is the repository that holds
+ *  the issue store itself, whose scope is the whole graph. Undefined when it shows its part. */
+async function repoFallback(repo: string): Promise<string | undefined> {
+  const [ws, text] = await Promise.all([fetchWorkspace(), fetchGraphText(repo)]);
+  if (ws.repo === repo) return `${repo} holds the issue store`;
+  if ((JSON.parse(text) as Graph).nodes.length === 0) return `${repo} has no issues`;
+  return undefined;
+}
+
 async function load(first: boolean): Promise<void> {
   try {
     if (params.scope === "repo" && !params.repo) throw new Error("scope=repo needs a repo parameter (owner/name).");
+    if (first && params.scope === "repo") {
+      // Opened as everything instead, the address following, so the camera and a reload are everything's too.
+      fallback = await repoFallback(params.repo!);
+      if (fallback) {
+        params.scope = "everything";
+        params.repo = undefined;
+      }
+    }
     if (params.scope === "idea" && !params.id) throw new Error("scope=idea needs an id parameter (an issue ID).");
     // The layout always comes from the whole graph; a scope only picks what shows and where the camera looks.
     const [text, repoText, layout, stored] = await Promise.all([
@@ -324,7 +345,8 @@ function showError(msg: string | undefined): void {
 function status(): void {
   const m = scene.model;
   const parts: string[] = [];
-  parts.push(params.scope === "repo" ? `repo ${params.repo ?? "?"}` : params.scope === "idea" ? `idea ${params.id ?? "?"}` : "everything");
+  parts.push(params.scope === "repo" ? `repo ${params.repo ?? "?"}` : params.scope === "idea" ? `idea ${params.id ?? "?"}` : fallback ? `everything (${fallback})` : "everything");
+  state.everything = params.scope === "everything";
   if (m) parts.push(`${[...m.nodes.values()].filter((n) => !n.hidden).length} issues`);
   parts.push(host.embedded ? (host.name ? `host: ${host.name}` : "host: waiting…") : "read-only");
   if (reorderNote && performance.now() < reorderNote.until) parts.push(reorderNote.text);

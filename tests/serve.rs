@@ -864,3 +864,27 @@ async fn new_nodes_land_beside_their_parent_and_are_announced() {
         serde_json::json!({"unplaced": []})
     );
 }
+
+#[test]
+fn repo_from_a_remote() {
+    use beads_graph::serve::repo_from_remote;
+    for (url, want) in [
+        (
+            "git@github.com:andsens/agent-beads.git",
+            Some("andsens/agent-beads"),
+        ),
+        (
+            "https://github.com/andsens/beads-graph",
+            Some("andsens/beads-graph"),
+        ),
+        (
+            "ssh://git@github.com/andsens/beads-graph.git\n",
+            Some("andsens/beads-graph"),
+        ),
+        ("https://x-token-auth:t@github.com/o/n/", Some("o/n")),
+        ("https://github.com/only", None),
+        ("", None),
+    ] {
+        assert_eq!(repo_from_remote(url).as_deref(), want, "{url}");
+    }
+}

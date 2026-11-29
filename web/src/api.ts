@@ -47,6 +47,16 @@ export interface LayoutEvent {
   positions: LayoutChange;
 }
 
+/** The graph's br workspace and the repository it is in (contract section 2); empty when the core can't say. */
+export async function fetchWorkspace(): Promise<{ dir?: string; repo?: string }> {
+  try {
+    const res = await fetch("api/workspace");
+    return res.ok ? ((await res.json()) as { dir?: string; repo?: string }) : {};
+  } catch {
+    return {};
+  }
+}
+
 export interface StoredCamera {
   x: number;
   y: number;
