@@ -246,7 +246,6 @@ show the open notes as pins. Without `--dev` neither endpoint exists (404), and 
 | `focus` | an issue ID to fly to and open (below) | — |
 | `theme` | `light`, `dark` | the browser's `prefers-color-scheme` |
 | `me` | the name "waits on me" matches against `assignee` | `anders` |
-| `parallax` | a number from 0 to 1: how far behind the nodes the dot grid lies (aim-e2ux, a trial); `0` turns the parallax off | `0.2` (`PARALLAX` in `web/src/parallax.ts`) |
 
 The view's URL is its deep link: the view keeps `scope`, `repo`, `id` and `focus` in its own address
 (`history.replaceState`) as you navigate, so a copied URL opens the same view on the same node. A host turns that into

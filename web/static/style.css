@@ -312,10 +312,3 @@ body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 2
 .prompt textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; color: var(--text); background: transparent; border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; margin-top: 2px; }
 button[disabled] { opacity: 0.5; cursor: default; filter: none; }
 .decision-answer .send textarea { flex: 1; }
-
-/* Dev sliders for the faux depth (aim-e2ux). */
-#depth-sliders { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 20; display: flex; gap: 14px; padding: 6px 10px; border-radius: 8px; background: var(--panel, rgba(20,22,27,0.85)); border: 1px solid var(--border); font: 12px system-ui, sans-serif; color: var(--muted); }
-#depth-sliders[hidden] { display: none; }
-#depth-sliders label { display: flex; align-items: center; gap: 6px; }
-#depth-sliders input { width: 120px; }
-#depth-sliders span { min-width: 2.5em; font-variant-numeric: tabular-nums; }
