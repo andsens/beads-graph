@@ -674,7 +674,8 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
     if (t < 1) fast = true;
     if (t >= 0 && t < 1 && p && m) {
       const c = cam.toScreen(p);
-      ctx.strokeStyle = pal.me;
+      // Its colour is the outline's too (Anders, on aim-fal.50: "It should"): the selection colour.
+      ctx.strokeStyle = pal.selection;
       ctx.globalAlpha = 1 - t;
       ctx.lineWidth = 3;
       // It grows out of the selection outline the node has and keeps its shape (Anders, on aim-fal.50: "should match

@@ -44,7 +44,9 @@ the side panel, a highlight note, the host focus, Fit and a view coming back. It
 back in along the path of Van Wijk and Nuij ("Smooth and efficient zooming and panning", 2003), with `FLY_RHO` 1.2
 for how far out it goes, and takes 250 ms plus 450 ms per unit of path length, between 350 and 1600 ms, eased
 with a sine at both ends. Loading a view and the minimap still jump. A move to a node opens it on the way, as a search
-pick does: selected, with its side panel open, and a pulse when the camera gets there. The band on the canvas edge
+pick does: selected, with its side panel open, and a pulse when the camera gets there, grown out of the selection
+outline in its shape and colour. A deep link on page load has nowhere to fly from: the camera starts four times
+farther out round the node (`FLY_APPROACH`) and zooms in. The band on the canvas edge
 towards a node with a moving ring out of view takes clicks 22 px deep (`BAND_HIT`); under the pointer it gets
 brighter and 2.2 times as deep, and a click flies to its node.
 

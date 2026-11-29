@@ -245,8 +245,9 @@ its own deep link (Paseo: a plugin screen opened with the same parameters).
 A reload or a remount puts back what the view showed (Anders, on aim-fal.50): the camera, the selection, and its card
 or side panel only if one was open. The view keeps that per view in `sessionStorage`, with the `focus` the URL had then
 and the one the page loaded with. A `focus` in the URL that is neither of those is a deep link (a chat link, a typed
-URL): the view flies there and opens the node, as every fly-to does. Without that state (a new tab), `focus` likewise
-opens its node; else the view goes to its stored camera.
+URL): the camera starts four times farther out round the node, zooms in to it and opens the node, as every fly-to
+does. Without that state (a new tab), `focus` likewise zooms in to its node and opens it; else the view goes to its
+stored camera.
 
 ## 4. View ↔ host messages
 

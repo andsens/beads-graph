@@ -1,6 +1,6 @@
 import { fetchBases, fetchIcons, dropHighlight, dropHighlights, highlightCountdown, fetchCamera, fetchGraphText, fetchHighlights, fetchLayout, fetchSections, fetchWorkspace, type LayoutEvent, putCamera, watchEvents } from "./api";
 import type { Graph } from "./types";
-import { Camera, type ViewRect } from "./camera";
+import { Camera, clampZoom, type ViewRect } from "./camera";
 import { Card } from "./card";
 import { Host } from "./host";
 import { Minimap } from "./minimap";
@@ -167,7 +167,7 @@ const search = new Search(document.getElementById("search") as HTMLInputElement,
 /** Fly to a node and open it (aim-fal.50): once the camera is there it is selected, its side panel opens as if More
  *  was pressed on its card, and it pulses. Every move to a node goes this way: a search pick, a node picked in the side
  *  panel, the host focus, a band on the canvas edge, an edge end (aim-fal.51). */
-function flyTo(id: string, instant = false): void {
+function flyTo(id: string, approach = false): void {
   const m = scene.model?.nodes.get(id);
   if (!m) return;
   // An open card would ride along with its node; it closes. A side panel already open stays on its node till then.
@@ -179,9 +179,11 @@ function flyTo(id: string, instant = false): void {
   const { hw, hh } = worldHalfSize(m);
   const fit = cam.fitZoom(p.x - hw / FLY_NODE_SHARE, p.y - hh / FLY_NODE_SHARE, p.x + hw / FLY_NODE_SHARE, p.y + hh / FLY_NODE_SHARE, view, 0, FLY_MAX_K);
   const k = Math.min(Math.max(cam.k, FLY_MIN_K), fit);
+  // A deep link on page load has nowhere to fly from: the camera starts zoomed out round the node and zooms in to it
+  // (Anders, on aim-fal.50: "You can zoom in to it from a bit further away.").
+  if (approach) cam.moveTo(p.x, p.y, clampZoom(k / FLY_APPROACH), { view, instant: true });
   cam.moveTo(p.x, p.y, k, {
     view,
-    instant,
     done() {
       if (!scene.model?.nodes.has(id)) return;
       openPanel(id);
@@ -197,6 +199,8 @@ function flyTo(id: string, instant = false): void {
 const FLY_MIN_K = 0.8;
 const FLY_MAX_K = 2;
 const FLY_NODE_SHARE = 0.5;
+/** How many times farther out than where it lands a deep link on page load starts its zoom in. */
+const FLY_APPROACH = 4;
 
 /** Fly to an area (a highlight, a placer frame) and frame it, beside the side panel when it is open; it opens
  *  nothing (Anders, on aim-fal.50). */
@@ -501,10 +505,10 @@ async function load(first: boolean): Promise<void> {
       initial = false;
     } else if (first) {
       // Where to look (aim-fal.15): focus in the URL, else where this view was left, else (the idea scope) its
-      // sun, else everything fitted. A deep link on page load opens its node, as every fly-to does (aim-fal.50).
+      // sun, else everything fitted. A deep link on page load zooms in to its node from a bit farther out and opens
+      // it, as every fly-to does (aim-fal.50).
       const focus = shown(params.focus);
       if (focus && initial) {
-        if (stored) cam.moveTo(stored.x, stored.y, stored.zoom, true);
         flyTo(focus, true);
       } else if (focus) focusOn(focus, initial);
       else if (stored) cam.moveTo(stored.x, stored.y, stored.zoom, initial);
