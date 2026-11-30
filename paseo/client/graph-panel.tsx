@@ -1,8 +1,6 @@
 import { type PluginWorkspacePanelProps, useWorkspace } from "@getpaseo/plugin/client";
-import { Loading } from "@getpaseo/plugin/client/ui";
 import { useMemo } from "react";
-import { View } from "react-native";
-import { GraphView } from "./graph-view";
+import { GraphMessage, GraphView, STARTING } from "./graph-view";
 import { useRepoOf } from "./use-view";
 
 /**
@@ -19,11 +17,7 @@ export function GraphPanel({ theme, navigation, workspaceId }: PluginWorkspacePa
   const startIn = useMemo(() => ({ workspaceId }), [workspaceId]);
   const place = useMemo(() => ({ kind: "panel" as const, workspaceId }), [workspaceId]);
   if (directory && repo.isPending) {
-    return (
-      <View style={{ flex: 1, backgroundColor: theme.colors.surface0 }}>
-        <Loading />
-      </View>
-    );
+    return <GraphMessage theme={theme} text={STARTING} />;
   }
   return <GraphView theme={theme} navigation={navigation} params={params} startIn={startIn} place={place} />;
 }

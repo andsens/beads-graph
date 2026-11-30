@@ -9,6 +9,7 @@ import { NodeBadges, nodeOfLabels } from "./client/node-badge";
 import { SettingsScreen } from "./client/settings-screen";
 import { canEmbed } from "./client/web";
 import { viewTitle } from "./client/view-url";
+import { waitForPlugin } from "./client/wait-for-plugin";
 import { GRAPH_PANEL, GRAPH_SCREEN, viewUrlRpc } from "./shared/view";
 
 const ICON = "Waypoints";
@@ -80,7 +81,7 @@ export default function contribute(client: PluginClientContext) {
   const stopLinks = canEmbed
     ? interceptChatLinks({
     viewBase: () => {
-      base ??= client.rpc(viewUrlRpc, {}).then(
+      base ??= waitForPlugin(() => client.rpc(viewUrlRpc, {})).then(
         ({ url }) => url,
         (error: unknown) => {
           base = null;

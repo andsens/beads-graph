@@ -1,9 +1,9 @@
 import type { PluginHostNavigationActions, PluginHostProps, PluginScreenParams } from "@getpaseo/plugin/client";
-import { Loading, useToast } from "@getpaseo/plugin/client/ui";
+import { useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useMemo, useRef } from "react";
 import { Text, View } from "react-native";
 import { type GraphRegistration, openGraphs } from "./open-graphs";
-import { themeMode } from "./protocol";
+import { type ThemeMode, themeMode } from "./protocol";
 import { useHostBridge } from "./use-host-bridge";
 import { useViewBase } from "./use-view";
 import { viewUrl } from "./view-url";
@@ -20,11 +20,56 @@ export interface GraphViewProps {
   place: { kind: "panel"; workspaceId: string } | { kind: "screen" };
 }
 
-/** The served view in a frame, wired to the host bridge. Draws nothing of the graph itself. */
+/** What a surface shows while the plugin server and the core come up (aim-fal.67). */
+export const STARTING = "Starting the graph…";
+
+/** A quiet line of muted text on the surface colour. */
+export function GraphMessage({ theme, text }: { theme: PluginHostProps["theme"]; text: string }) {
+  return (
+    <View style={{ flex: 1, backgroundColor: theme.colors.surface0 }}>
+      <Text style={{ color: theme.colors.foregroundMuted, padding: 16 }}>{text}</Text>
+    </View>
+  );
+}
+
+/**
+ * The served view in a frame, wired to the host bridge. Draws nothing of the graph itself. Shows
+ * "Starting the graph…" until the plugin server answers with the view URL (aim-fal.67).
+ */
 export function GraphView({ theme, navigation, params, startIn, place }: GraphViewProps) {
-  const toast = useToast();
   const base = useViewBase();
   const mode = themeMode(theme.colors.surface0);
+  // The theme reaches a loaded view as a message; only the first load takes it from the URL.
+  const url = useMemo(
+    () => (base.data ? viewUrl(base.data, params, mode) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [base.data, JSON.stringify(params)],
+  );
+
+  if (!canEmbed) return <GraphMessage theme={theme} text="The graph view embeds on desktop and in the browser only." />;
+  if (base.isError) {
+    return <GraphMessage theme={theme} text={base.error instanceof Error ? base.error.message : String(base.error)} />;
+  }
+  if (!url) return <GraphMessage theme={theme} text={STARTING} />;
+  return (
+    <View style={{ flex: 1, backgroundColor: theme.colors.surface0 }}>
+      <LoadedView url={url} mode={mode} navigation={navigation} startIn={startIn} place={place} />
+    </View>
+  );
+}
+
+/**
+ * The frame and its bridge. Mounted only once the plugin server has answered, so the sessions
+ * subscription starts against a running plugin: one started before fails and stays closed.
+ */
+function LoadedView({
+  url,
+  mode,
+  navigation,
+  startIn,
+  place,
+}: Pick<GraphViewProps, "navigation" | "startIn" | "place"> & { url: string; mode: ThemeMode }) {
+  const toast = useToast();
   const openAgent = useMemo(
     () => (navigation ? (agentId: string) => navigation.openAgent({ agentId }) : undefined),
     [navigation],
@@ -42,7 +87,6 @@ export function GraphView({ theme, navigation, params, startIn, place }: GraphVi
   const bridge = host.bridge;
   const workspaceId = place.kind === "panel" ? place.workspaceId : undefined;
   useEffect(() => {
-    if (!canEmbed) return;
     const added = openGraphs.add({
       kind: place.kind,
       workspaceId,
@@ -56,32 +100,15 @@ export function GraphView({ theme, navigation, params, startIn, place }: GraphVi
     };
   }, [bridge, place.kind, workspaceId]);
 
-  // The theme reaches a loaded view as a message; only the first load takes it from the URL.
-  const url = useMemo(
-    () => (base.data ? viewUrl(base.data, params, mode) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [base.data, JSON.stringify(params)],
+  return (
+    <EmbeddedView
+      url={url}
+      onMessage={host.onMessage}
+      onPoster={host.onPoster}
+      onShown={(fn) => {
+        shown.current = fn;
+      }}
+      onUsed={() => registration.current?.used()}
+    />
   );
-
-  const message = (text: string) => (
-    <Text style={{ color: theme.colors.foregroundMuted, padding: 16 }}>{text}</Text>
-  );
-  let body;
-  if (!canEmbed) body = message("The graph view embeds on desktop and in the browser only.");
-  else if (base.isError) body = message(base.error instanceof Error ? base.error.message : String(base.error));
-  else if (!url) body = <Loading />;
-  else {
-    body = (
-      <EmbeddedView
-        url={url}
-        onMessage={host.onMessage}
-        onPoster={host.onPoster}
-        onShown={(fn) => {
-          shown.current = fn;
-        }}
-        onUsed={() => registration.current?.used()}
-      />
-    );
-  }
-  return <View style={{ flex: 1, backgroundColor: theme.colors.surface0 }}>{body}</View>;
 }
