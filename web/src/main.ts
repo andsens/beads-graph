@@ -1069,6 +1069,8 @@ function reorderScopes(): { scope: string; label: string }[] {
   return out;
 }
 
+document.getElementById("reorder-scopes")!.addEventListener("change", () => syncReorderLevel());
+
 function openReorder(): void {
   const box = document.getElementById("reorder-scopes")!;
   box.replaceChildren(
@@ -1083,8 +1085,19 @@ function openReorder(): void {
       return label;
     }),
   );
+  syncReorderLevel();
   reorderMenu.hidden = false;
   reorderSteering.fit();
+}
+
+/** The level choice only means something for a scope of several projects (everything, a repo). A single idea's scope
+ *  is one project: nothing to move as an area, so the choice is hidden and the level is All nodes. */
+function syncReorderLevel(): void {
+  const scope = (reorderMenu.querySelector("input[name=scope]:checked") as HTMLInputElement | null)?.value ?? "";
+  const several = !scope.startsWith("idea:");
+  document.getElementById("reorder-level-title")!.hidden = !several;
+  document.getElementById("reorder-levels")!.hidden = !several;
+  if (!several) (reorderMenu.querySelector("input[name=level][value=all]") as HTMLInputElement).checked = true;
 }
 
 document.getElementById("reorder")!.addEventListener("click", () => {
