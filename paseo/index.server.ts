@@ -8,8 +8,8 @@ import {
 import { homedir, hostname } from "node:os";
 import { answerPrompt, followSessions, sendMessage, startSession, watchAgents } from "./server/bridge";
 import { DEFAULT_BINARY } from "./server/default-binary";
-import { NO_ICON_MODEL, Placers, followPlacement, readStandingRules } from "./server/placer";
-import { type GraphNode, ReorderHold } from "./server/hold";
+import { NO_ICON_MODEL, Placers, followLocks, followPlacement, readStandingRules } from "./server/placer";
+import { CoreLocks, PlacementQueue } from "./server/locks";
 import { ICON_BATCH, followIcons } from "./server/icons";
 import { repoFromRemote } from "./server/repo";
 import { skillInstructions } from "./server/skill";
@@ -41,7 +41,12 @@ export default function contribute(server: PluginServerContext) {
   // The daemon gives handlers and hooks one Paseo client per connection; the placement follower,
   // which runs outside any handler, uses the latest one seen.
   let latest: PaseoApi | null = null;
-  const placers = new Placers(log);
+  // Every placer job takes a lock on its scope in the core first (aim-fal.73).
+  const locks = new CoreLocks(() => {
+    if (!following) throw new Error("no core yet");
+    return following.base;
+  });
+  const placers = new Placers(log, locks);
 
   server.handle(sessionsSubscription, (_input, { paseo, push, signal }) => {
     latest = paseo;
@@ -102,11 +107,13 @@ export default function contribute(server: PluginServerContext) {
         log,
       );
       const stopIcons = followIcons(base, (ids) => void makeIcons(ids), log);
+      const stopLocks = followLocks(base, () => void queue.retry(), log);
       following = {
         base,
         stop: () => {
           stopPlacement();
           stopIcons();
+          stopLocks();
         },
       };
     }
@@ -160,18 +167,6 @@ export default function contribute(server: PluginServerContext) {
     return latest;
   };
 
-  const startPlacement = async (ids: string[]) => {
-    const paseo = await placementReady(ids);
-    const state = await settings.read();
-    if (!paseo || state.status !== "ready") return;
-    try {
-      const id = await placers.dispatch(paseo, state.values, { kind: "placement", ids }, { cwd: workspaceDir ?? homedir() });
-      if (id) log(`placer ${id} started for ${ids.length} unplaced nodes`);
-    } catch (error) {
-      log(`starting a placer: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  };
-
   const coreJson = async <T,>(path: string): Promise<T> => {
     if (!following) throw new Error("no core yet");
     const res = await fetch(new URL(path, following.base));
@@ -179,22 +174,44 @@ export default function contribute(server: PluginServerContext) {
     return (await res.json()) as T;
   };
 
-  // aim-fal.72: new issues in the scope of a running rearrangement wait for it; the rest are placed.
-  const hold = new ReorderHold({
-    runningScopes: async () => (latest ? placers.reorderScopes(latest) : []),
-    graph: async () => (await coreJson<{ nodes?: GraphNode[] }>("api/graph")).nodes ?? [],
+  // aim-fal.73: new issues get a placer unless their scope is locked (a rearrangement places them) or the last
+  // placement placer still runs; then they wait, and go again when a lock is released.
+  const queue = new PlacementQueue({
+    dispatch: async (ids) => {
+      const paseo = await placementReady(ids);
+      const state = await settings.read();
+      if (!paseo || state.status !== "ready") return "started"; // nothing to wait for: the core announces them again
+      const id = await placers.dispatch(paseo, state.values, { kind: "placement", ids }, { cwd: workspaceDir ?? homedir() });
+      if (!id) return "skipped";
+      log(`placer ${id} started for ${ids.length} unplaced nodes`);
+      return "started";
+    },
     unplaced: async () => {
       const body = await coreJson<{ unplaced?: unknown }>("api/placement");
       return Array.isArray(body.unplaced) ? body.unplaced.filter((x): x is string => typeof x === "string") : [];
     },
-    place: startPlacement,
     log,
   });
 
   const place = async (ids: string[]) => {
     if (!(await placementReady(ids))) return;
-    await hold.announce(ids);
+    try {
+      await queue.announce(ids);
+    } catch (error) {
+      log(`starting a placer: ${error instanceof Error ? error.message : String(error)}`);
+    }
   };
+
+  // The locks of placers that still work are renewed, those of placers that stopped released; a release lets waiting
+  // placements go. Now and then the waiting ones try again anyway.
+  let ticks = 0;
+  const tending = setInterval(() => {
+    void (async () => {
+      if (!latest || !following) return;
+      const released = await placers.tend(latest);
+      if (released || ++ticks % 6 === 0) await queue.retry();
+    })().catch((error) => log(`tending locks: ${error instanceof Error ? error.message : String(error)}`));
+  }, 10_000);
 
   // The core's br workspace directory, when it says.
   const coreDir = async (): Promise<string | undefined> => {
@@ -279,6 +296,9 @@ export default function contribute(server: PluginServerContext) {
       ? { ...request, appendSystemPrompt: [...(request.appendSystemPrompt ?? []), FILING_INSTRUCTIONS] }
       : request;
     if (!request.labels[NODE_LABEL] && !request.labels[PLACER_LABEL]) return withSkill;
+    // A placer's lock goes to it before its first call (aim-fal.73).
+    const job = request.labels[PLACER_LABEL];
+    if (job) await placers.claim(job, request.agentId).catch((error) => log(`handing a lock to ${request.agentId}: ${error}`));
     if (MCP_SERVER in request.mcpServers) return withSkill;
     try {
       // ?agent= names the agent in the core's event: attention, so the view can tell placers' frames apart
@@ -305,7 +325,7 @@ export default function contribute(server: PluginServerContext) {
 
   return () => {
     following?.stop();
-    hold.stop();
+    clearInterval(tending);
     return view.stop();
   };
 }

@@ -4,6 +4,7 @@ import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import { type BridgeSettings, NODE_LABEL, PLACER_LABEL } from "../shared/contracts";
 import { agentConfig, workspaceFor } from "./bridge";
 import { iconPrompt, iconTitle, redrawPrompt, redrawTitle } from "./icons";
+import type { CoreLocks, LockRequest } from "./locks";
 
 type PaseoApi = PluginHandlerContext["paseo"];
 
@@ -108,7 +109,7 @@ export function placerPrompt(job: PlacerJob, rules: string | null = null): strin
     return withGuidance(rules, null, [
       `New issues in the beads graph need a place in its layout: ${job.ids.join(", ")}.`,
       `Use the beads-graph MCP server and follow its instructions. ${TOOL_GUIDANCE} Call layout_unplaced for the current list. For each node, read around its parent (layout_read), place it with layout_place, and check with layout_metrics until it reports no overlaps at those nodes. Use layout_render only when the numbers don't settle it.`,
-      "Leave every other node where it is, unless one has to move a little to make room in the same group. Don't change the issues themselves.",
+      "Leave every other node where it is, unless one has to move a little to make room in the same group. Don't change the issues themselves. The core holds a lock for you on these nodes and their siblings while you work: it refuses a write anywhere else, and the refusal names the nodes outside.",
       "You're done when layout_unplaced is empty.",
     ]);
   }
@@ -129,7 +130,7 @@ export function placerPrompt(job: PlacerJob, rules: string | null = null): strin
       `Rearrange the areas of ${what} in the beads graph, following the beads-graph MCP server's instructions. ${TOOL_GUIDANCE} Move each project (an idea with children, drawn as its base) and each root without children as a whole, and change nothing inside them. This is the level "only areas": the nodes of a project keep their places relative to each other.`,
       `First measure it: layout_metrics with ${selector}. Then layout_read with ${selector} to see the projects and loose roots and how they sit. Move each one with layout_move, its root in \`ids\` and \`subtree: true\`, never a single node of a project. Group and order the areas by what they are about and by the edges between them, so edges between projects stay short and cross little, with clear space between neighbours. Use layout_render only when the numbers don't settle it.`,
       `Place the nodes of ${what} that layout_unplaced lists into their project, as for new nodes: into the free space where the project's scheme puts them, without rearranging the rest.`,
-      `Leave nodes outside ${what} where they are, and ${restructure ? "change nothing in br beyond the structure above" : "don't change the issues themselves"}. At the end, measure again with the same selector. ${restructure ? `${CHANGES_REPORT} Then report` : "Report"} how you arranged the areas and why, then the overlaps and crossings before and after.`,
+      `Leave nodes outside ${what} where they are: the core holds a lock on ${what} for you while you work and refuses a write outside it, naming the nodes outside. And ${restructure ? "change nothing in br beyond the structure above" : "don't change the issues themselves"}. At the end, measure again with the same selector. ${restructure ? `${CHANGES_REPORT} Then report` : "Report"} how you arranged the areas and why, then the overlaps and crossings before and after.`,
     ]);
   }
   return withGuidance(rules, steering, [
@@ -137,7 +138,7 @@ export function placerPrompt(job: PlacerJob, rules: string | null = null): strin
     `Rearrange the layout of ${what} in the beads graph, following the beads-graph MCP server's instructions. ${TOOL_GUIDANCE} Fit the layout to the subject matter: work out the sections, pick a scheme from the catalogue (in the description of layout_metrics) for each section, from its signals, and lay each section out in its scheme. Radial is one scheme among many. Rules for every scheme: blocks chains in one direction, decisions beside what they govern, no overlaps, as few crossing edges as you can.`,
     `First measure it: layout_metrics with ${selector}. Then layout_read with ${selector}, decide the sections and their schemes, and place section by section: layout_place for nodes, layout_move for whole sections. You may move every node of ${what}. Use layout_render only when the numbers don't settle it.`,
     `Place every node of ${what} that layout_unplaced lists, too: new nodes may wait in an area beside the graph until someone places them.`,
-    `Leave nodes outside ${what} where they are, and ${restructure ? "change nothing in br beyond the structure above" : "don't change the issues themselves"}. At the end, measure again with the same selector. ${restructure ? `${CHANGES_REPORT} Then report` : "Report"} each section: its top node or its nodes, the scheme you chose and the reason for it. Then the overlaps and crossings before and after.`,
+    `Leave nodes outside ${what} where they are: the core holds a lock on ${what} for you while you work and refuses a write outside it, naming the nodes outside. And ${restructure ? "change nothing in br beyond the structure above" : "don't change the issues themselves"}. At the end, measure again with the same selector. ${restructure ? `${CHANGES_REPORT} Then report` : "Report"} each section: its top node or its nodes, the scheme you chose and the reason for it. Then the overlaps and crossings before and after.`,
   ]);
 }
 
@@ -197,15 +198,44 @@ function fence(text: string): string {
 }
 
 /**
+ * The lock a job takes in the core (aim-fal.73), under a placeholder holder until the agent has an ID: a rearrangement
+ * its scope, a placement its nodes (the core adds their siblings), icon agents their project roots.
+ */
+export function lockRequest(job: PlacerJob, holder: string): LockRequest {
+  const name = placerTitle(job);
+  if (job.kind === "reorder") return { holder, name, job: "rearrange", scope: job.scope };
+  if (job.kind === "placement") return { holder, name, job: "placement", scope: "nodes", ids: job.ids };
+  if (job.kind === "icons") return { holder, name, job: "icons", scope: "nodes", ids: job.ids };
+  return { holder, name, job: "icons", scope: "nodes", ids: [job.id] };
+}
+
+/** A lock the bridge holds for a placer: renewed while the agent works, released when it stops. */
+interface Held {
+  lockId: string;
+  agentId?: string;
+  request: LockRequest;
+}
+
+/**
  * Starts placer agents, one at a time per job key: a job whose last agent still runs is skipped
  * (the core announces what is still unplaced again later). Placers carry the label
  * `beads-graph.placer` and archive themselves when they finish.
+ *
+ * With `locks` (aim-fal.73), every job first takes its lock in the core: a refusal (another job holds an overlapping
+ * scope) throws LockBusy and starts nothing. `tend` renews the locks of placers that still work and releases the rest.
  */
 export class Placers {
   private readonly running = new Map<string, string>();
+  /** The locks taken, by job key, while their agent starts. */
+  private readonly pending = new Map<string, Held>();
+  /** The locks of started placers, by lock ID. */
+  private readonly held = new Map<string, Held>();
 
-  /** `log` hears when the standing rules can't be used. */
-  constructor(private readonly log: (message: string) => void = () => {}) {}
+  /** `log` hears when the standing rules can't be used, and what happens to locks. */
+  constructor(
+    private readonly log: (message: string) => void = () => {},
+    private readonly locks?: CoreLocks,
+  ) {}
 
   /** Starts a placer for the job, or answers null when one for the same key still runs. */
   async dispatch(paseo: PaseoApi, settings: BridgeSettings, job: PlacerJob, where: Where): Promise<string | null> {
@@ -232,18 +262,90 @@ export class Placers {
       autoArchive: true,
     };
     const workspace = await workspaceFor(paseo, where, "Starting a placer");
-    const id = (await workspace.agents.create(options)).id;
+    // The lock first: a refusal throws LockBusy before any agent starts.
+    let lock: Held | null = null;
+    if (this.locks) {
+      const request = lockRequest(job, `pending:${key}:${Date.now().toString(36)}`);
+      lock = { lockId: (await this.locks.take(request)).id, request };
+      this.pending.set(key, lock);
+    }
+    let id: string;
+    try {
+      id = (await workspace.agents.create(options)).id;
+    } catch (error) {
+      if (lock) {
+        this.pending.delete(key);
+        await this.locks!.release(lock.lockId).catch(() => {});
+      }
+      throw error;
+    } finally {
+      if (lock && this.pending.get(key) === lock) this.pending.delete(key);
+    }
     this.running.set(key, id);
+    if (lock) {
+      // The hook usually handed it on before the agent launched (claim); else now.
+      if (lock.agentId !== id) await this.handOn(lock, id);
+      this.held.set(lock.lockId, lock);
+    }
     return id;
   }
 
-  /** The scopes whose reorder placer still runs (aim-fal.72: new issues there wait for it). */
-  async reorderScopes(paseo: PaseoApi): Promise<string[]> {
-    const scopes: string[] = [];
-    for (const [key, id] of this.running) {
-      if (key.startsWith("reorder:") && (await stillRuns(paseo, id))) scopes.push(key.slice("reorder:".length));
+  /**
+   * The agent of a job is about to launch (`agent.open.before`, with its job key from the placer label): its lock goes
+   * to it before its first call. Nothing when no lock waits for that key.
+   */
+  async claim(key: string, agentId: string): Promise<void> {
+    const lock = this.pending.get(key);
+    if (!lock || lock.agentId) return;
+    await this.handOn(lock, agentId);
+  }
+
+  private async handOn(lock: Held, agentId: string): Promise<void> {
+    lock.agentId = agentId;
+    lock.request = { ...lock.request, holder: agentId };
+    try {
+      if (!(await this.locks!.update(lock.lockId, agentId))) this.log(`lock ${lock.lockId} for ${agentId} was gone before it was handed on`);
+    } catch (error) {
+      this.log(`handing lock ${lock.lockId} to ${agentId}: ${error instanceof Error ? error.message : String(error)}`);
     }
-    return scopes;
+  }
+
+  /**
+   * Renews the lock of every placer that still works, and releases the locks of those that stopped (finished,
+   * failed, archived). A lock the core no longer has (it restarted, or the lease ran out) is taken again for the agent.
+   * Answers whether a lock was released, so waiting placements can try again.
+   */
+  async tend(paseo: PaseoApi): Promise<boolean> {
+    if (!this.locks) return false;
+    let released = false;
+    for (const [lockId, lock] of [...this.held]) {
+      const agentId = lock.agentId;
+      try {
+        if (agentId && (await stillRuns(paseo, agentId))) {
+          if (await this.locks.update(lockId)) continue;
+          this.held.delete(lockId);
+          try {
+            const again = await this.locks.take(lock.request);
+            this.held.set(again.id, { ...lock, lockId: again.id });
+            this.log(`lock for ${agentId} taken again as ${again.id}`);
+          } catch (error) {
+            this.log(`lock for ${agentId} lost: ${error instanceof Error ? error.message : String(error)}`);
+          }
+          continue;
+        }
+        await this.locks.release(lockId);
+        this.held.delete(lockId);
+        released = true;
+      } catch (error) {
+        this.log(`tending lock ${lockId}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    return released;
+  }
+
+  /** The locks the bridge holds now, by lock ID and agent. */
+  get locksHeld(): { lockId: string; agentId?: string }[] {
+    return [...this.held.values()].map(({ lockId, agentId }) => ({ lockId, agentId }));
   }
 }
 
@@ -339,6 +441,44 @@ export function followPlacement(
       } catch (error) {
         if (stop.signal.aborted) return;
         log(`following placements: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      wait = Math.min(wait * 2, 60_000);
+    }
+  })();
+  return () => stop.abort();
+}
+
+/**
+ * Follows the core's `event: locks` (aim-fal.73): `onChange` after each, and once on every (re)connect, since a change
+ * may have been missed meanwhile. Reconnects after a lost stream, waiting longer each time up to a minute. Returns the
+ * stop function.
+ */
+export function followLocks(
+  base: string,
+  onChange: () => void,
+  log: (message: string) => void = () => {},
+  fetchImpl: typeof fetch = fetch,
+): () => void {
+  const stop = new AbortController();
+  (async () => {
+    let wait = 2_000;
+    while (!stop.signal.aborted) {
+      try {
+        const events = await fetchImpl(new URL("api/events", base), { signal: stop.signal });
+        if (!events.ok || !events.body) throw new Error(`GET api/events: ${events.status}`);
+        wait = 2_000;
+        onChange();
+        const parser = new SseParser((event) => {
+          if (event === "locks") onChange();
+        });
+        const decoder = new TextDecoder();
+        for await (const chunk of events.body as unknown as AsyncIterable<Uint8Array>) {
+          parser.push(decoder.decode(chunk, { stream: true }));
+        }
+      } catch (error) {
+        if (stop.signal.aborted) return;
+        log(`following locks: ${error instanceof Error ? error.message : String(error)}`);
       }
       await new Promise((resolve) => setTimeout(resolve, wait));
       wait = Math.min(wait * 2, 60_000);

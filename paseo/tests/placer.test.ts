@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { NO_ICON_MODEL, type PlacerJob, Placers, SseParser, followPlacement, jobKey, parseScope, placerPrompt, placerTitle, readStandingRules } from "../server/placer";
 import { NODE_LABEL, PLACER_LABEL } from "../shared/contracts";
+import { LockBusy } from "../server/locks";
 
 const settings = { provider: "claude/opus", modeId: "", viewUrl: "", binary: "", db: "", autoPlace: true, filingSkill: true, iconProvider: "", rulesFile: "" };
 
@@ -51,6 +52,27 @@ function fakePaseo(status: () => { status: string; archivedAt: string | null } |
   };
 }
 
+/** The core's lock API as the bridge uses it: numbered locks, an overlap refusal when `refuse` is set. */
+function fakeLocks() {
+  let n = 0;
+  const f = {
+    refuse: null as string | null,
+    holders: new Map<string, string>(),
+    take: vi.fn(async (req: { holder: string }) => {
+      if (f.refuse) throw new LockBusy(f.refuse, []);
+      const id = `l${++n}`;
+      f.holders.set(id, req.holder);
+      return { id };
+    }),
+    update: vi.fn(async (id: string, holder?: string) => {
+      if (holder) f.holders.set(id, holder);
+      return true;
+    }),
+    release: vi.fn(async (_id: string) => {}),
+  };
+  return f;
+}
+
 describe("Placers", () => {
   it("starts one placer per job key, labelled, archiving itself", async () => {
     let state: { status: string; archivedAt: string | null } | null = { status: "running", archivedAt: null };
@@ -69,16 +91,72 @@ describe("Placers", () => {
     expect(await placers.dispatch(paseo, settings, { kind: "placement", ids: ["c"] }, { cwd: "/w" })).toBe("p3");
   });
 
-  it("names the scopes whose reorder still runs", async () => {
+  it("takes the job's lock before the agent starts and hands it to the agent (aim-fal.73)", async () => {
     let state: { status: string; archivedAt: string | null } | null = { status: "running", archivedAt: null };
-    const { paseo } = fakePaseo(() => state);
-    const placers = new Placers();
-    expect(await placers.reorderScopes(paseo)).toEqual([]);
-    await placers.dispatch(paseo, settings, { kind: "placement", ids: ["a"] }, { cwd: "/w" });
-    await placers.dispatch(paseo, settings, { kind: "reorder", scope: "idea:x" }, { cwd: "/w" });
-    expect(await placers.reorderScopes(paseo)).toEqual(["idea:x"]);
-    state = { status: "closed", archivedAt: null };
-    expect(await placers.reorderScopes(paseo)).toEqual([]);
+    const { paseo, create } = fakePaseo(() => state);
+    const locks = fakeLocks();
+    const placers = new Placers(() => {}, locks as never);
+    expect(await placers.dispatch(paseo, settings, { kind: "reorder", scope: "idea:x" }, { cwd: "/w" })).toBe("p1");
+    expect(locks.take).toHaveBeenCalledWith(expect.objectContaining({ job: "rearrange", scope: "idea:x", name: "Placer (x)", holder: expect.stringMatching(/^pending:/) }));
+    expect(locks.update).toHaveBeenCalledWith("l1", "p1");
+    expect(locks.holders.get("l1")).toBe("p1");
+    // a placement locks its nodes; icons their roots
+    await placers.dispatch(paseo, settings, { kind: "placement", ids: ["a", "b"] }, { cwd: "/w" });
+    expect(locks.take).toHaveBeenLastCalledWith(expect.objectContaining({ job: "placement", scope: "nodes", ids: ["a", "b"] }));
+    // an overlap starts nothing and says who holds it
+    locks.refuse = "idea:x is locked: Placer (x) has held it for 1m 5s";
+    const before = create.mock.calls.length;
+    await expect(placers.dispatch(paseo, settings, { kind: "reorder", scope: "everything" }, { cwd: "/w" })).rejects.toThrow(/Placer \(x\) has held/);
+    expect(create.mock.calls.length).toBe(before);
+    locks.refuse = null;
+    // tending: running placers' locks are renewed, stopped ones released
+    locks.update.mockClear();
+    expect(await placers.tend(paseo)).toBe(false);
+    expect(locks.update).toHaveBeenCalledWith("l1");
+    state = { status: "closed", archivedAt: "2026-11-30T00:00:00Z" };
+    expect(await placers.tend(paseo)).toBe(true);
+    expect(locks.release).toHaveBeenCalledWith("l1");
+    expect(placers.locksHeld).toEqual([]);
+  });
+
+  it("hands the lock on in the launch hook, before the first call", async () => {
+    const locks = fakeLocks();
+    const placers = new Placers(() => {}, locks as never);
+    let order: string[] = [];
+    const create = vi.fn(async () => {
+      // the daemon runs agent.open.before inside create, with the new agent's ID
+      await placers.claim("reorder:everything", "agent-9");
+      order.push("launched");
+      return { id: "agent-9" };
+    });
+    locks.update.mockImplementation(async (id: string, holder?: string) => {
+      if (holder) {
+        order.push(`handed ${id} to ${holder}`);
+        locks.holders.set(id, holder);
+      }
+      return true;
+    });
+    const paseo = { workspaces: { open: async () => ({ agents: { create } }) } } as never;
+    await placers.dispatch(paseo, settings, { kind: "reorder", scope: "everything" }, { cwd: "/w" });
+    expect(order).toEqual(["handed l1 to agent-9", "launched"]);
+    // a lock the core lost (it restarted) is taken again for the agent
+    order = [];
+    const running = { agents: { ref: () => ({ refresh: async () => ({ agent: { status: "running", archivedAt: null } }) }) } } as never;
+    locks.update.mockImplementation(async () => false);
+    await placers.tend(running);
+    expect(locks.take).toHaveBeenLastCalledWith(expect.objectContaining({ holder: "agent-9", scope: "everything" }));
+    expect(placers.locksHeld).toEqual([{ lockId: "l2", agentId: "agent-9" }]);
+  });
+
+  it("releases the lock when the agent can't start", async () => {
+    const locks = fakeLocks();
+    const placers = new Placers(() => {}, locks as never);
+    const create = vi.fn(async () => {
+      throw new Error("no such provider");
+    });
+    const paseo = { workspaces: { open: async () => ({ agents: { create } }) } } as never;
+    await expect(placers.dispatch(paseo, settings, { kind: "reorder", scope: "everything" }, { cwd: "/w" })).rejects.toThrow(/provider/);
+    expect(locks.release).toHaveBeenCalledWith("l1");
   });
 
   it("refuses without a provider", async () => {

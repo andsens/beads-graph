@@ -1,5 +1,4 @@
-// Notes at the top: a log of highlights (aim-fal.47) and a note per running placer whose frame is out of view
-// (aim-fal.45).
+// Notes at the top: a log of highlights (aim-fal.47) and of the locks where work happens (aim-fal.73).
 //
 // The log: a highlight that comes out of view gets an entry, the newest last, and keeps it after it ran out, then
 // marked ended. One that came in view gets none, also when the user pans away from it (Anders, aim-fal.47).
@@ -16,16 +15,13 @@
 // and never the age or "ended" (Anders: "The age is relevant in the highlight. It should always be visible"). Its
 // tooltip has the whole text. The log never scrolls sideways.
 //
-// A placer note: a click pans and zooms to the frame, then the note fades, as it does when the frame comes into view or
-// the placer finishes. After its "x" a placer gets a note again only once it runs again.
+// A lock gets an entry while it holds, in view or not: "Placer (aim-fal) is rearranging · 4m" (Anders, aim-fal.73), and
+// "· ended" once released, then clears like an ended highlight. These replace the "placer working" notes (aim-fal.45).
+// A lock's "x" drops its entry only: the lock holds until its job ends. "Clear all" drops lock entries too.
 import { ageText, type Target } from "./attention";
 
-/** At most this many placer notes at once, the newest last. */
-const MAX_PLACERS = 3;
 /** How long a note takes to fade out (style.css, #notes .note.gone). */
 const FADE_MS = 400;
-/** A clicked placer note fades once the camera got there (Camera.moveTo takes 550 ms). */
-const AFTER_MOVE = 600;
 /** Ended entries clear this long after an interaction with the graph (Anders, aim-fal.47). */
 const CLEAR_AFTER = 10_000;
 /** How often the ages in the log, and on the frames, are brought up to date. */
@@ -33,18 +29,16 @@ export const AGE_TICK = 15_000;
 
 interface Shown {
   el: HTMLElement;
-  /** The button that goes there, and in it the text: who and label, or the placer's text. */
+  /** The button that goes there, and in it the text: who and what. */
   go: HTMLElement;
   who: HTMLElement;
   what: HTMLElement;
-  /** A log entry: how long ago its highlight came. */
+  /** A log entry: how long ago its highlight came, or its lock was taken. */
   age: HTMLElement;
   goTitle: string;
   target: Target;
-  /** A log entry whose highlight ran out or was replaced. */
+  /** A log entry whose highlight ran out or was replaced, or whose lock was released. */
   ended?: boolean;
-  /** A clicked placer note: it stays until the move is done, then fades. */
-  going?: boolean;
 }
 
 export interface NotesHost {
@@ -67,11 +61,9 @@ export class Notes {
   private collapse: HTMLButtonElement;
   /** The folded log: an icon with the number of entries. */
   private expand: HTMLButtonElement;
-  private placerRoot: HTMLElement;
-  /** The log, by highlight key, oldest first. */
+  /** The log, by highlight or lock key, oldest first. */
   private logged = new Map<string, Shown>();
-  private placers = new Map<string, Shown>();
-  /** Placers closed with "x": no note for them. */
+  /** Locks whose entry was dropped while they hold: no entry for them again. */
   private dismissed = new Set<string>();
   /** Ended entries due to clear, and the timer that clears them. */
   private due = new Set<string>();
@@ -94,7 +86,7 @@ export class Notes {
     this.clearAll = document.createElement("button");
     this.clearAll.className = "clear-all";
     this.clearAll.textContent = "Clear all";
-    this.clearAll.title = "End every highlight, in every view, and empty the log";
+    this.clearAll.title = "End every highlight, in every view, and empty the log (locks hold until their job ends)";
     this.clearAll.addEventListener("click", () => {
       for (const key of [...this.logged.keys()]) this.drop(key, false);
       this.host.endAll();
@@ -110,7 +102,7 @@ export class Notes {
     bar.append(this.clearAll, this.collapse);
     this.expand = document.createElement("button");
     this.expand.className = "expand";
-    this.expand.title = "Open the log of highlights";
+    this.expand.title = "Open the log of highlights and locks";
     this.expand.addEventListener("click", () => this.fold(false));
     this.log.append(this.entries, bar, this.expand);
     this.log.addEventListener("pointerenter", () => {
@@ -127,36 +119,23 @@ export class Notes {
       if (left !== undefined) this.startClear(left);
       this.host.resume();
     });
-    this.placerRoot = document.createElement("div");
-    this.placerRoot.className = "placers";
-    root.append(this.log, this.placerRoot);
+    root.append(this.log);
   }
 
-  /** Logs each highlight out of view that has no entry yet, marks the entries whose highlight is gone as ended, and
-   *  shows a note for each placer target not dismissed. */
+  /** Logs each highlight out of view and each lock that has no entry yet, and marks the entries whose highlight or
+   *  lock is gone as ended. */
   update(targets: Target[]): void {
     const live = new Set<string>();
     for (const t of targets) {
-      if (t.kind !== "highlight") continue;
       live.add(t.key);
       const s = this.logged.get(t.key);
       if (s) {
         s.target = t;
         this.fill(s);
-      } else if (t.out) this.logEntry(t);
+      } else if (t.kind === "lock" ? !this.dismissed.has(t.key) : t.out) this.logEntry(t);
     }
     for (const s of this.logged.values()) if (!s.ended && !live.has(s.target.key)) this.markEnded(s);
-
-    const want = targets.filter((t) => t.kind === "placer" && !this.dismissed.has(t.key)).slice(-MAX_PLACERS);
-    const keys = new Set(want.map((t) => t.key));
-    for (const [key, s] of this.placers) if (!keys.has(key) && !s.going) this.fade(this.placers, key, s);
-    for (const t of want) {
-      const s = this.placers.get(t.key);
-      if (s) {
-        s.target = t;
-        this.fill(s);
-      } else this.placerNote(t);
-    }
+    for (const key of this.dismissed) if (!live.has(key)) this.dismissed.delete(key);
   }
 
   /** The user moved the mouse over the graph, pressed on it or turned the wheel over it: the entries ended by now
@@ -182,13 +161,9 @@ export class Notes {
     }, ms);
   }
 
-  /** A placer that stopped: an "x" on its note no longer holds. */
-  forget(keep: (key: string) => boolean): void {
-    for (const key of this.dismissed) if (key.startsWith("p:") && !keep(key)) this.dismissed.delete(key);
-  }
-
   private logEntry(t: Target): void {
-    const s = this.note(t, "Show the highlight", "Drop the highlight");
+    const lock = t.kind === "lock";
+    const s = this.note(t, lock ? "Show where the work happens" : "Show the highlight", lock ? "Drop the entry (the lock holds until its job ends)" : "Drop the highlight");
     s.go.addEventListener("click", () => {
       this.host.go(s.target);
       // Back to waiting: nothing clears until the next interaction with the graph.
@@ -207,16 +182,18 @@ export class Notes {
   private markEnded(s: Shown): void {
     s.ended = true;
     s.el.classList.add("ended");
-    s.goTitle = "Show where the highlight was";
+    s.goTitle = s.target.kind === "lock" ? "Show where the work was" : "Show where the highlight was";
     this.fill(s);
   }
 
-  /** Drops an entry, and with `end` its highlight, in every view. */
+  /** Drops an entry, and with `end` its highlight, in every view. A lock's entry stays away while the lock holds. */
   private drop(key: string, end = true): void {
     const s = this.logged.get(key);
     if (!s) return;
     this.due.delete(key);
-    if (end) this.host.end(key);
+    if (s.target.kind === "lock") {
+      if (!s.ended) this.dismissed.add(key);
+    } else if (end) this.host.end(key);
     this.fade(this.logged, key, s);
     this.sync();
   }
@@ -225,23 +202,6 @@ export class Notes {
     this.log.classList.toggle("folded", folded);
     this.sync();
     (folded ? this.expand : this.collapse).focus();
-  }
-
-  private placerNote(t: Target): void {
-    const s = this.note(t, "Show where the placer works", "Dismiss");
-    s.go.addEventListener("click", () => {
-      s.going = true;
-      this.host.go(s.target);
-      window.setTimeout(() => {
-        if (this.placers.get(s.target.key) === s) this.fade(this.placers, s.target.key, s);
-      }, AFTER_MOVE);
-    });
-    s.el.querySelector(".close")!.addEventListener("click", () => {
-      this.dismissed.add(s.target.key);
-      this.fade(this.placers, s.target.key, s);
-    });
-    this.placerRoot.append(s.el);
-    this.placers.set(t.key, s);
   }
 
   private note(t: Target, goTitle: string, closeTitle: string): Shown {
@@ -268,16 +228,16 @@ export class Notes {
     return s;
   }
 
-  /** Writes a note's text from its target: for a highlight who, " is highlighting: <label>" and the age apart, so
-   *  only the first two are cut; the whole text in the tooltip. */
+  /** Writes a note's text from its target: who, what (" is highlighting: <label>", " is rearranging") and the age
+   *  apart, so only the first two are cut; the whole text in the tooltip. */
   private fill(s: Shown): void {
     const t = s.target;
     const set = (e: HTMLElement, v: string) => {
       if (e.textContent !== v) e.textContent = v;
     };
-    const highlight = t.kind === "highlight" && t.who !== undefined;
-    set(s.who, highlight ? t.who! : "");
-    set(s.what, highlight ? (t.label ? ` is highlighting: ${t.label}` : " is highlighting") : t.text);
+    const split = t.who !== undefined && t.what !== undefined;
+    set(s.who, split ? t.who! : "");
+    set(s.what, split ? t.what! : t.text);
     const age = t.came === undefined ? "" : ageText(performance.now() - t.came);
     set(s.age, age);
     const title = `${t.text}${age ? ` \u00B7 ${age}` : ""}${s.ended ? " \u00B7 ended" : ""}\n${s.goTitle}`;
@@ -297,7 +257,7 @@ export class Notes {
     }
     const n = this.logged.size;
     this.expand.textContent = String(n);
-    this.expand.setAttribute("aria-label", `Open the log of highlights, ${n} ${n === 1 ? "entry" : "entries"}`);
+    this.expand.setAttribute("aria-label", `Open the log of highlights and locks, ${n} ${n === 1 ? "entry" : "entries"}`);
   }
 
   private fade(from: Map<string, Shown>, key: string, s: Shown): void {

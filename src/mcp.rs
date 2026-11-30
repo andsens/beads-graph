@@ -46,6 +46,9 @@ sections, and how to rearrange a tree. layout_place: the rules for every scheme 
 rule 8, on routing edges. layout_metrics: the catalogue of schemes. layout_arrange: an optional shortcut that works \
 out positions after a scheme. graph_icon_set: how to draw a project icon.\n\
 \n\
+Writes go through a lock on the part of the graph you work on (layout_lock): a placer holds one from its start, any \
+other agent takes one first. A write outside it is refused, with the reason.\n\
+\n\
 Coordinates are layout units: x grows to the right, y grows downwards. A task, feature or epic is drawn as a box \
 centred on its position, with its title inside: 60 units wide for a task, 70 for a feature, 82 for an epic (10 more \
 at the top of a tree), and as tall as the title needs, about 16 for one line, 24 for two, 33 for three. A decision \
@@ -512,6 +515,29 @@ fn tools() -> Value {
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
         },
         {
+            "name": "layout_lock",
+            "title": "Lock part of the layout",
+            "description": "\
+    Takes a lock on the part of the graph you are about to arrange, or releases yours. Every write to the layout \
+    (layout_place, layout_move, layout_arrange with place, layout_route, graph_icon_set) goes through only inside the \
+    lock of the agent that writes, so two agents never arrange the same nodes at once; the view draws each lock as a \
+    frame with its holder and age. A placer gets its lock when it starts and needn't call this, unless a write says \
+    its lock ran out. Any other agent takes one before it writes: `scope` is `idea:<id>` (the issue and its \
+    descendants), `repo:<owner>/<name>`, `everything`, or `nodes` with `ids`. A lock that shares nodes with someone \
+    else's is refused, with who holds what since when: wait, or lock less. You hold one lock; a new one replaces \
+    yours. Each of your calls keeps it for two more minutes; without calls it runs out. `release: true` drops it when \
+    you're done.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "scope": {"type": "string", "description": "idea:<id>, repo:<owner>/<name>, everything, or nodes"},
+                    "ids": {"type": "array", "items": {"type": "string"}, "description": "The nodes, for the scope nodes"},
+                    "release": {"type": "boolean", "description": "Drop your lock instead"}
+                }
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
             "name": "graph_highlight",
             "title": "Highlight part of the graph",
             "description": "\
@@ -680,7 +706,8 @@ where
                 _ if !SECTIONS && SECTION_TOOLS.contains(&name) => {
                     error(id, -32602, &format!("unknown tool {name:?}"))
                 }
-                "layout_read"
+                "layout_lock"
+                | "layout_read"
                 | "layout_place"
                 | "layout_move"
                 | "layout_arrange"
@@ -1199,6 +1226,18 @@ fn section_summary(sections: &crate::serve::Sections) -> Value {
         .collect()
 }
 
+/// `layout_lock`: a scope to take, or `release`
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LockArgs {
+    #[serde(default)]
+    scope: Option<String>,
+    #[serde(default)]
+    ids: Option<Vec<String>>,
+    #[serde(default)]
+    release: bool,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RouteArgs {
@@ -1280,9 +1319,52 @@ async fn call<T>(s: &AppState<T>, name: &str, raw: Value, agent: &str) -> Result
 where
     T: Tracker + Clone + Send + Sync + 'static,
 {
+    // every call of the holder renews its lock (aim-fal.73)
+    s.locks_touch(agent);
     let graph = read_graph(&s.tracker).await?;
     let shape = Shape::new(&graph);
+    // a write goes through only inside the caller's own lock
+    let may = |ids: &[&str], edges: &[(&str, &str)]| -> Result<(), Failure> {
+        s.may_write(agent, &shape, ids, edges)
+            .map_err(Failure::Tool)
+    };
     match name {
+        "layout_lock" => {
+            let a: LockArgs = args(raw)?;
+            if a.release {
+                let gone = s.locks.lock().expect("locks lock").release_holder(agent);
+                s.locks_changed();
+                return Ok(Answer::Json(match gone {
+                    Some(id) => json!({"released": id}),
+                    None => json!({"released": null, "note": "you held no lock"}),
+                }));
+            }
+            let scope = a.scope.unwrap_or_default();
+            let req = crate::locks::Request {
+                holder: agent.to_string(),
+                name: None,
+                job: crate::locks::Job::Manual,
+                scope: if scope.trim().is_empty() && a.ids.is_some() {
+                    "nodes".into()
+                } else {
+                    scope
+                },
+                ids: a.ids,
+            };
+            match s.take_lock(req, &shape) {
+                Ok(l) => {
+                    let now = std::time::Instant::now();
+                    let lease = s.locks.lock().expect("locks lock").lease().as_secs();
+                    Ok(Answer::Json(json!({
+                        "lock": l.json(now),
+                        "covers": l.scope.describe(l.job),
+                        "note": format!("Each of your calls keeps it for {lease} s more; release it with release: true when you're done."),
+                    })))
+                }
+                Err(crate::locks::Refused::Bad(m)) => Err(Failure::Tool(m)),
+                Err(crate::locks::Refused::Overlap { message, .. }) => Err(Failure::Tool(message)),
+            }
+        }
         "layout_read" => {
             let mut raw = raw;
             let (offset, limit) = page_args(&mut raw)?;
@@ -1510,6 +1592,10 @@ where
             {
                 return Err(Failure::Tool("x and y must be finite".into()));
             }
+            may(
+                &a.positions.keys().map(String::as_str).collect::<Vec<_>>(),
+                &[],
+            )?;
             let asked = LayoutChange::positions(
                 a.positions
                     .iter()
@@ -1564,6 +1650,7 @@ where
                     }
                 }
             }
+            may(&ids.iter().map(String::as_str).collect::<Vec<_>>(), &[])?;
             let before = s.layout.load().await?;
             let mut changes = BTreeMap::new();
             let mut skipped = Vec::new();
@@ -1631,6 +1718,7 @@ where
             };
             let mut answer = serde_json::to_value(&arranged).expect("arrangement serialises");
             if place {
+                may(&ids.iter().map(String::as_str).collect::<Vec<_>>(), &[])?;
                 let (after, change, pushed) = s.patch_layout_pushing(&shape, &asked).await?;
                 look(s, &shape, agent, name, None, &ids, &after, true);
                 answer["placed"] = json!(ids.len());
@@ -1700,6 +1788,9 @@ where
                     "at most {MAX_WAYPOINTS} waypoints per edge"
                 )));
             }
+            let ends: Vec<(&str, &str)> =
+                a.routes.keys().filter_map(|k| k.split_once(' ')).collect();
+            may(&[], &ends)?;
             let asked = LayoutChange {
                 routes: a
                     .routes
@@ -1757,6 +1848,7 @@ where
                     shape.top_of(&a.id)
                 )));
             }
+            may(&[a.id.as_str()], &[])?;
             let svg = match a.svg.as_deref().map(str::trim) {
                 None | Some("") => None,
                 Some(svg) => Some(check_svg(svg).map_err(Failure::Tool)?),
@@ -1807,6 +1899,7 @@ where
                     ids.push(n);
                 }
             }
+            may(&ids.iter().map(String::as_str).collect::<Vec<_>>(), &[])?;
             let section = crate::serve::Section {
                 id: id.clone(),
                 label,

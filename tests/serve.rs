@@ -704,7 +704,31 @@ async fn mcp(app: &Router, method: &str, params: serde_json::Value) -> serde_jso
     v
 }
 
+/// A tool call as the anonymous agent (`placer`), which holds a lock on everything for the writes (aim-fal.73)
 async fn tool(app: &Router, name: &str, args: serde_json::Value) -> (bool, serde_json::Value) {
+    if WRITES.contains(&name) {
+        let (err, r) = raw_tool(
+            app,
+            "layout_lock",
+            serde_json::json!({"scope": "everything"}),
+        )
+        .await;
+        assert!(!err, "{r}");
+    }
+    raw_tool(app, name, args).await
+}
+
+/// The tools that write, which need a lock
+const WRITES: &[&str] = &[
+    "layout_place",
+    "layout_move",
+    "layout_arrange",
+    "layout_route",
+    "graph_icon_set",
+    "layout_section_set",
+];
+
+async fn raw_tool(app: &Router, name: &str, args: serde_json::Value) -> (bool, serde_json::Value) {
     let v = mcp(
         app,
         "tools/call",
@@ -811,6 +835,7 @@ async fn mcp_handshake() {
             "layout_render",
             "graph_icon_set",
             "layout_unplaced",
+            "layout_lock",
             "graph_highlight"
         ]
     );
@@ -1311,6 +1336,7 @@ async fn new_nodes_land_beside_their_parent_and_are_announced() {
         quiet: Duration::from_millis(300),
         max_wait: Duration::from_secs(2),
         repeat: Duration::from_secs(60),
+        ..Timing::default()
     };
     let app = router_with(ws.tracker.clone(), store(&ws), None, fast).unwrap();
     // the epic was there before the core: placed at the start, on an island of its own, and announced
@@ -1679,7 +1705,15 @@ async fn mcp_calls_send_attention() {
     let mut both = vec![a.clone(), b.clone()];
     both.sort();
 
-    // a place names the calling agent from the URL and covers what it placed
+    // a place names the calling agent from the URL and covers what it placed (under its lock, aim-fal.73)
+    let (err, r) = tool_as(
+        &app,
+        "agent-7",
+        "layout_lock",
+        serde_json::json!({"scope": "everything"}),
+    )
+    .await;
+    assert!(!err, "{r}");
     let mut ev = events(&app).await;
     let (status, body) = post_json(
         &app,
@@ -1695,6 +1729,14 @@ async fn mcp_calls_send_attention() {
         serde_json::json!({"agent": "agent-7", "tool": "layout_place", "box": {"x0": -30.0, "y0": -7.75, "x1": 130.0, "y1": 57.75},
             "ids": both, "moving": true})
     );
+    let (err, r) = tool_as(
+        &app,
+        "agent-7",
+        "layout_lock",
+        serde_json::json!({"release": true}),
+    )
+    .await;
+    assert!(!err, "{r}");
 
     // without one it's "placer"; a move covers where the node was and where it went
     let mut ev = events(&app).await;
@@ -2324,4 +2366,297 @@ async fn the_poll_skips_an_empty_file() {
     assert_eq!(s.changed(), vec![GraphFile::Layout]);
     assert!(s.changed().is_empty(), "reported once");
     assert_eq!(positions_of(&s).await["t-1"]["x"], 9.0);
+}
+
+async fn delete(app: &Router, uri: &str) -> StatusCode {
+    send(app, Request::delete(uri).body(Body::empty()).unwrap())
+        .await
+        .0
+}
+
+async fn patch_body(
+    app: &Router,
+    uri: &str,
+    body: serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
+    let req = Request::patch(uri)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let (status, body) = send(app, req).await;
+    (
+        status,
+        serde_json::from_slice(&body).unwrap_or(serde_json::Value::Null),
+    )
+}
+
+async fn locks_of(app: &Router) -> Vec<serde_json::Value> {
+    let (status, body) = get(app, "/api/locks").await;
+    assert_eq!(status, StatusCode::OK);
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    v["locks"].as_array().unwrap().clone()
+}
+
+/// The next `event: locks` whose list has `n` locks
+async fn locks_event(body: &mut Body, n: usize) -> Vec<serde_json::Value> {
+    loop {
+        let v = next_event(body, "locks").await;
+        let list = v["locks"].as_array().unwrap().clone();
+        if list.len() == n {
+            return list;
+        }
+    }
+}
+
+/// Scope locks (aim-fal.73): taken by the bridge over HTTP and handed to the agent, taken by an agent with
+/// layout_lock; overlaps refused with who holds what; writes only inside the own lock; released, and the scope is free
+#[tokio::test(flavor = "multi_thread")]
+async fn locks_refuse_overlaps_and_writes_outside() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let epic = create(t, "plan", |i| i.kind = Some("epic".into()));
+    let c1 = create(t, "one", |i| i.parent = Some(epic.clone()));
+    let c2 = create(t, "two", |i| i.parent = Some(epic.clone()));
+    let other = create(t, "other", |_| {});
+    let app = app(&ws);
+    let mut ev = events(&app).await;
+
+    // the bridge takes a lock before the placer has an ID, then hands it on
+    let (status, body) = post_json(
+        &app,
+        "/api/locks",
+        serde_json::json!({"holder": "pending:1", "name": "Placer (plan)", "job": "rearrange", "scope": format!("idea:{epic}")}),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "{}",
+        String::from_utf8_lossy(&body)
+    );
+    let l: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        (l["id"].as_str(), l["scope"].as_str()),
+        (Some("l1"), Some(format!("idea:{epic}").as_str()))
+    );
+    let (status, l) = patch_body(&app, "/api/locks/l1", serde_json::json!({"holder": "p1"})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(l["holder"], "p1");
+    // the event lists it with the box round its nodes (placed beside each other by the core)
+    let list = locks_event(&mut ev, 1).await;
+    assert_eq!(
+        (
+            list[0]["holder"].as_str(),
+            list[0]["name"].as_str(),
+            list[0]["job"].as_str()
+        ),
+        (Some("p1"), Some("Placer (plan)"), Some("rearrange"))
+    );
+    assert!(list[0]["box"]["x1"].as_f64().is_some(), "{}", list[0]);
+
+    // a placement of c1 and other overlaps it at c1: refused, saying who holds what; other alone is free
+    let (status, body) = post_json(
+        &app,
+        "/api/locks",
+        serde_json::json!({"holder": "p2", "job": "placement", "scope": "nodes", "ids": [c1.clone(), other.clone()]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(v["ids"], serde_json::json!([c1.clone()]));
+    assert_eq!(v["conflicts"][0]["id"], "l1");
+    assert!(
+        v["error"]
+            .as_str()
+            .unwrap()
+            .contains("Placer (plan) (agent p1) has held"),
+        "{v}"
+    );
+    let (status, _) = post_json(
+        &app,
+        "/api/locks",
+        serde_json::json!({"holder": "p2", "job": "placement", "scope": "nodes", "ids": [other.clone()]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(locks_of(&app).await.len(), 2);
+
+    // p1 writes inside its scope; outside it is refused and nothing moves
+    let (err, r) = tool_as(&app, "p1", "layout_place", serde_json::json!({"positions": {c1.clone(): {"x": 0, "y": 0}, c2.clone(): {"x": 80, "y": 0}}})).await;
+    assert!(!err, "{r}");
+    let before = layout_of(&app).await["positions"][&other].clone();
+    let (err, r) = tool_as(
+        &app,
+        "p1",
+        "layout_place",
+        serde_json::json!({"positions": {other.clone(): {"x": 500, "y": 500}}}),
+    )
+    .await;
+    assert!(err);
+    assert!(
+        r["error"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("Outside your lock: {other}")),
+        "{r}"
+    );
+    assert_eq!(layout_of(&app).await["positions"][&other], before);
+    let (err, r) = tool_as(
+        &app,
+        "p1",
+        "layout_move",
+        serde_json::json!({"ids": [other.clone()], "dx": 5, "dy": 0}),
+    )
+    .await;
+    assert!(err, "{r}");
+    // an edge needs one end in the scope
+    let (err, r) = tool_as(
+        &app,
+        "p1",
+        "layout_route",
+        serde_json::json!({"routes": {format!("{c1} {epic}"): [{"x": 10, "y": -30}]}}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    // an agent without a lock is refused, and told how to take one
+    let (err, r) = tool_as(
+        &app,
+        "p3",
+        "layout_place",
+        serde_json::json!({"positions": {c2.clone(): {"x": 0, "y": 90}}}),
+    )
+    .await;
+    assert!(err);
+    assert!(r["error"].as_str().unwrap().contains("layout_lock"), "{r}");
+    // reads need no lock
+    let (err, r) = tool_as(
+        &app,
+        "p3",
+        "layout_read",
+        serde_json::json!({"ids": [c2.clone()]}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    // layout_lock on a held scope is refused with who holds it
+    let (err, r) = tool_as(
+        &app,
+        "p3",
+        "layout_lock",
+        serde_json::json!({"scope": format!("idea:{epic}")}),
+    )
+    .await;
+    assert!(err);
+    assert!(
+        r["error"].as_str().unwrap().contains("Placer (plan)"),
+        "{r}"
+    );
+
+    // released (the bridge saw the job end): the event drops it and the scope is free
+    assert_eq!(delete(&app, "/api/locks/l1").await, StatusCode::NO_CONTENT);
+    assert_eq!(delete(&app, "/api/locks/l1").await, StatusCode::NOT_FOUND);
+    let list = locks_event(&mut ev, 1).await;
+    assert_eq!(list[0]["holder"], "p2");
+    let (err, r) = tool_as(
+        &app,
+        "p3",
+        "layout_lock",
+        serde_json::json!({"scope": format!("idea:{epic}")}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    let (err, r) = tool_as(
+        &app,
+        "p3",
+        "layout_place",
+        serde_json::json!({"positions": {c2.clone(): {"x": 0, "y": 90}}}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    let (err, r) = tool_as(
+        &app,
+        "p3",
+        "layout_lock",
+        serde_json::json!({"release": true}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    assert_eq!(r["released"], "l3");
+    // a bad scope is a bad request
+    let (status, _) = post_json(
+        &app,
+        "/api/locks",
+        serde_json::json!({"holder": "p9", "job": "rearrange", "scope": "idea:nope-1"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        patch_body(&app, "/api/locks/l99", serde_json::json!({}))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+/// A lock runs out after its lease without a call of its holder; each call renews it, and so does the bridge's PATCH
+#[tokio::test(flavor = "multi_thread")]
+async fn locks_run_out_unless_renewed() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let a = create(t, "a", |_| {});
+    let short = Timing {
+        lease: Duration::from_millis(1200),
+        ..Timing::default()
+    };
+    let app = router_with(ws.tracker.clone(), store(&ws), None, short).unwrap();
+    let mut ev = events(&app).await;
+    let (err, r) = tool_as(
+        &app,
+        "p1",
+        "layout_lock",
+        serde_json::json!({"scope": "nodes", "ids": [a.clone()]}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    locks_event(&mut ev, 1).await;
+    // calls 0.7 s apart keep it past its first lease
+    for _ in 0..3 {
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        let (err, r) = tool_as(
+            &app,
+            "p1",
+            "layout_read",
+            serde_json::json!({"ids": [a.clone()]}),
+        )
+        .await;
+        assert!(!err, "{r}");
+    }
+    assert_eq!(locks_of(&app).await.len(), 1);
+    // and the bridge's renewal too
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(
+        patch_body(&app, "/api/locks/l1", serde_json::json!({}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(locks_of(&app).await.len(), 1);
+    // without calls it runs out: the event says so, and the holder's next write tells why
+    locks_event(&mut ev, 0).await;
+    assert!(locks_of(&app).await.is_empty());
+    let (err, r) = tool_as(
+        &app,
+        "p1",
+        "layout_place",
+        serde_json::json!({"positions": {a.clone(): {"x": 0, "y": 0}}}),
+    )
+    .await;
+    assert!(err);
+    assert!(r["error"].as_str().unwrap().contains("ran out"), "{r}");
+    assert_eq!(
+        patch_body(&app, "/api/locks/l1", serde_json::json!({}))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
 }

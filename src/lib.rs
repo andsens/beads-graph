@@ -6,6 +6,7 @@ pub mod bases;
 pub mod boxes;
 pub mod br;
 pub mod dev;
+pub mod locks;
 pub mod mcp;
 pub mod placement;
 pub mod render;

@@ -1,16 +1,15 @@
-// Where placers look (aim-fal.34): the core sends `event: attention` for every layout MCP call that names a region
-// or nodes; the overlay draws a viewfinder frame there, one per agent, rings the nodes a call placed or moved, and
-// the edge band points at a frame out of view. A frame of a placer the host reports running (`placers`, contract
-// section 4) stays, dimmer between calls, until the placer finishes (aim-fal.41); any other frame fades a few
-// seconds after its last call.
+// Where work happens (aim-fal.73): the core holds a lock per job that writes the layout and sends the locks whole with
+// `event: locks`; the overlay draws each as a viewfinder frame round its nodes, with its holder and age ("Placer
+// (aim-fal) is rearranging · 4m"), gliding as its nodes move, fading once it is released, and the log lists it. These
+// replace the frames reconstructed from a placer's layout calls (aim-fal.34, aim-fal.41) and the "placer working"
+// notes (aim-fal.45). Of `event: attention` the overlay keeps the rings on the nodes a call placed or moved.
 //
 // Highlights (aim-fal.45): an agent points the user to part of the graph with `graph_highlight`; the core sends
 // `event: highlight`, the overlay draws it as a viewfinder frame with the agent's label, until it runs out. Its
 // countdown starts only once the user is active on the graph (aim-fal.47, Anders: "no fade out until you move the
 // mouse"), so one that comes while they are away is still there when they are back; pointing at the log pauses it. An agent
 // may have several at once. A highlight that comes out of view gets an entry in the log at the top (aim-fal.47), and
-// the frame of a running placer out of view a note there (notes.ts). The band towards a frame out of view flies there
-// on a click (aim-fal.50).
+// every lock an entry there too (notes.ts). The band towards a frame out of view flies there on a click (aim-fal.50).
 import type { Camera } from "./camera";
 import type { Point } from "./layout";
 import type { Scene } from "./scene";
@@ -44,18 +43,60 @@ export type HighlightEvent =
     }
   | { clear: string[] };
 
-/** Something a note at the top points to: a highlight still showing, or the frame of a placer at work that is out of
- *  view. `key` stays the same for as long as it means the same thing: one highlight, or one placer at work. */
+/** A lock of `GET /api/locks` and `event: locks` (contract section 2, aim-fal.73). */
+export interface LockInfo {
+  id: string;
+  holder: string;
+  /** Who holds it, as the host named it: the agent's title. */
+  name?: string;
+  job: string;
+  scope: string;
+  ids?: string[];
+  /** Seconds since it was taken, when the core sent it. */
+  age: number;
+  /** The bounds of the outlines of its placed nodes; absent when none is placed. */
+  box?: Box;
+}
+
+/** The locks of `GET /api/locks` or `event: locks`; undefined for anything else (empty data: fetch them whole). */
+export function parseLocks(v: unknown): LockInfo[] | undefined {
+  const list = (v as { locks?: unknown } | null)?.locks;
+  if (!Array.isArray(list)) return undefined;
+  const out: LockInfo[] = [];
+  for (const x of list) {
+    const l = x as Partial<LockInfo> | null;
+    if (!l || typeof l.id !== "string" || !l.id || typeof l.holder !== "string" || !l.holder) continue;
+    const b = l.box;
+    const box = b && [b.x0, b.y0, b.x1, b.y1].every(Number.isFinite) ? { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 } : undefined;
+    out.push({
+      id: l.id,
+      holder: l.holder,
+      name: typeof l.name === "string" && l.name.trim() ? l.name.trim() : undefined,
+      job: typeof l.job === "string" ? l.job : "manual",
+      scope: typeof l.scope === "string" ? l.scope : "",
+      ids: Array.isArray(l.ids) ? l.ids.filter((i): i is string => typeof i === "string") : undefined,
+      age: Number.isFinite(l.age) && l.age! > 0 ? l.age! : 0,
+      box,
+    });
+  }
+  return out;
+}
+
+/** Something an entry in the log points to: a highlight still showing, or a lock that holds. `key` stays the same for
+ *  as long as it means the same thing: one highlight (its ID), one lock (`l:<ID>`). */
 export interface Target {
   key: string;
-  kind: "highlight" | "placer";
+  kind: "highlight" | "lock";
   text: string;
-  box: Box;
+  /** Where a click flies; a lock with no placed node has none. */
+  box?: Box;
   /** Its box lies wholly out of view, and for a highlight also did when it came: one that came in view never gets an
    *  entry, also when the user pans away from it (Anders, aim-fal.47). */
   out: boolean;
-  /** A highlight: who highlights, its label, and when it came (performance.now()), for the log entry (aim-fal.71). */
+  /** Who highlights or holds the lock, and what follows ("is highlighting: <label>", "is rearranging"); when it came
+   *  (performance.now()), for the entry's age (aim-fal.71). */
   who?: string;
+  what?: string;
   label?: string;
   came?: number;
 }
@@ -87,24 +128,21 @@ interface Box {
   y1: number;
 }
 
-interface Frame {
-  /** Where the frame glides from and to, and when the glide started. */
-  from: Box;
-  to: Box;
+/** The frame of a lock: where it glides from and to (none while none of its nodes is placed), when the glide started,
+ *  when the lock was taken, and once it was released, when its frame started to fade. */
+interface LockFrame {
+  lock: LockInfo;
+  /** The box the core sent, padded; `to` is this grown round the base of the idea it locks (aim-fal.70). */
+  core?: Box;
+  from?: Box;
+  to?: Box;
   moved: number;
-  /** The agent's last call. */
-  last: number;
-  /** Its placer finished: the frame fades from `endFrom` strength, starting then. */
+  came: number;
   ended?: number;
-  endFrom?: number;
 }
 
-/** Full strength this long after the agent's last call, then gone over FADE. */
-const HOLD = 3000;
+/** A frame or highlight fades out over this long. */
 const FADE = 2000;
-/** A running placer's frame between calls: this strength, reached over DIM_IN after HOLD. */
-const DIM = 0.45;
-const DIM_IN = 600;
 const GLIDE = 350;
 /** The ring on a node a call placed or moved. */
 const RING = 1400;
@@ -143,12 +181,11 @@ export function parseHighlight(v: unknown): HighlightEvent | undefined {
 }
 
 export class Attention {
-  private frames = new Map<string, Frame>();
+  /** The locks the core holds, by ID, and those released, fading. */
+  private locks = new Map<string, LockFrame>();
   /** The highlights, by their ID from the core, oldest first. */
   private highlights = new Map<string, Highlight>();
   private rings = new Map<string, number>();
-  /** The placers the host reports running. */
-  private running = new Set<string>();
   /** The user points at the log: no countdown runs (Anders, aim-fal.47: "Mousing over the log should pause the
    *  countdown"). */
   private paused = false;
@@ -171,18 +208,51 @@ export class Attention {
     return b;
   }
 
-  /** The bases changed (they came, or a project collapsed or expanded): the highlights frame them again. */
+  /** The bases changed (they came, or a project collapsed or expanded): the highlights and locks frame them again. */
   rebox(): void {
     for (const h of this.highlights.values()) h.box = this.grown(h.core, h.ids);
+    for (const f of this.locks.values()) if (f.core) f.from = f.to = this.grown(f.core, lockRoots(f.lock));
   }
 
+  /** A layout call: the nodes it placed or moved get a ring. Where it looked no longer gets a frame of its own: the
+   *  frame of the caller's lock shows where it works (aim-fal.73). */
   add(e: AttentionEvent, now: number): void {
-    const to = { x0: e.box.x0 - PAD, y0: e.box.y0 - PAD, x1: e.box.x1 + PAD, y1: e.box.y1 + PAD };
-    const f = this.frames.get(e.agent);
-    // A frame still showing glides to the new box; a new one (or one that had faded) appears there.
-    const from = f && this.strength(e.agent, f, now) > 0 ? current(f, now) : to;
-    this.frames.set(e.agent, { from, to, moved: now, last: now });
     if (e.moving) for (const id of e.ids) this.rings.set(id, now);
+  }
+
+  /** The locks as the core holds them now, whole. A new lock's frame appears round its nodes, one whose nodes moved
+   *  glides there, and one no longer listed fades out from where it is. Answers whether a frame changed. */
+  setLocks(list: LockInfo[], now: number): boolean {
+    let changed = false;
+    const next = new Set(list.map((l) => l.id));
+    for (const [id, f] of this.locks) {
+      if (next.has(id) || f.ended !== undefined) continue;
+      f.ended = now;
+      changed = true;
+    }
+    for (const l of list) {
+      const core = l.box ? { x0: l.box.x0 - PAD, y0: l.box.y0 - PAD, x1: l.box.x1 + PAD, y1: l.box.y1 + PAD } : undefined;
+      // An idea's lock frames its base, as a highlight on its root does.
+      const to = core ? this.grown(core, lockRoots(l)) : undefined;
+      const f = this.locks.get(l.id);
+      if (!f || f.ended !== undefined) {
+        this.locks.set(l.id, { lock: l, core, from: to, to, moved: now, came: now - l.age * 1000 });
+        changed = true;
+        continue;
+      }
+      f.lock = l;
+      f.core = core;
+      if (to && (!f.to || !sameBox(f.to, to))) {
+        f.from = f.to ? glide(f, now) : to;
+        f.to = to;
+        f.moved = now;
+        changed = true;
+      } else if (!to && f.to) {
+        f.from = f.to = undefined;
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   /** An agent highlights, or (`clear`) highlights were dropped, by their agent or in a view. A new highlight holds
@@ -248,80 +318,49 @@ export class Attention {
     return any;
   }
 
-  /** What notes at the top point to: every highlight still showing, in view or not, and the frames of running placers
-   *  that are out of view. */
+  /** What entries in the log point to: every highlight still showing, in view or not, and every lock that holds. */
   targets(cam: Camera, sessions: Session[], now: number): Target[] {
     const out: Target[] = [];
     for (const [key, h] of this.highlights) {
       if (h.until !== undefined && now >= h.until) continue;
       const off = offscreen(cam, h.box);
       h.cameInView ??= !off;
-      out.push({ key, kind: "highlight", text: highlightText(h, sessions), box: h.box, out: off && !h.cameInView, who: who(h, sessions), label: h.label, came: h.came });
+      const w = who(h, sessions);
+      out.push({ key, kind: "highlight", text: highlightText(h, sessions), box: h.box, out: off && !h.cameInView, who: w, what: h.label ? ` is highlighting: ${h.label}` : " is highlighting", label: h.label, came: h.came });
     }
-    for (const [agent, f] of this.frames) {
-      if (!this.running.has(agent) || f.ended !== undefined || !offscreen(cam, f.to)) continue;
-      const s = sessions.find((x) => x.id === agent);
-      out.push({ key: `p:${agent}`, kind: "placer", text: s?.nodeId ? `agent on ${s.nodeId} working` : "placer working", box: f.to, out: true });
+    for (const [id, f] of this.locks) {
+      if (f.ended !== undefined) continue;
+      const w = lockWho(f.lock, sessions);
+      const what = ` is ${lockVerb(f.lock.job)}`;
+      out.push({ key: `l:${id}`, kind: "lock", text: `${w}${what}`, box: f.to, out: !f.to || offscreen(cam, f.to), who: w, what, came: f.came });
     }
     return out;
   }
 
-  /** The placers running now (the host's `placers`). The frame of one that left the list fades out from where it
-   *  is. Answers whether a frame started fading, so the overlay animates again. */
-  setRunning(ids: Iterable<string>, now: number): boolean {
-    const next = new Set(ids);
-    let fading = false;
-    for (const [agent, f] of this.frames) {
-      if (!this.running.has(agent) || next.has(agent) || f.ended !== undefined) continue;
-      f.endFrom = this.strength(agent, f, now);
-      f.ended = now;
-      fading = true;
-    }
-    for (const agent of next) {
-      const f = this.frames.get(agent);
-      // Running again (a new turn): the frame holds again.
-      if (f) f.ended = f.endFrom = undefined;
-    }
-    this.running = next;
-    return fading;
+  /** How strongly a lock's frame shows: full while it holds, then fading. */
+  private lockStrength(f: LockFrame, now: number): number {
+    return f.ended === undefined ? 1 : Math.max(0, 1 - (now - f.ended) / FADE);
   }
 
-  /** How strongly a frame shows, 0 once gone: full after a call; then, for a running placer, DIM until it finishes
-   *  and a fade from there; for any other agent a fade after HOLD. */
-  private strength(agent: string, f: Frame, now: number): number {
-    if (f.ended !== undefined) return Math.max(0, (f.endFrom ?? 1) * (1 - (now - f.ended) / FADE));
-    const age = now - f.last;
-    if (age < HOLD) return 1;
-    if (this.running.has(agent)) return age < HOLD + DIM_IN ? 1 - (1 - DIM) * ((age - HOLD) / DIM_IN) : DIM;
-    return Math.max(0, 1 - (age - HOLD) / FADE);
-  }
-
-  /** Whether a frame still changes by itself: gliding, dimming or fading. A held, dim frame doesn't. */
-  private changing(agent: string, f: Frame, now: number): boolean {
-    if (now - f.moved < GLIDE) return true;
-    if (f.ended !== undefined || !this.running.has(agent)) return true;
-    return now - f.last < HOLD + DIM_IN;
+  /** A highlight or a lock shows: its tag tells its age, so the overlay redraws now and then (aim-fal.71). */
+  get highlighting(): boolean {
+    return this.highlights.size > 0 || this.locks.size > 0;
   }
 
   /** Nothing to draw: the overlay needs no frames for this. */
-  /** A highlight shows: its tag tells its age, so the overlay redraws now and then (aim-fal.71). */
-  get highlighting(): boolean {
-    return this.highlights.size > 0;
-  }
-
   get idle(): boolean {
-    return this.frames.size === 0 && this.rings.size === 0 && this.highlights.size === 0;
+    return this.locks.size === 0 && this.rings.size === 0 && this.highlights.size === 0;
   }
 
-  /** The frames out of view, whose bands on the canvas edge fly to them on a click (Anders, on aim-fal.50): placer
-   *  frames, keyed `p:<agent>`, and highlights, keyed by their ID; the screen point the band points at, and the box a
+  /** The frames out of view, whose bands on the canvas edge fly to them on a click (Anders, on aim-fal.50): lock
+   *  frames, keyed `l:<ID>`, and highlights, keyed by their ID; the screen point the band points at, and the box a
    *  click frames. */
   framesOut(cam: Camera, now: number): { key: string; at: Point; box: Box }[] {
     const out: { key: string; at: Point; box: Box }[] = [];
-    for (const [agent, f] of this.frames) {
-      if (this.strength(agent, f, now) <= 0) continue;
-      const s = frameOnScreen(cam, current(f, now));
-      if (s.out) out.push({ key: `p:${agent}`, at: { x: s.cx, y: s.cy }, box: f.to });
+    for (const [id, f] of this.locks) {
+      if (!f.to || this.lockStrength(f, now) <= 0) continue;
+      const s = frameOnScreen(cam, glide(f, now));
+      if (s.out) out.push({ key: `l:${id}`, at: { x: s.cx, y: s.cy }, box: f.to });
     }
     for (const [key, h] of this.highlights) {
       if (h.until !== undefined && now >= h.until) continue;
@@ -332,7 +371,7 @@ export class Attention {
   }
 
   /** Draws the frames and rings, and hands each frame out of view to `offscreen` (screen point, strength).
-   *  Answers whether anything still animates; a held frame of a running placer is drawn again only with the scene. */
+   *  Answers whether anything still animates; a lock frame that holds still is drawn again only with the scene. */
   draw(
     ctx: CanvasRenderingContext2D,
     scene: Scene,
@@ -342,24 +381,27 @@ export class Attention {
     now: number,
     /** Starts a path round node `id` at screen point `c`, its outline grown by `grow` pixels; false when unknown. */
     outline: (id: string, c: Point, grow: number) => boolean,
-    /** A frame out of view: the screen point its band points at, how strongly, and its key (`p:<agent>` for a placer
-     *  frame, else the highlight). */
+    /** A frame out of view: the screen point its band points at, how strongly, and its key (`l:<ID>` for a lock,
+     *  else the highlight). */
     offscreen: (at: Point, strength: number, key: string) => void,
   ): boolean {
     let animating = false;
-    for (const [agent, f] of this.frames) {
-      const strength = this.strength(agent, f, now);
+    for (const [id, f] of this.locks) {
+      const strength = this.lockStrength(f, now);
       if (strength <= 0) {
-        this.frames.delete(agent);
+        this.locks.delete(id);
         continue;
       }
-      if (this.changing(agent, f, now)) animating = true;
-      const { cx, cy, hw, hh, out } = frameOnScreen(cam, current(f, now));
+      if (f.ended !== undefined || now - f.moved < GLIDE) animating = true;
+      if (!f.to) continue;
+      const { cx, cy, hw, hh, out } = frameOnScreen(cam, glide(f, now));
       if (out) {
-        offscreen({ x: cx, y: cy }, strength, `p:${agent}`);
+        offscreen({ x: cx, y: cy }, strength, `l:${id}`);
         continue;
       }
-      drawFrame(ctx, cx - hw, cy - hh, 2 * hw, 2 * hh, label(agent, sessions), pal.attention, pal.bg, strength);
+      // The tag says who works there, on what, and since when (aim-fal.73), as a highlight's tag does (aim-fal.71).
+      const tag = `${lockWho(f.lock, sessions)} is ${lockVerb(f.lock.job)} \u00B7 ${ageText(now - f.came)}`;
+      drawFrame(ctx, cx - hw, cy - hh, 2 * hw, 2 * hh, tag, pal.attention, pal.bg, strength);
     }
     for (const [key, h] of this.highlights) {
       const strength = h.until === undefined || now < h.until ? 1 : 1 - (now - h.until) / FADE;
@@ -447,17 +489,43 @@ function frameOnScreen(cam: Camera, b: Box): { cx: number; cy: number; hw: numbe
   return { cx, cy, hw, hh, out: cx + hw < 0 || cy + hh < 0 || cx - hw > cam.width || cy - hh > cam.height };
 }
 
-function current(f: Frame, now: number): Box {
+/** Where a lock's frame is now, gliding from its last box to its new one. Only for a frame with a box. */
+function glide(f: LockFrame, now: number): Box {
+  const to = f.to!;
+  const from = f.from ?? to;
   const t = Math.min(1, (now - f.moved) / GLIDE);
   const e = 1 - (1 - t) ** 3;
   const mix = (a: number, b: number) => a + (b - a) * e;
-  return { x0: mix(f.from.x0, f.to.x0), y0: mix(f.from.y0, f.to.y0), x1: mix(f.from.x1, f.to.x1), y1: mix(f.from.y1, f.to.y1) };
+  return { x0: mix(from.x0, to.x0), y0: mix(from.y0, to.y0), x1: mix(from.x1, to.x1), y1: mix(from.y1, to.y1) };
 }
 
-/** "placer", or for an agent on a node, its node. */
-function label(agent: string, sessions: Session[]): string {
-  const s = sessions.find((x) => x.id === agent);
-  return s?.nodeId ? `agent on ${s.nodeId}` : "placer";
+function sameBox(a: Box, b: Box): boolean {
+  return Math.abs(a.x0 - b.x0) < 0.5 && Math.abs(a.y0 - b.y0) < 0.5 && Math.abs(a.x1 - b.x1) < 0.5 && Math.abs(a.y1 - b.y1) < 0.5;
+}
+
+/** The roots whose base a lock's frame takes in: the idea it locks, or the nodes it names. */
+function lockRoots(l: LockInfo): string[] {
+  if (l.scope.startsWith("idea:")) return [l.scope.slice(5)];
+  return l.ids ?? [];
+}
+
+/** Who holds a lock: the name the host gave it (a placer's title), else the agent's node session, else "an agent". */
+function lockWho(l: LockInfo, sessions: Session[]): string {
+  return l.name ?? speaker(l.holder, sessions);
+}
+
+/** What a lock's job does, after "is" (Anders, aim-fal.73: "Placer (aim-0bsd1) is rearranging"). */
+export function lockVerb(job: string): string {
+  switch (job) {
+    case "rearrange":
+      return "rearranging";
+    case "placement":
+      return "placing new nodes";
+    case "icons":
+      return "drawing icons";
+    default:
+      return "arranging";
+  }
 }
 
 /** A viewfinder: a faint outline with stronger corner brackets, and a small tag above the top-left corner. */

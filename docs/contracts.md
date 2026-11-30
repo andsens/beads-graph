@@ -74,7 +74,7 @@ bridge that starts it can read the URL.
 | `GET /` | the view (embedded static files) |
 | `GET /api/graph` | Graph JSON, the whole graph |
 | `GET /api/graph?repo=<owner>/<name>` | Graph JSON, the part that belongs to that repository: nodes labelled `repo:<owner>--<name>`, their descendants without a `repo:` label of their own, and the ancestors of all of them |
-| `GET /api/events` | server-sent events; `event: graph` with an empty data line after every change to the graph, `event: layout` after every change to the layout (below), `event: placement` when unplaced nodes wait for a placer (below), `event: attention` after every layout MCP call that names a region or nodes (section 6), `event: highlight` when an agent highlights part of the graph or highlights are dropped (section 6), `event: sections` after every change to the sections (below), `event: icons` with `{"id": "<root>"}` after a project icon was set or dropped (below), and in dev mode `event: reload` after every rebuild of the view |
+| `GET /api/events` | server-sent events; `event: graph` with an empty data line after every change to the graph, `event: layout` after every change to the layout (below), `event: placement` when unplaced nodes wait for a placer (below), `event: attention` after every layout MCP call that names a region or nodes (section 6), `event: highlight` when an agent highlights part of the graph or highlights are dropped (section 6), `event: sections` after every change to the sections (below), `event: icons` with `{"id": "<root>"}` after a project icon was set or dropped (below), `event: locks` with the body of `GET /api/locks` after every change to the locks (below; empty data after a client fell behind: fetch them), and in dev mode `event: reload` after every rebuild of the view |
 | `GET /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": false}}, "routes": {"<from> <to>": [{"x": 0.0, "y": 0.0}]}}`; `routes` left out when there are none |
 | `PUT /api/layout` | the same shape; replaces the stored positions and routes |
 | `PATCH /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": true}, "<id>": null}, "routes": {"<from> <to>": [{"x": 0.0, "y": 0.0}], "<from> <to>": null}}`, either part optional; sets the positions and routes named, drops those given as `null` (a route also as `[]`), keeps the rest; routes follow their ends (below) |
@@ -85,6 +85,10 @@ bridge that starts it can read the URL.
 | `POST /api/highlights/countdown` | `{"run": true}`: the user is active on a view, every held highlight counts down from what it has left; `{"run": false}`: the user points at the log, every highlight counting down holds where it is (section 6); `204` |
 | `DELETE /api/highlights` | drops every highlight (the log's `Clear all`, section 6) and sends `event: highlight` with their IDs in `clear` (none when none showed); `204` |
 | `DELETE /api/highlights/{id}` | drops that highlight (an `×` in the log, section 6) and sends `event: highlight` with `clear: [<id>]`; `204`, or `404` when it no longer shows |
+| `GET /api/locks` | `{"locks": [{"id": "l3", "holder": "<agent ID>", "name": "Placer (aim-fal)", "job": "rearrange", "scope": "idea:aim-fal", "ids": ["<id>", …], "age": 40, "expires": 112, "box": {"x0": 0.0, "y0": 0.0, "x1": 0.0, "y1": 0.0}}], "lease": 120}`: the scope locks that hold (below), oldest first; `name` left out when none was given, `ids` only for the scope `nodes`, `box` left out when none of the lock's nodes is placed; `age` and `expires` in whole seconds; `lease` the seconds a lock holds without a renewal |
+| `POST /api/locks` | `{"holder": "<agent ID>", "name": "…", "job": "rearrange" \| "placement" \| "icons" \| "manual", "scope": "everything" \| "idea:<id>" \| "repo:<owner>/<name>" \| "nodes", "ids": ["<id>", …]}` (`name` optional, `ids` for `nodes`): takes a lock; `201` and the lock as listed; `409` `{"error": "<who holds what since when>", "conflicts": [<locks>], "ids": ["<id>", …]}` when its scope shares a node with another holder's lock (`ids`: for `nodes`, those of the named nodes in the way); `400` `{"error": …}` for an unknown scope, no IDs, or an issue not in the graph |
+| `PATCH /api/locks/{id}` | `{}` renews the lock's lease, `{"holder": "<agent ID>"}` also hands it to that agent; `200` and the lock, `404` when it doesn't hold (released, run out, or the core restarted) |
+| `DELETE /api/locks/{id}` | releases the lock; `204`, `404` when it doesn't hold |
 | `PUT /api/placement` | `{"auto": true}` or `false`: the placement mode (below), stored in the graph files (below); applies to nodes that turn up from then on |
 | `GET /api/placement` | `{"unplaced": ["<id>", …], "auto": true, "workspace": "<dir>"}`: the unplaced nodes (below), in graph order, the placement mode, and the directory of the graph's br workspace (the one holding `.beads`), where a placer runs; `workspace` is left out when the core doesn't know it |
 | `GET /api/workspace` | `{"dir": "<dir>", "repo": "<owner>/<name>"}`: the directory of the graph's br workspace and the repository it is in (its git remote `origin`, read from the git config, so the core needs no git); each left out when unknown |
@@ -96,6 +100,26 @@ bridge that starts it can read the URL.
 | `POST /api/decisions/answer` | `{"id": "<id>", "text": "…"}`; answers an open decision (Anders, on aim-fal.53): files the text as a comment through the tracker, prefixed with `User: ` (Anders: "Prefix it with User:"; the comment carries the configured actor as its author) and verbatim apart from surrounding whitespace, then takes the `open-decision` label off, and answers the comment in the shape above. The issue stays open: whoever picks it up acts on the answer. 400 without text, 404 for an unknown issue, 409 for an issue that isn't a decision with the `open-decision` label |
 
 Positions are the view's state, not the tracker's: the core keeps them in its own file, keyed by issue ID.
+
+Scope locks (aim-fal.73, Anders, 2026-11-30: "sounds like a lock tbh", "And it replaces those "manual" highlights by
+the agent"): every job that writes the layout holds a lock on its scope in the core, so two jobs never arrange the
+same nodes at once, and the view shows each lock as where work happens (section 6). A lock has a holder (the agent ID
+from `?agent=` on the MCP URL), a scope and a lease of 120 s. Scopes: `everything`; `idea:<id>`, the issue and its
+descendants through `parent`; `repo:<owner>/<name>`, the nodes labelled `repo:<owner>--<name>` and their descendants
+without a `repo:` label of their own (no ancestors); `nodes`, the IDs given, and for the job `placement` also their
+siblings (the other children of their parent, which a placer may move a little to make room). A lock's nodes follow
+the graph as it is at each check. A holder holds one lock; taking another replaces it. Locks of different holders
+whose scopes share a node refuse each other (`409`, saying who holds what, for what, since when); `everything` shares
+with any. Each MCP call of the holder renews the lease, and so does `PATCH`; a lock nobody renews for a lease runs out.
+Locks are in memory only: a restarted core holds none.
+
+A layout write through the MCP server (`layout_place`, `layout_move`, `layout_arrange` with `place`, `layout_route`,
+`graph_icon_set`) goes through only inside the caller's own lock: every node written in its scope (a move with
+`subtree` counts the subtree; a route needs one end in it), and none in another holder's lock. Otherwise it is
+refused as a tool error that says why and changes nothing: no lock (with how to take one, `layout_lock`, section 6,
+or, for a lock that ran out, when and how to take it again), the nodes outside, or the other lock. Reads need no lock.
+The core's own writes (new nodes beside their parent, the push of neighbours, aim-fal.46) and the view's
+(`PUT`/`PATCH /api/layout`, the user's hand) need none either.
 
 The graph files (aim-fal.62, Anders, 2026-11-30: "Go for it"): what describes the graph lives in the repository
 beside the br store, in `.beads/graph/`, so it travels with the issues between machines and users: `layout.json`
@@ -334,7 +358,7 @@ Receivers ignore messages with another `source` or a `version` they don't know, 
 |---|---|---|
 | `hello` | `host` (e.g. `"paseo"`), `capabilities`: subset of `open-session`, `start-session`, `send-message`, `sessions`, `reorder`, `answer`, `change-icon` | The host is there and what it can do. The view shows only the controls the host supports. |
 | `sessions` | `sessions`: list of session objects (below) | The full current list; replaces the previous one. Sent after `hello` and on every change. |
-| `placers` | `placers`: list of agent IDs | The placers that still work (running, or waiting for a permission); replaces the previous list. Sent with the `sessions` capability, on every change, and after `sessions` when the list isn't empty. A placer that finished its turn, failed or was archived has left it. The view holds the attention frame of a listed agent (section 6) until it leaves. |
+| `placers` | `placers`: list of agent IDs | The placers that still work (running, or waiting for a permission); replaces the previous list. Sent with the `sessions` capability, on every change, and after `sessions` when the list isn't empty. A placer that finished its turn, failed or was archived has left it. The view no longer uses it (aim-fal.73: lock frames, section 6). |
 | `focus` | `nodeId` | Fly to this node and open it (e.g. a chat link, aim-fal.5). Paseo holds a focus sent before `ready` and sends it after `hello`. |
 | `theme` | `mode`: `light` or `dark` | The host's theme changed. |
 | `change-icon-result` | `nodeId`, `ok`: boolean, `message`: text | What came of a `change-icon` (aim-fal.60): `ok` when the agent started; otherwise why not (no icon model set, a redraw of that icon still running, an error). The view shows `message` under the root's Change icon field. |
@@ -449,9 +473,16 @@ host setting, off by default; the host sets the core's mode to match, section 2)
 on the user's own agent setup. It follows the core's unplaced nodes
 (section 2: `GET /api/placement` when it connects, then `event: placement`) and starts one placer per announcement,
 in the core's `workspace`, unless its last placer still runs; a `reorder` starts one for that scope, one at a time per
-scope. While a `reorder` runs (aim-fal.72, Anders, 2026-11-30), announced nodes inside its scope (as its selector
-reads it) get no placer of their own: the rearranging placer places them; the others are placed as before. When it
-ends, the nodes of its scope still unplaced get the normal placement. Placers and agents on nodes get the core's MCP server. In Paseo: the placer label `beads-graph.placer`
+scope. Every placer job takes its lock in the core (section 2, aim-fal.73) before its agent starts: a `reorder` its
+scope (job `rearrange`), a placement its nodes (`placement`, scope `nodes`), icon agents and redraws their roots
+(`icons`, scope `nodes`), named with the agent's title. The host takes it under a placeholder holder and hands it to the
+agent (`PATCH` with `holder`) as the agent launches, before its first call (in Paseo from `agent.open.before`); it
+renews the lock every 10 s while the agent still works and releases it once the agent finished, failed or was
+archived, and takes it again for the agent when the core no longer has it. A refused lock starts no agent: a `reorder`
+or a redraw fails with the core's message; announced nodes inside a locked scope (aim-fal.72: a rearrangement
+places them) or announced while the last placement placer still runs wait, and the host starts the normal placement
+for those still unplaced whenever the core's locks change (`event: locks`), and every minute. The nodes of a refused
+announcement outside the locked scopes get a placer of their own. Placers and agents on nodes get the core's MCP server. In Paseo: the placer label `beads-graph.placer`
 (`placement` or `reorder:<scope>`), `autoArchive`, and the MCP server as `beads-graph` from the plugin's
 `agent.open.before` hook at the core's current address on every launch, with `?agent=<agent ID>` (section 6,
 attention), never stored with the agent; a placer needs
@@ -509,6 +540,7 @@ core the agent talks to.
 | `layout_move` | `ids`, `dx`, `dy`, `subtree` (default false: with it, each node's descendants through `parent` move too) | adds `dx`, `dy` to their stored positions, `pinned: true` and no `auto`, and pushes as a place does; `moved` (a count), `skipped` (named nodes without a position), `checks` for the moved nodes, `unrouted` and `pushed` as for a place. Routes with both ends among the moved nodes move along |
 | `layout_arrange` | `pattern` (`timeline`, `layered`, `spine`, `lanes`, `tree`, `matrix`, `cluster`, `decisions`, `hub`); the nodes by `ids` and/or `children` (an issue ID: its children), and as the pattern takes them: `rows` (matrix: lists of IDs or `null`), `groups` (cluster, lanes: lists of IDs), `roots` (tree; alone, their subtrees), `spine` (spine: the main thread), `hub` (an issue ID, which stays), `arc` (`{from, to}`, degrees clockwise from the right); `direction` (`right`, `down`, `left`, `up`), `order` (`crossings` or `given`), `gap` (default 25), `layer_gap` (default 60), `at` (`{x, y}`: the top left corner of the outlines; hub: the centre), `place` (default false). At most 400 nodes; a project root among them is a tool error | an optional shortcut (aim-fal.42; Anders, 2026-11-30: the placer keeps a free hand, the tool does well-known, often repeated geometry quicker): `positions` (issue ID to `{x, y}`), `routes` (`"<from> <to>"` to waypoints: `layered`/`timeline` edges that skip a column, one bend per column passed), `bounds` of the outlines, `left_out` (spine: no edge to the spine or its branches; tree: not reached), `radius` (hub), `checks` for the nodes as the layout would be with them, and `unrouted`, the routes of edges from them to other nodes the arrangement drops. Without `at` it keeps the top left corner of the named nodes placed now (hub: round the hub's position; decisions: right of, or with `left` left of, the issues they govern: parent, else `related`, else what it blocks). Writes nothing unless `place: true`: then stores positions and routes as a place does (also dropping other routes at the nodes), pushes, and adds `placed` and `pushed`, with `checks` of the layout after it. Same input, same answer |
 | `layout_route` | `routes`: `"<from> <to>"` (an edge as `layout_read` lists it) to a list of `{x, y}`, at most 32; `[]` clears the route | stores them (section 2); `routed` and `cleared` (counts) and `checks` for the edges' end nodes. A key that is no edge in the graph is a tool error, with a hint when the edge runs the other way |
+| `layout_lock` | `scope` (`idea:<id>`, `repo:<owner>/<name>`, `everything`, or `nodes` with `ids`); or `release: true` | takes a lock on that scope for the caller (section 2, job `manual`; a caller whose lock ran out gets its name and job back when it takes the same scope again), replacing the caller's own: `lock` (as `GET /api/locks` lists it, without `box`), `covers` (the scope in words) and a `note` on the lease; refused as a tool error with who holds what since when when it shares nodes with another holder's lock. With `release`: drops the caller's lock, `released` (its ID, or `null` with a `note` when it held none). The way for agents that aren't placers (agents on nodes, an orchestrator) to write the layout (aim-fal.73) |
 
 | `layout_metrics` | the nodes, named as for `layout_read`, at most 5000 | text only, a few lines: how many nodes and which are unplaced, their bounds, `overlaps` and `crossings` (each listed, at most 12, then a count of the rest), the tightest gaps between outlines to the nearest placed node (8, each pair once), the number and mean length of the parent and `blocks` edges at them and the 5 longest |
 | `layout_render` | the nodes, named as for `layout_read`, and `margin` (default 60) and `size` (long edge in pixels, 200 to 1200, default 560) | a PNG (image content) and a line of text with the counts and the key. Crops to `region`, else to the bounds of the named nodes' outlines grown by `margin`, at least 200 units on the long edge. Schematic: white ground, node outlines at their size (below): boxes for tasks and other types, with a heavier border for features and the heaviest for epics, diamonds for decisions, fill by status (blue in progress, grey done, light grey deferred, white otherwise), edges as lines through their waypoints, straight without (arrow at the blocker for `blocks`, grey for parent links, dashed for the rest); the named nodes in full with their IDs inside (a prefix they all share left out and named in the footer), other placed nodes in the region lighter and without IDs, nodes in an overlap framed red, the region's coordinates in the footer. No glow, no session marks. Text is DejaVu Sans, embedded (assets/) |
@@ -533,12 +565,20 @@ where a placer is looking. Its data line, on one line:
   counts the rest and is left out when there are none. `moving`: the call placed, moved or routed (an arrange with
   `place: true`); left out otherwise.
 
-Nothing is stored and nothing is sent at rest. The view draws a viewfinder frame over the box, one per `agent`, with a
-small tag (`placer`, or `agent on <node>` for a session on a node), gliding to the next box of the same agent; it
-rings the `ids` of a `moving` call briefly, and the edge band points at a frame out of view. The frame of an agent the
-host lists in `placers` (section 4) stays for as long as it is listed: at full strength for a few seconds after each
-call, dimmer at its last box between calls, fading out once the agent leaves the list (aim-fal.41). Any other frame
-fades out a few seconds after its last call. A held frame redraws only with the scene, so it costs nothing per frame. Missed attention events (a client that fell behind) are not made up for.
+Nothing is stored and nothing is sent at rest. The view rings the `ids` of a `moving` call briefly. Missed attention
+events (a client that fell behind) are not made up for. It no longer draws a frame per call (aim-fal.34, aim-fal.41):
+the frames of locks show where agents work (below).
+
+Lock frames (aim-fal.73, Anders, 2026-11-30: "this would actually play right in to the highlighter showing where work
+is being done"): the view draws each lock of `GET /api/locks` and `event: locks` (section 2) as a viewfinder frame round
+its `box`, like a highlight's, with the tag `<who> is <doing> · <age>`: `<who>` the lock's `name` (a placer's title,
+e.g. `Placer (aim-fal)`), else `agent on <node>` for a session on a node, else `an agent`; `<doing>` `rearranging`,
+`placing new nodes`, `drawing icons`, or `arranging` (a lock taken with `layout_lock`); `<age>` as for highlights, from
+the lock's `age`. The frame glides when the box changes (the core sends the locks again when the layout or the graph
+moves a lock's nodes) and fades out once the lock is gone (released or run out). A lock without a box has no frame. The
+edge band points at a frame out of view and a click on it frames the box. A frame redraws only with the scene, and
+for its age now and then. These frames, and their log entries (below), replace the attention frames and the placer
+notes of aim-fal.45; `graph_highlight` stays for pointing at things.
 
 Highlights (aim-fal.45): `graph_highlight` lets an agent (the orchestrator first) point Anders to part of the graph.
 The core sends `event: highlight` to every `/api/events` client, its data line on one line:
@@ -573,7 +613,11 @@ core both. The edge band points at a frame out of view; a click on it frames the
 aim-fal.50). A held highlight
 redraws only with the scene. A `clear` fades the frames it names from where they are.
 
-The log in the upper right (aim-fal.47; left of the side panel while that is open), aligned to the right edge: a
+The log in the upper right (aim-fal.47; left of the side panel while that is open), aligned to the right edge: every
+lock gets an entry while it holds, in view or not, reading `<who> is <doing>` as on its frame (aim-fal.73, e.g.
+`Placer (aim-fal) is rearranging`), marked `ended` once the lock is gone, and cleared like an ended highlight; its `×`
+drops the entry only (the lock holds until its job ends; the entry doesn't come back while it does), and `Clear all`
+drops lock entries too without touching the locks. A
 highlight whose box is wholly out of view when it comes gets an entry, the newest last, reading `<from> is
 highlighting` or `<from> is highlighting: <label>`; one that comes in view gets none, also when Anders pans away from
 it while it shows (aim-fal.47). The entry stays when the box comes into view,
@@ -589,11 +633,7 @@ entry ends in `· <age>` as on the frame, and `· ended` once ended; the entries
 wide, and a longer one cuts `<from>` first, then the label, each with an ellipsis, never the age or `ended`; its
 tooltip has the whole text.
 
-Placer notes, below the log: for the frame of a placer the host lists in `placers` whose last box is wholly out of view
-(`placer working`, or `agent on <node> working`), at most three. A click pans and zooms to the box; the note fades once
-the move is done. Its `×` dismisses it; the placer gets a note again when its frame is out of view again, after a `×`
-only once it has left `placers` and runs again. A note also fades when its box comes into view or its placer
-finishes.
+Placer notes (aim-fal.45) are gone: the log's lock entries (aim-fal.73) say where placers work.
 
 An image costs the agent about one token per 28 × 28 pixels (Anders, D, 2026-11-29), so `layout_metrics` is the first
 check and the render the second.

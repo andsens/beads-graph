@@ -15,7 +15,7 @@ export function iconPrompt(ids: string[]): string {
   return [
     `Make the project icons of these ideas in the beads graph: ${ids.join(", ")}.`,
     "Use the beads-graph MCP server. For each idea, read what it and its children are about with layout_read and `subtree` set to its ID (the titles are enough; don't read anything else), then draw one icon for it as an SVG and choose its base colour and an accent colour that go together (the icon may use both), and set all three with graph_icon_set (`svg`, `color` and `accent`), following that tool's description. Pick colours per project that suit its subject, so neighbouring projects differ.",
-    "Change nothing else: no layout, no issues. You're done when every one of these ideas has its icon.",
+    "Change nothing else: no layout, no issues. The core holds a lock for you on these ideas while you work and refuses an icon for any other. You're done when every one of these ideas has its icon.",
   ].join("\n\n");
 }
 

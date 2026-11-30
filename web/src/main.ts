@@ -1,4 +1,4 @@
-import { fetchBases, fetchIcons, dropHighlight, dropHighlights, highlightCountdown, fetchCamera, fetchGraphText, fetchHighlights, fetchLayout, fetchSections, fetchWorkspace, type LayoutEvent, putCamera, watchEvents } from "./api";
+import { fetchBases, fetchIcons, fetchLocks, dropHighlight, dropHighlights, highlightCountdown, fetchCamera, fetchGraphText, fetchHighlights, fetchLayout, fetchSections, fetchWorkspace, type LayoutEvent, putCamera, watchEvents } from "./api";
 import type { Graph } from "./types";
 import { Camera, clampZoom, type ViewRect } from "./camera";
 import { Card } from "./card";
@@ -15,7 +15,7 @@ import { BackgroundGrid } from "./background";
 import { askNote, fetchNotes, postNote, type Note } from "./dev";
 import { applyView, ideaView } from "./scope";
 import { palettes } from "./theme";
-import { Attention, parseAttention, parseHighlight } from "./attention";
+import { Attention, parseAttention, parseHighlight, parseLocks } from "./attention";
 import { AGE_TICK, Notes } from "./notes";
 import { Search } from "./search";
 import type { Section, Session, ThemeMode } from "./types";
@@ -90,13 +90,8 @@ const host = new Host({
     refreshPanel();
     invalidate();
   },
-  placers(ids) {
-    // A placer that finished: its frame fades out, so the overlay animates again.
-    if (state.attention!.setRunning(ids, performance.now())) wakeOverlay();
-    // An "x" on a placer note holds until that placer stops.
-    const running = new Set(ids);
-    notes.forget((key) => !key.startsWith("p:") || running.has(key.slice(2)));
-    updateNotes();
+  placers() {
+    // The frames of where placers work come from their locks in the core now (aim-fal.73, applyLocks).
   },
   focus(nodeId) {
     params.focus = nodeId;
@@ -155,11 +150,11 @@ const panel = new Panel(document.getElementById("panel")!, host, controls, {
   },
 });
 
-// Notes at the top: the log of highlights (aim-fal.47) and notes for working placers out of view (aim-fal.45); a click
-// frames the target.
+// Notes at the top: the log of highlights (aim-fal.47) and of locks where work happens (aim-fal.73); a click frames the
+// target.
 const notes = new Notes(document.getElementById("notes")!, {
   go(t) {
-    flyToArea(t.box);
+    if (t.box) flyToArea(t.box);
   },
   end(key) {
     if (state.attention!.end(key, performance.now())) wakeOverlay();
@@ -267,7 +262,7 @@ const FLY_NODE_SHARE = 0.5;
 /** How many times farther out than where it lands a deep link on page load starts its zoom in. */
 const FLY_APPROACH = 4;
 
-/** Fly to an area (a highlight, a placer frame) and frame it, beside the side panel when it is open; it opens
+/** Fly to an area (a highlight, a lock's frame) and frame it, beside the side panel when it is open; it opens
  *  nothing (Anders, on aim-fal.50). */
 function flyToArea(b: { x0: number; y0: number; x1: number; y1: number }): void {
   cam.frame(b.x0, b.y0, b.x1, b.y1, false, 1.5, viewRect(panelOpen && !!state.selected));
@@ -305,6 +300,14 @@ window.setInterval(() => {
 function wakeOverlay(): void {
   overlayLive = true;
   schedule();
+}
+
+/** The core's locks, whole (`event: locks`, `GET /api/locks`); after a miss, fetched whole. */
+async function applyLocks(data: unknown): Promise<void> {
+  const list = parseLocks(data ?? (await fetchLocks()));
+  if (!list) return;
+  if (state.attention!.setLocks(list, performance.now())) wakeOverlay();
+  updateNotes();
 }
 
 function applyHighlight(data: unknown): void {
@@ -1273,7 +1276,10 @@ void load(true).finally(() => {
     (list) => void applySections(list),
     applyHighlight,
     () => void applyIcons(),
+    (data) => void applyLocks(data),
   );
+  // The locks that held before this view opened.
+  void applyLocks(undefined);
   void applySections(undefined);
   void applyIcons();
   // Highlights made before this view opened (or reloaded).

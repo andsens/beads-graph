@@ -43,6 +43,16 @@ export async function fetchHighlights(): Promise<unknown[]> {
   }
 }
 
+/** The locks the core holds (contract section 2, aim-fal.73), as `{"locks": [...]}`; undefined when it can't say. */
+export async function fetchLocks(): Promise<unknown> {
+  try {
+    const res = await fetch("api/locks");
+    return res.ok ? await res.json() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Ends the highlight `id` in every view (contract section 2); gone already is fine. */
 export async function dropHighlight(id: string): Promise<void> {
   try {
@@ -176,6 +186,8 @@ export function watchEvents(
   onSections?: (sections: Section[] | undefined) => void,
   onHighlight?: (data: unknown) => void,
   onIcons?: () => void,
+  /** `event: locks` (aim-fal.73): the locks whole, or undefined after a miss (fetch them with fetchLocks). */
+  onLocks?: (data: unknown) => void,
 ): void {
   if (typeof EventSource === "undefined") return;
   const es = new EventSource("api/events");
@@ -205,6 +217,15 @@ export function watchEvents(
       onSections(list);
     });
   if (onIcons) es.addEventListener("icons", () => onIcons());
+  if (onLocks)
+    es.addEventListener("locks", (ev) => {
+      const data = (ev as MessageEvent<string>).data;
+      try {
+        onLocks(data ? JSON.parse(data) : undefined);
+      } catch {
+        onLocks(undefined);
+      }
+    });
   if (onAttention) es.addEventListener("attention", (ev) => onAttention((ev as MessageEvent<string>).data));
   if (onHighlight)
     es.addEventListener("highlight", (ev) => {

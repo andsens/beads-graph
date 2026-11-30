@@ -893,6 +893,10 @@ pub(crate) struct AppState<T> {
     /// A highlight holds until a view reports the user active (`POST /api/highlights/countdown`); only then it counts
     /// down (Anders, aim-fal.47: "It should. Mousing over the log should pause the countdown")
     highlights: std::sync::Mutex<Highlights>,
+    /// The scope locks of the jobs that write the layout (aim-fal.73, crate::locks): in memory only
+    pub(crate) locks: std::sync::Mutex<crate::locks::Locks>,
+    /// Wakes the loop that sends `event: locks`: a lock changed, or the layout or graph did while locks hold
+    locks_dirty: Arc<Notify>,
 }
 
 #[derive(Default)]
@@ -947,6 +951,8 @@ pub struct Timing {
     pub quiet: Duration,
     pub max_wait: Duration,
     pub repeat: Duration,
+    /// How long a scope lock holds without a renewal (aim-fal.73)
+    pub lease: Duration,
 }
 
 impl Default for Timing {
@@ -955,6 +961,7 @@ impl Default for Timing {
             quiet: Duration::from_secs(20),
             max_wait: Duration::from_secs(120),
             repeat: Duration::from_secs(15 * 60),
+            lease: crate::locks::LEASE,
         }
     }
 }
@@ -985,6 +992,8 @@ where
     let weak = frames.downgrade();
     let graph_changed = Arc::new(Notify::new());
     let changed = graph_changed.clone();
+    let locks_dirty = Arc::new(Notify::new());
+    let locks_graph = locks_dirty.clone();
     // The tracker's receiver is blocking; a thread forwards it until the router (the only strong sender) is gone
     std::thread::Builder::new()
         .name("beads-graph-events".into())
@@ -994,6 +1003,8 @@ where
                 // no subscribers is fine: nobody is watching right now
                 let _ = tx.send(Bytes::from_static(GRAPH_EVENT.as_bytes()));
                 changed.notify_one();
+                // a lock's nodes follow the graph: its frame may change
+                locks_graph.notify_one();
             }
         })?;
     if let Some(parent) = dev.as_ref().and_then(|d| d.feedback_parent.as_deref()) {
@@ -1020,7 +1031,10 @@ where
         dist: dev.as_ref().map(|d| d.dist()),
         feedback_parent: dev.as_ref().and_then(|d| d.feedback_parent.clone()),
         highlights: std::sync::Mutex::default(),
+        locks: std::sync::Mutex::new(crate::locks::Locks::new(timing.lease)),
+        locks_dirty: locks_dirty.clone(),
     });
+    tokio::spawn(locks_loop(Arc::downgrade(&state), locks_dirty));
     tokio::spawn(placement_loop(
         Arc::downgrade(&state),
         graph_changed,
@@ -1052,6 +1066,11 @@ where
         )
         .route("/api/highlights/countdown", post(post_countdown::<T>))
         .route("/api/highlights/{id}", delete(delete_highlight::<T>))
+        .route("/api/locks", get(get_locks::<T>).post(post_lock::<T>))
+        .route(
+            "/api/locks/{id}",
+            axum::routing::patch(patch_lock::<T>).delete(delete_lock::<T>),
+        )
         .route("/api/camera", get(get_camera::<T>).put(put_camera::<T>))
         .route(
             "/api/placement",
@@ -1241,6 +1260,10 @@ impl<T> AppState<T> {
         let _ = self
             .frames
             .send(Bytes::from(format!("event: layout\ndata: {data}\n\n")));
+        // the frame of a lock follows its nodes
+        if !self.locks.lock().expect("locks lock").is_empty() {
+            self.locks_dirty.notify_one();
+        }
     }
 
     /// `event: icons`: the icon of `id` was set or dropped; clients fetch `GET /api/icons`
@@ -1465,6 +1488,232 @@ impl<T> AppState<T> {
     }
 }
 
+impl<T> AppState<T>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    /// A lock changed: `event: locks` follows (contract section 2)
+    pub(crate) fn locks_changed(&self) {
+        self.locks_dirty.notify_one();
+    }
+
+    /// The MCP call of `agent` at `now` renews its lock, if it holds one
+    pub(crate) fn locks_touch(&self, agent: &str) {
+        self.locks
+            .lock()
+            .expect("locks lock")
+            .renew_holder(agent, std::time::Instant::now());
+    }
+
+    /// Whether `agent` may write the nodes `ids` and the edges `edges` now (crate::locks::Locks::may_write)
+    pub(crate) fn may_write(
+        &self,
+        agent: &str,
+        shape: &crate::placement::Shape<'_>,
+        ids: &[&str],
+        edges: &[(&str, &str)],
+    ) -> Result<(), String> {
+        let mut locks = self.locks.lock().expect("locks lock");
+        let had = !locks.is_empty();
+        let r = locks.may_write(agent, ids, edges, shape, std::time::Instant::now());
+        if had && locks.is_empty() {
+            self.locks_dirty.notify_one();
+        }
+        r
+    }
+
+    /// Takes a lock (`POST /api/locks`, `layout_lock`) in the graph as `shape` has it
+    pub(crate) fn take_lock(
+        &self,
+        req: crate::locks::Request,
+        shape: &crate::placement::Shape<'_>,
+    ) -> Result<crate::locks::Lock, crate::locks::Refused> {
+        let r = self
+            .locks
+            .lock()
+            .expect("locks lock")
+            .take(req, shape, std::time::Instant::now());
+        // a refusal may still have dropped locks that ran out
+        self.locks_changed();
+        r
+    }
+
+    /// The locks that hold, each with its `box`: the bounds of the outlines of the nodes it frames (the scope's
+    /// members, for a set of nodes those named) that are placed, absent when none is
+    pub(crate) async fn locks_json(&self) -> Result<serde_json::Value> {
+        let now = std::time::Instant::now();
+        let (list, lease) = {
+            let mut locks = self.locks.lock().expect("locks lock");
+            (locks.list(now), locks.lease())
+        };
+        let mut out = Vec::new();
+        if !list.is_empty() {
+            let graph = read_graph(&self.tracker).await?;
+            let shape = crate::placement::Shape::new(&graph);
+            let layout = self.layout.load().await?;
+            for l in &list {
+                let mut v = l.json(now);
+                let framed = l.scope.framed(l.job, &shape);
+                if let Some(b) = crate::placement::outline_bounds(&shape, &layout, &framed) {
+                    v["box"] = serde_json::json!(b);
+                }
+                out.push(v);
+            }
+        }
+        Ok(serde_json::json!({"locks": out, "lease": lease.as_secs()}))
+    }
+}
+
+/// How long the locks loop waits after a change for more before it sends: a placer's burst of writes is one event
+const LOCKS_SETTLE: Duration = Duration::from_millis(250);
+
+/// Sends `event: locks` with every lock, whole, after each change: a lock taken, handed on, renewed past nothing,
+/// released or run out, or its frame moved with the layout or the graph. Ages alone send nothing: the view counts them.
+async fn locks_loop<T>(state: std::sync::Weak<AppState<T>>, dirty: Arc<Notify>)
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    use tokio::time::{Instant, sleep, sleep_until};
+    let mut last = String::from("[]");
+    loop {
+        let expiry = {
+            let Some(s) = state.upgrade() else { return };
+            let next = s.locks.lock().expect("locks lock").next_expiry();
+            next.map(|t| {
+                let left = t.saturating_duration_since(std::time::Instant::now());
+                Instant::now() + left + Duration::from_millis(10)
+            })
+        };
+        let wake = async {
+            match expiry {
+                Some(d) => sleep_until(d).await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            _ = dirty.notified() => sleep(LOCKS_SETTLE).await,
+            _ = wake => {}
+        }
+        let Some(s) = state.upgrade() else { return };
+        match s.locks_json().await {
+            Ok(v) => {
+                // what the view draws, without the ages, which change every second
+                let mut key = v["locks"].clone();
+                for l in key.as_array_mut().into_iter().flatten() {
+                    if let Some(o) = l.as_object_mut() {
+                        o.remove("age");
+                        o.remove("expires");
+                    }
+                }
+                let key = key.to_string();
+                if key != last {
+                    last = key;
+                    let _ = s
+                        .frames
+                        .send(Bytes::from(format!("event: locks\ndata: {v}\n\n")));
+                }
+            }
+            Err(e) => eprintln!("beads-graph: listing locks: {e:#}"),
+        }
+        drop(s);
+        if state.strong_count() == 0 {
+            return;
+        }
+    }
+}
+
+/// The locks that hold (contract section 2)
+async fn get_locks<T>(
+    State(s): State<Arc<AppState<T>>>,
+) -> Result<Json<serde_json::Value>, ApiError>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    Ok(Json(s.locks_json().await?))
+}
+
+/// Takes a lock: `201` and the lock, `409` with the locks in the way, `400` for a request the core can't use
+async fn post_lock<T>(
+    State(s): State<Arc<AppState<T>>>,
+    Json(req): Json<crate::locks::Request>,
+) -> Result<Response, ApiError>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    let graph = read_graph(&s.tracker).await?;
+    let shape = crate::placement::Shape::new(&graph);
+    Ok(match s.take_lock(req, &shape) {
+        Ok(l) => (StatusCode::CREATED, Json(l.json(std::time::Instant::now()))).into_response(),
+        Err(crate::locks::Refused::Bad(m)) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"error": m})),
+        )
+            .into_response(),
+        Err(crate::locks::Refused::Overlap {
+            message,
+            conflicts,
+            ids,
+        }) => (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({"error": message, "conflicts": conflicts, "ids": ids})),
+        )
+            .into_response(),
+    })
+}
+
+#[derive(Deserialize, Default)]
+struct LockUpdate {
+    #[serde(default)]
+    holder: Option<String>,
+}
+
+/// Renews a lock, and with `holder` hands it to that agent: `200` and the lock, `404` when it doesn't hold
+async fn patch_lock<T>(
+    State(s): State<Arc<AppState<T>>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+    body: Option<Json<LockUpdate>>,
+) -> Response
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    let u = body.map(|Json(u)| u).unwrap_or_default();
+    let now = std::time::Instant::now();
+    let l = s
+        .locks
+        .lock()
+        .expect("locks lock")
+        .update(&id, u.holder.as_deref(), now);
+    match l {
+        Some(l) => {
+            if u.holder.is_some() {
+                s.locks_changed();
+            }
+            Json(l.json(now)).into_response()
+        }
+        None => {
+            s.locks_changed();
+            (StatusCode::NOT_FOUND, "no such lock\n").into_response()
+        }
+    }
+}
+
+/// Releases a lock: `204`, `404` when it doesn't hold
+async fn delete_lock<T>(
+    State(s): State<Arc<AppState<T>>>,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> StatusCode
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    let gone = s.locks.lock().expect("locks lock").release(&id);
+    s.locks_changed();
+    if gone {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::NOT_FOUND
+    }
+}
+
 async fn events<T>(State(s): State<Arc<AppState<T>>>) -> Response {
     // A lagged receiver missed frames. For the graph the view only needs to know there was a change; layout events
     // carry positions, so a miss means fetching the layout whole. In dev mode a reload stands in for whatever was
@@ -1473,7 +1722,7 @@ async fn events<T>(State(s): State<Arc<AppState<T>>>) -> Response {
         RELOAD_EVENT
     } else {
         // a layout event without data: fetch the layout whole
-        "event: graph\ndata:\n\nevent: layout\ndata:\n\nevent: sections\ndata:\n\nevent: icons\ndata:\n\n"
+        "event: graph\ndata:\n\nevent: layout\ndata:\n\nevent: sections\ndata:\n\nevent: icons\ndata:\n\nevent: locks\ndata:\n\n"
     };
     let changes = BroadcastStream::new(s.frames.subscribe())
         .map(move |frame| frame.unwrap_or_else(|_| Bytes::from_static(lagged.as_bytes())));

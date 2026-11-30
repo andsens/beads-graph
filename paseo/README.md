@@ -10,6 +10,7 @@ exists.
 | `server/sessions.ts` | Agent snapshot → session object (node ID from its label, state mapping) |
 | `server/bridge.ts` | Watching the daemon's agents through the SDK, starting an agent on a node, sending a message |
 | `server/placer.ts` | Placer agents: following the core's unplaced nodes, one placer per batch or rearrange scope, their prompts |
+| `server/locks.ts` | The core's scope locks (aim-fal.73): taking, handing on, renewing, releasing; automatic placement waiting for a free scope |
 | `client/protocol.ts` | The postMessage messages: parsing, envelopes |
 | `client/bridge.ts` | The host side of the protocol, without the DOM |
 | `client/web.ts` | The iframe and `window` messaging (web only) |
@@ -83,6 +84,12 @@ Every interactive agent also gets the skill for filing issues appended to its sy
 Paseo has for the directory (`workspaces.open`, found or made once), never a new one per agent.
 Placers use the provider and mode of the settings (mode `auto` by default); without a provider nothing is placed (the
 plugin logs it).
+
+Locks (aim-fal.73): every placer job takes a lock on its scope in the core before its agent starts
+(`server/locks.ts`, contract sections 2 and 4), under a placeholder holder that `agent.open.before` turns into the
+agent's ID before its first call. The plugin renews it every 10 s while the agent works and releases it once the
+agent stops. A refused lock starts nothing: a rearrangement or a redraw fails with the core's message (who holds what
+since when); new nodes in a locked scope wait and are placed when a lock is released, if still unplaced.
 
 Standing rules (aim-fal.59): the setting Standing rules holds the path of a text file (`~/` for the home
 directory) with arranging preferences in free text, such as groupings, neighbours, schemes per project or
