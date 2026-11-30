@@ -1,5 +1,6 @@
 // Where each node is drawn: its stored position (aim-fal.21: no computed layout), animated from wherever it was.
 import { easeInOut } from "./camera";
+import { collapsedSize } from "./boxes";
 import { fallbackSpot, type Point } from "./layout";
 import type { Model } from "./model";
 import type { Base, Layout, Section, StoredPosition, Waypoint } from "./types";
@@ -25,8 +26,14 @@ export class Scene {
   /** The accent colours chosen with them, `#rrggbb`, by root ID (Anders, 2026-11-30); icons drawn before have none. */
   baseAccents = new Map<string, string>();
 
-  /** Collapsed ideas opened for now by a click on their node or a fly-to into them (aim-fal.55), by root ID. */
+  /** Collapsed ideas opened for now by a fly-to into them (aim-fal.55), by root ID; they fold back once something
+   *  outside them is selected. */
   opened = new Set<string>();
+  /** Ideas the core collapsed that were expanded with the button on their card: they stay open. */
+  private held = new Set<string>();
+  /** Ideas collapsed with the button on their card, also projects with open issues (Anders, 2026-11-30). Kept in
+   *  this view only, like `opened`. */
+  private manual = new Set<string>();
   /** Where the root of a collapsed idea that isn't open is drawn: the centre of its collapsed node. */
   private folds = new Map<string, Point>();
 
@@ -35,28 +42,59 @@ export class Scene {
     this.applyFolds();
   }
 
-  /** Works out from the bases which ideas show collapsed (aim-fal.55): those the core says are collapsed and nobody
-   *  opened. Their roots are drawn as one node at the collapsed spot instead of as a base, the nodes on them not at
-   *  all; their stored positions stay as they are, so an idea that opens shows exactly as it was. */
+  /** The collapsed node of a base: the core's for an idea it collapsed; for one collapsed by hand the same thing
+   *  worked out here, in the middle of the outline (which runs the same distance round the outlines of its nodes as
+   *  the core's spot is in the middle of), at the size the core gives a collapsed idea. */
+  private foldOf(b: Base): { x: number; y: number; width: number; height: number } | undefined {
+    if (b.collapsed) return b.collapsed;
+    if (!b.outline.length) return undefined;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [x, y] of b.outline) {
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x);
+      y1 = Math.max(y1, y);
+    }
+    return { x: Math.round((x0 + x1) / 2), y: Math.round((y0 + y1) / 2), ...collapsedSize(this.model?.nodes.get(b.id)?.node.title ?? b.title) };
+  }
+
+  /** Whether the idea of this root shows as one node now. */
+  isFolded(root: string): boolean {
+    return this.folds.has(root);
+  }
+
+  /** Works out from the bases which ideas show collapsed (aim-fal.55): those the core says are collapsed, unless
+   *  expanded with their card button, and those collapsed with it; either unless a fly-to opened them for now. Their
+   *  roots are drawn as one node at the collapsed spot instead of as a base, the nodes on them not at all; their
+   *  stored positions stay as they are, so an idea that opens shows exactly as it was. */
   applyFolds(model = this.model): void {
     const folds = new Map<string, Point>();
+    const sizes = new Map<string, { w: number; h: number }>();
     const baseIds = new Set<string>();
     const collapsed = new Set<string>();
+    const present = new Set<string>();
     for (const b of this.bases) {
+      present.add(b.id);
       if (b.collapsed) collapsed.add(b.id);
-      if (b.collapsed && model?.nodes.has(b.id) && !this.opened.has(b.id)) folds.set(b.id, { x: b.collapsed.x, y: b.collapsed.y });
-      else baseIds.add(b.id);
+      const folded = !this.opened.has(b.id) && (this.manual.has(b.id) || (!!b.collapsed && !this.held.has(b.id)));
+      const f = folded && model?.nodes.has(b.id) ? this.foldOf(b) : undefined;
+      if (f) {
+        folds.set(b.id, { x: f.x, y: f.y });
+        sizes.set(b.id, { w: f.width, h: f.height });
+      } else baseIds.add(b.id);
     }
-    // An idea opened by hand that is no longer collapsed (a new open issue in it) stays open on its own.
-    for (const id of [...this.opened]) if (!collapsed.has(id)) this.opened.delete(id);
+    // An idea the core no longer collapses (a new open issue in it) stays open on its own: what opened it for now or
+    // held it open is dropped. One collapsed by hand stays collapsed while it has a base.
+    for (const id of [...this.opened]) if (!collapsed.has(id) && !this.manual.has(id)) this.opened.delete(id);
+    for (const id of [...this.held]) if (!collapsed.has(id)) this.held.delete(id);
+    for (const id of [...this.manual]) if (!present.has(id)) this.manual.delete(id);
     this.baseIds = baseIds;
     this.folds = folds;
     if (!model) return;
     for (const m of model.nodes.values()) {
       const root = folds.has(m.root) ? m.root : undefined;
       m.foldedInto = root && root !== m.node.id ? root : undefined;
-      const b = root === m.node.id ? this.bases.find((x) => x.id === root)?.collapsed : undefined;
-      m.collapsed = b ? { w: b.width, h: b.height } : undefined;
+      m.collapsed = root === m.node.id ? sizes.get(root) : undefined;
     }
     // The root of a collapsed idea jumps to its spot (and back to its stored one when it opens): it isn't drawn as a
     // node while its base is.
@@ -66,15 +104,34 @@ export class Scene {
     }
   }
 
-  /** Opens a collapsed idea for now, or folds it back (aim-fal.55). True when that changed anything. */
+  /** Opens a collapsed idea for now (a fly-to into it), or folds it back (aim-fal.55). True when that changed
+   *  anything. */
   setOpened(root: string, open: boolean): boolean {
     if (this.opened.has(root) === open) return false;
-    if (open && !this.bases.some((b) => b.id === root && b.collapsed)) return false;
+    if (open && !this.isFolded(root)) return false;
     if (open) this.opened.add(root);
     else this.opened.delete(root);
     this.applyFolds();
     return true;
   }
+
+  /** The collapse and expand button on a project card (Anders, 2026-11-30): collapses the idea into one node, also a
+   *  project with open issues, or expands it, until the button is pressed again. True when that changed anything. */
+  setCollapsed(root: string, collapse: boolean): boolean {
+    const b = this.bases.find((x) => x.id === root);
+    if (!b || this.isFolded(root) === collapse) return false;
+    this.opened.delete(root);
+    if (collapse) {
+      this.held.delete(root);
+      if (!b.collapsed) this.manual.add(root);
+    } else {
+      this.manual.delete(root);
+      if (b.collapsed) this.held.add(root);
+    }
+    this.applyFolds();
+    return true;
+  }
+
   /** Opacity, for nodes that just appeared. */
   alpha = new Map<string, number>();
   /** Spots for nodes without a stored position, by the fallback rule, until the core's arrive. */

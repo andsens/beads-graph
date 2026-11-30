@@ -9,9 +9,6 @@ import type { Comment, Session } from "./types";
 export interface PanelActions {
   select(id: string): void;
   close(): void;
-  /** Show this node's system alone (scope=idea). */
-  system(id: string): void;
-  isSun(id: string): boolean;
 }
 
 const STATUS_TEXT: Record<string, string> = {
@@ -158,12 +155,6 @@ export class Panel {
     const decisionBlock = this.controls.decisionBlock(id, m.openDecision && n.status !== "closed", false);
     const iconBlock = this.controls.iconBlock(id, isProject(m), false);
 
-    let system: HTMLElement | null = null;
-    if (!this.actions.isSun(id) && !m.satelliteOf) {
-      system = el("button", { class: "secondary", title: "This issue as the sun, its descendants and their neighbours" }, "Its system alone");
-      system.addEventListener("click", () => this.actions.system(id));
-    }
-
     const parts: Child[] = [
       el("header", {}, el("div", { class: "id" }, n.id), close),
       el("h2", {}, n.title),
@@ -186,7 +177,6 @@ export class Panel {
       m.satellites.length
         ? el("section", {}, el("h3", {}, `Decisions (${m.satellites.length})`), el("ul", { class: "rel" }, ...m.satellites.map((c) => el("li", {}, link(c), " ", model.nodes.get(c)!.node.title))))
         : null,
-      system ? el("footer", {}, system) : null,
     ];
     this.root.replaceChildren(...parts.filter((c): c is Node | string => !!c));
     this.root.hidden = false;

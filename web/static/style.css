@@ -287,7 +287,8 @@ body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 2
 #panel .asks { margin: 6px 0 4px; }
 #card h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 8px 0 4px; }
 #card ul { margin: 0; padding: 0; list-style: none; }
-#card footer { margin-top: 8px; display: flex; justify-content: flex-end; }
+#card footer { margin-top: 8px; display: flex; justify-content: flex-end; gap: 6px; }
+#card footer .project { display: flex; gap: 6px; margin-right: auto; }
 /* No scrollbars on the card: everything wraps to its width, the card grows in height (aim-fal.33). */
 #card * { box-sizing: border-box; max-width: 100%; }
 #card .session-title { white-space: normal; overflow-wrap: anywhere; }

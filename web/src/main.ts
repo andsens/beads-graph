@@ -121,6 +121,23 @@ const card = new Card(document.getElementById("card")!, controls, {
     panelOpen = true;
     refreshPanel();
   },
+  // The project card (Anders, 2026-11-30): Focus scopes the view to the project, as "Its system alone" did in the
+  // side panel; in that view the same button goes back to everything.
+  focus(id) {
+    void setView(params.scope === "idea" && params.id === id ? { scope: "everything" } : { scope: "idea", id });
+  },
+  focused(id) {
+    return params.scope === "idea" && params.id === id;
+  },
+  // Collapse and expand stay in this view, like an idea opened for now (aim-fal.55).
+  collapse(id, collapse) {
+    if (!scene.setCollapsed(id, collapse)) return;
+    refreshPanel();
+    invalidate();
+  },
+  collapsed(id) {
+    return scene.isFolded(id);
+  },
 });
 const panel = new Panel(document.getElementById("panel")!, host, controls, {
   select(id) {
@@ -128,12 +145,6 @@ const panel = new Panel(document.getElementById("panel")!, host, controls, {
   },
   close() {
     select(undefined);
-  },
-  system(id) {
-    void setView({ scope: "idea", id });
-  },
-  isSun(id) {
-    return params.scope === "idea" && params.id === id;
   },
 });
 
@@ -278,6 +289,10 @@ function select(id: string | undefined): void {
   if (!id) panelOpen = false;
   if (id === state.selected) return;
   state.selected = id;
+  // A node selected on a collapsed idea opens it for now: a fly-to that set off before the bases came (a deep link
+  // on page load) lands here with the idea folded.
+  const into = id ? scene.model?.nodes.get(id)?.foldedInto : undefined;
+  if (into) scene.setOpened(into, true);
   if (id) foldOthers(id);
   // The URL is the deep link: it follows the node you look at, and keeps it when you close the panel.
   if (id) {
@@ -317,10 +332,9 @@ function foldOthers(id: string): void {
   if (changed) invalidate();
 }
 
-/** A click on a node: its card, also when the side panel was open on it. A click on a collapsed idea opens it for
- *  now (aim-fal.55), with the root's card beside its title. */
+/** A click on a node: its card, also when the side panel was open on it. A click on a collapsed idea opens its card,
+ *  whose button expands it (Anders, 2026-11-30). */
 function openCard(id: string | undefined): void {
-  if (id && scene.model?.nodes.get(id)?.collapsed) scene.setOpened(id, true);
   panelOpen = false;
   select(id);
   refreshPanel();

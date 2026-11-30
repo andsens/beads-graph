@@ -50,6 +50,14 @@ export function shorten(text: string, max: number): string {
 export interface CardActions {
   /** Open the side panel on this node. */
   more(id: string): void;
+  /** The view scoped to this project (scope=idea with the root as its sun), or back to everything when it already is. */
+  focus(id: string): void;
+  /** Whether the view is scoped to this project now. */
+  focused(id: string): boolean;
+  /** Collapse this project into one node, or expand it. */
+  collapse(id: string, collapse: boolean): void;
+  /** Whether the project shows as one node now. */
+  collapsed(id: string): boolean;
 }
 
 export class Card {
@@ -75,6 +83,25 @@ export class Card {
       const summary = summaryOf(m.node.description, m.node.title);
       const more = el("button", { class: "secondary", title: "The full description, comments and links in the side panel" }, "More");
       more.addEventListener("click", () => this.actions.more(id));
+      // A project root (Anders, 2026-11-30): Focus, and right next to it collapse or expand.
+      let project: HTMLElement[] = [];
+      if (isProject(m)) {
+        const focused = this.actions.focused(id);
+        const focus = el(
+          "button",
+          { class: "secondary", title: focused ? "Back to the whole graph" : "This project alone: its issues, and the nodes they share an edge with" },
+          focused ? "← Everything" : "Focus",
+        );
+        focus.addEventListener("click", () => this.actions.focus(id));
+        const folded = this.actions.collapsed(id);
+        const fold = el(
+          "button",
+          { class: "secondary", title: folded ? "Show the project with all its issues" : "Draw the project as one node" },
+          folded ? "Expand" : "Collapse",
+        );
+        fold.addEventListener("click", () => this.actions.collapse(id, !folded));
+        project = [focus, fold];
+      }
       const parts = [
         this.asks(id, sessions),
         summary ? el("p", { class: "summary" }, summary) : null,
@@ -85,7 +112,7 @@ export class Card {
         this.controls.notice(id),
         // A project root takes a change-icon request here too, one row (aim-fal.60).
         this.controls.iconBlock(id, isProject(m), true),
-        el("footer", {}, more),
+        el("footer", {}, ...(project.length ? [el("span", { class: "project" }, ...project)] : []), more),
       ].filter((c): c is HTMLElement => !!c);
       this.root.replaceChildren(...parts);
     });

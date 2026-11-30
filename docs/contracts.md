@@ -181,11 +181,18 @@ sun epic; 118 units wide (4 + a 22-unit icon + 4 + 84 for the text + 4) and as t
 round, so it stays where the project was. It is labelled as a done node. An edge between a node on it and a node
 outside ends at the collapsed node; edges inside it aren't drawn, and several between the same two ends are drawn once.
 The nodes on it keep their stored positions, and its base keeps its room in the checks and the push (section 6) as if
-it were open, so it opens exactly as it was, clear of its neighbours. A click on a collapsed node opens the idea for
-now (Anders, 2026-11-29), with the root selected and its card beside the title; a fly-to to a node on it opens it the
-same way, and so does a selection that the idea collapses round. It folds back when a node outside it is selected; a
-click on empty canvas leaves it open. Which ideas are open is state of the view alone: a reload shows them collapsed again, except one the restored
-selection is on.
+it were open, so it opens exactly as it was, clear of its neighbours.
+
+A click on a collapsed node opens the card of its root, as on any node (Anders, 2026-11-30); it no longer opens the
+idea. The card of a project root (collapsed or not) has two buttons beside More: Focus, which scopes the view to the
+project (scope=idea with the root as its sun; in that view the button reads "← Everything" and goes back), and
+Collapse or Expand. Expand opens a collapsed idea and Collapse folds an open one into its node, also a project that
+still has open issues; a project collapsed by hand is drawn the same way, its node worked out by the view in the middle
+of the bounds of its outline at the size of `collapsed_size`. Either holds until the button is pressed again. A fly-to
+to a node on a collapsed idea opens it for now, and so does a selection that the idea collapses round; such an idea
+folds back when a node outside it is selected, and a click on empty canvas leaves it open. Which ideas are open or
+collapsed by hand is state of the view alone, kept in the core neither for the checks nor for other tabs: a reload
+shows the ideas the core collapses collapsed and the rest open, except one the restored selection is on.
 
 The push (aim-fal.46): after every `layout_place` and `layout_move` (section 6), for every project whose base the
 write changed, the units its new base comes too close to and its old base did not move away, whole: another project

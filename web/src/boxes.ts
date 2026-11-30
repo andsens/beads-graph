@@ -47,6 +47,13 @@ export function isBox(m: ModelNode): boolean {
 export const COLLAPSED_ICON = 22;
 const COLLAPSED_TEXT = WIDTH.epic + SUN_EXTRA - 2 * PAD_X;
 
+/** The full size of a collapsed idea in layout units, as `collapsed_size` in src/boxes.rs works it out. The view needs
+ *  it for an idea collapsed by hand (aim-fal.55), which the core doesn't count as collapsed. */
+export function collapsedSize(title: string): { width: number; height: number } {
+  const lines = Math.max(1, wrap(title, COLLAPSED_TEXT, true).length);
+  return { width: PAD_X + COLLAPSED_ICON + PAD_X + COLLAPSED_TEXT + PAD_X, height: Math.max(2 * PAD_Y + lines * LINE, COLLAPSED_ICON + 2 * PAD_Y) };
+}
+
 function width(m: ModelNode): number {
   const t = m.node.type;
   const w = t === "epic" ? WIDTH.epic : t === "feature" ? WIDTH.feature : WIDTH.task;
