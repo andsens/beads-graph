@@ -24,7 +24,8 @@ export interface RenderState {
   notes?: Note[];
   /** The everything scope is showing. */
   everything?: boolean;
-  /** The camera is moving: draw a lighter frame (no dashes); a full one follows when it stops. */
+  /** The camera is moving: the blobs may reuse their last raster; a full frame follows when it stops. Edges keep
+   *  their dashes while moving (Anders, on aim-fal.58: "When panning, dashed lines become solid, that seems wrong"). */
   moving?: boolean;
   /** Where placers look (aim-fal.34). */
   attention?: Attention;
@@ -389,7 +390,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const quietBlocks = g.blocks && !g.hot;
     ctx.strokeStyle = quietBlocks ? pal.edgeTree : g.blocks ? pal.edgeBlocks : pal.edgeRelated;
     ctx.lineWidth = g.hot ? (g.blocks ? HOT_WIDTH + 0.4 : HOT_WIDTH) : 1;
-    ctx.setLineDash(g.blocks || st.moving ? [] : [4, 4]);
+    ctx.setLineDash(g.blocks ? [] : [4, 4]);
     ctx.beginPath();
     traceAll(g.lines);
     ctx.stroke();
