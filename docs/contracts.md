@@ -449,7 +449,9 @@ host setting, off by default; the host sets the core's mode to match, section 2)
 on the user's own agent setup. It follows the core's unplaced nodes
 (section 2: `GET /api/placement` when it connects, then `event: placement`) and starts one placer per announcement,
 in the core's `workspace`, unless its last placer still runs; a `reorder` starts one for that scope, one at a time per
-scope. Placers and agents on nodes get the core's MCP server. In Paseo: the placer label `beads-graph.placer`
+scope. While a `reorder` runs (aim-fal.72, Anders, 2026-11-30), announced nodes inside its scope (as its selector
+reads it) get no placer of their own: the rearranging placer places them; the others are placed as before. When it
+ends, the nodes of its scope still unplaced get the normal placement. Placers and agents on nodes get the core's MCP server. In Paseo: the placer label `beads-graph.placer`
 (`placement` or `reorder:<scope>`), `autoArchive`, and the MCP server as `beads-graph` from the plugin's
 `agent.open.before` hook at the core's current address on every launch, with `?agent=<agent ID>` (section 6,
 attention), never stored with the agent; a placer needs

@@ -69,6 +69,18 @@ describe("Placers", () => {
     expect(await placers.dispatch(paseo, settings, { kind: "placement", ids: ["c"] }, { cwd: "/w" })).toBe("p3");
   });
 
+  it("names the scopes whose reorder still runs", async () => {
+    let state: { status: string; archivedAt: string | null } | null = { status: "running", archivedAt: null };
+    const { paseo } = fakePaseo(() => state);
+    const placers = new Placers();
+    expect(await placers.reorderScopes(paseo)).toEqual([]);
+    await placers.dispatch(paseo, settings, { kind: "placement", ids: ["a"] }, { cwd: "/w" });
+    await placers.dispatch(paseo, settings, { kind: "reorder", scope: "idea:x" }, { cwd: "/w" });
+    expect(await placers.reorderScopes(paseo)).toEqual(["idea:x"]);
+    state = { status: "closed", archivedAt: null };
+    expect(await placers.reorderScopes(paseo)).toEqual([]);
+  });
+
   it("refuses without a provider", async () => {
     const { paseo } = fakePaseo(() => null);
     await expect(new Placers().dispatch(paseo, { ...settings, provider: " " }, { kind: "placement", ids: ["a"] }, { cwd: "/w" })).rejects.toThrow(/provider/);

@@ -236,6 +236,15 @@ export class Placers {
     this.running.set(key, id);
     return id;
   }
+
+  /** The scopes whose reorder placer still runs (aim-fal.72: new issues there wait for it). */
+  async reorderScopes(paseo: PaseoApi): Promise<string[]> {
+    const scopes: string[] = [];
+    for (const [key, id] of this.running) {
+      if (key.startsWith("reorder:") && (await stillRuns(paseo, id))) scopes.push(key.slice("reorder:".length));
+    }
+    return scopes;
+  }
 }
 
 async function stillRuns(paseo: PaseoApi, agentId: string): Promise<boolean> {

@@ -9,6 +9,7 @@ import { homedir, hostname } from "node:os";
 import { answerPrompt, followSessions, sendMessage, startSession, watchAgents } from "./server/bridge";
 import { DEFAULT_BINARY } from "./server/default-binary";
 import { NO_ICON_MODEL, Placers, followPlacement, readStandingRules } from "./server/placer";
+import { type GraphNode, ReorderHold } from "./server/hold";
 import { ICON_BATCH, followIcons } from "./server/icons";
 import { repoFromRemote } from "./server/repo";
 import { skillInstructions } from "./server/skill";
@@ -96,7 +97,7 @@ export default function contribute(server: PluginServerContext) {
         base,
         (batch) => {
           workspaceDir = batch.workspace ?? workspaceDir;
-          void place(batch.ids, batch.workspace);
+          void place(batch.ids);
         },
         log,
       );
@@ -140,27 +141,59 @@ export default function contribute(server: PluginServerContext) {
     }
   };
 
-  const place = async (ids: string[], workspace: string | undefined) => {
+  // Whether automatic placement may start a placer now; says why not in the log.
+  const placementReady = async (ids: string[]): Promise<PaseoApi | null> => {
     const state = await settings.read();
     if (state.status === "ready" && !state.values.autoPlace) {
       if (following) void syncPlacementMode(following.base, false);
-      return; // automatic placement is off: they wait for a Reorder
+      return null; // automatic placement is off: they wait for a Reorder
     }
     if (state.status !== "ready" || !state.values.provider.trim()) {
       log(`${ids.length} unplaced nodes wait: set a provider in the beads-graph settings for placers`);
-      return;
+      return null;
     }
     if (following) void syncPlacementMode(following.base, true);
     if (!latest) {
       log(`${ids.length} unplaced nodes wait for Paseo's connection`);
-      return;
+      return null;
     }
+    return latest;
+  };
+
+  const startPlacement = async (ids: string[]) => {
+    const paseo = await placementReady(ids);
+    const state = await settings.read();
+    if (!paseo || state.status !== "ready") return;
     try {
-      const id = await placers.dispatch(latest, state.values, { kind: "placement", ids }, { cwd: workspace ?? homedir() });
+      const id = await placers.dispatch(paseo, state.values, { kind: "placement", ids }, { cwd: workspaceDir ?? homedir() });
       if (id) log(`placer ${id} started for ${ids.length} unplaced nodes`);
     } catch (error) {
       log(`starting a placer: ${error instanceof Error ? error.message : String(error)}`);
     }
+  };
+
+  const coreJson = async <T,>(path: string): Promise<T> => {
+    if (!following) throw new Error("no core yet");
+    const res = await fetch(new URL(path, following.base));
+    if (!res.ok) throw new Error(`GET ${path}: ${res.status}`);
+    return (await res.json()) as T;
+  };
+
+  // aim-fal.72: new issues in the scope of a running rearrangement wait for it; the rest are placed.
+  const hold = new ReorderHold({
+    runningScopes: async () => (latest ? placers.reorderScopes(latest) : []),
+    graph: async () => (await coreJson<{ nodes?: GraphNode[] }>("api/graph")).nodes ?? [],
+    unplaced: async () => {
+      const body = await coreJson<{ unplaced?: unknown }>("api/placement");
+      return Array.isArray(body.unplaced) ? body.unplaced.filter((x): x is string => typeof x === "string") : [];
+    },
+    place: startPlacement,
+    log,
+  });
+
+  const place = async (ids: string[]) => {
+    if (!(await placementReady(ids))) return;
+    await hold.announce(ids);
   };
 
   // The core's br workspace directory, when it says.
@@ -272,6 +305,7 @@ export default function contribute(server: PluginServerContext) {
 
   return () => {
     following?.stop();
+    hold.stop();
     return view.stop();
   };
 }
