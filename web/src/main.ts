@@ -200,6 +200,7 @@ const search = new Search(document.getElementById("search") as HTMLInputElement,
 function flyTo(id: string, approach = false): void {
   const m = scene.model?.nodes.get(id);
   if (!m) return;
+  frameAfterBases = undefined;
   // An open card would ride along with its node; it closes. A side panel already open stays on its node till then.
   if (!panelOpen) select(undefined);
   // A project root drawn as its base (aim-fal.70): the camera frames the base, and on arrival the root's card opens
@@ -259,6 +260,8 @@ function flyTo(id: string, approach = false): void {
 
 /** A fly to a project root that waits for the bases (page load), so it frames the base and not a guess at it. */
 let flyAfterBases: string | undefined;
+/** The same for focusOn (a view opened on a project), with whether it jumps or flies. */
+let frameAfterBases: { id: string; instant: boolean } | undefined;
 
 /** The zoom a fly-to to a node keeps when it can: at least FLY_MIN_K, but never so close that the node takes more than
  *  FLY_NODE_SHARE of the width or height left beside the side panel, nor closer than FLY_MAX_K. */
@@ -396,25 +399,21 @@ function openCard(id: string | undefined): void {
   refreshPanel();
 }
 
-/** Centre on a node and frame it with its subtree and decisions. */
+/** Centre on a node and frame it with its subtree and decisions. A project root drawn as its base frames the whole
+ *  base: its own stored position is where the hidden root was left, often beside its tree or off it (aim-fal.79). */
 function focusOn(id: string, instant = false): void {
   const m = scene.model?.nodes.get(id);
   if (!m) return;
+  frameAfterBases = undefined;
+  // Before the bases come (a page load) a base's outline isn't known: an instant frame takes the boxes of its tree
+  // now, a fly waits; either frames the outline once it comes.
+  if (scene.baseIds.has(id) && !scene.basesKnown) {
+    frameAfterBases = { id, instant };
+    if (!instant) return;
+  }
   if (m.foldedInto) scene.setOpened(m.foldedInto, true);
-  const ids: string[] = [];
-  const visit = (n: string) => {
-    ids.push(n);
-    const mn = scene.model!.nodes.get(n)!;
-    mn.children.forEach(visit);
-    mn.satellites.forEach(visit);
-  };
-  visit(id);
-  const b = scene.targetBounds(ids)!;
-  const p = scene.target(id);
-  // Centre on the node itself, wide enough to take in its subtree.
-  const hw = Math.max(p.x - b[0], b[2] - p.x, 120);
-  const hh = Math.max(p.y - b[1], b[3] - p.y, 120);
-  cam.frame(p.x - hw, p.y - hh, p.x + hw, p.y + hh, instant, 1.5);
+  const f = scene.focusFrame(id)!;
+  cam.frame(f.x0, f.y0, f.x1, f.y1, instant, 1.5);
   state.pulse = { id, start: performance.now() + (instant ? 0 : 400) };
   invalidate();
 }
@@ -477,6 +476,7 @@ async function applyBases(): Promise<void> {
   scene.setBases(list);
   state.attention!.rebox();
   if (flyAfterBases) flyTo(flyAfterBases);
+  else if (frameAfterBases) focusOn(frameAfterBases.id, frameAfterBases.instant);
   // An idea that just collapsed round the selected node stays open on it until something outside is selected.
   const folded = state.selected ? scene.model?.nodes.get(state.selected)?.foldedInto : undefined;
   if (folded) scene.setOpened(folded, true);
@@ -544,6 +544,7 @@ async function runReload(): Promise<void> {
 /** Switch scope in place; the address follows. */
 function setView(next: Partial<ViewParams>): Promise<void> {
   fallback = undefined;
+  frameAfterBases = flyAfterBases = undefined;
   // The camera belongs to the view being left; the next one is placed by load() before it saves again.
   saveCamera(false);
   cameraReady = false;

@@ -316,6 +316,28 @@ export class Scene {
     return s && Number.isFinite(s.x) && Number.isFinite(s.y) ? { x: s.x, y: s.y } : undefined;
   }
 
+  /** What focusOn frames for a node, in layout units. A project root drawn as its base: the whole base, since its
+   *  own stored position is where the hidden root was left, often beside its tree or off it (aim-fal.79). Any other
+   *  node: centred on itself, wide enough to take in its subtree and decisions. */
+  focusFrame(id: string): { x0: number; y0: number; x1: number; y1: number } | undefined {
+    if (!this.model?.nodes.has(id)) return undefined;
+    const bb = this.baseBounds(id);
+    if (bb) return bb;
+    const ids: string[] = [];
+    const visit = (n: string) => {
+      ids.push(n);
+      const mn = this.model!.nodes.get(n)!;
+      mn.children.forEach(visit);
+      mn.satellites.forEach(visit);
+    };
+    visit(id);
+    const b = this.targetBounds(ids)!;
+    const p = this.target(id);
+    const hw = Math.max(p.x - b[0], b[2] - p.x, 120);
+    const hh = Math.max(p.y - b[1], b[3] - p.y, 120);
+    return { x0: p.x - hw, y0: p.y - hh, x1: p.x + hw, y1: p.y + hh };
+  }
+
   /** Where a node rests: its stored position, else its fallback spot. */
   target(id: string): Point {
     return this.folds.get(id) ?? this.storedPoint(id) ?? this.fallback.get(id) ?? { x: 0, y: 0 };
