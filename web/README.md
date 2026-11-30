@@ -33,6 +33,15 @@ button beside a box never gets pushed out. Drafts stay in maps of `SessionContro
 puts focus, caret and selection back in the box they were in, found by its `data-draft` key. The search field is no
 such box: it is a combobox with keys of its own.
 
+## The bar in the lower left when narrow (aim-fal.77)
+
+`BarFit` in `src/zoombar.ts` keeps every button of the bar reachable at any width. The bar gets the width left of the
+minimap. When it doesn't fit, the pips close up, then go, then Note, Everything, Rearrange…, Fit and the legend toggle
+move in that order into a menu behind "…" that opens upwards; − and + always stay. Where even − + … don't fit beside
+the minimap (a frame of about 300 px), the bar sits above the minimap and gets the whole width. The buttons move as
+they are, so their handlers and hidden state stay. The legend, the Rearrange menu and the "…" menu open above the bar
+(`--zoombar-top`) and stay inside the window.
+
 ## Issue text as markdown (aim-fal.63)
 
 Descriptions, notes, acceptance criteria and comments render as markdown in the side panel; the card shows the first

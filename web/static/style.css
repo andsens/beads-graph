@@ -73,8 +73,29 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
 #zoombar {
   position: fixed; left: 10px; bottom: 10px; display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 3px;
   background: color-mix(in srgb, var(--surface) 82%, transparent); border: 1px solid var(--border); border-radius: 8px;
-  color: var(--muted); user-select: none;
+  color: var(--muted); user-select: none; width: max-content; white-space: nowrap;
 }
+#zoombar > *, #zoombar .group > * { flex: none; }
+/* Narrow (aim-fal.77, BarFit in zoombar.ts): the pips close up, then go, then buttons fold into the menu behind
+   "…"; where even − + … don't fit beside the minimap, the bar sits above it. */
+#zoombar.tight #zoom-pips { gap: 1px; padding: 0 1px; }
+#zoombar.no-pips #zoom-pips { display: none; }
+#zoombar.lifted { bottom: 158px; }
+#zoombar-menu {
+  position: fixed; left: 10px; bottom: var(--zoombar-top, 46px); display: grid; gap: 1px; padding: 4px; z-index: 5;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow);
+  max-height: calc(100vh - var(--zoombar-top, 46px) - 10px); overflow-y: auto;
+}
+#zoombar-menu[hidden] { display: none; }
+#zoombar-menu button {
+  color: var(--text); background: transparent; border: 0; border-radius: 5px; text-align: left; white-space: nowrap;
+  padding: 3px 10px; font-size: 13px;
+}
+#zoombar-menu button:hover { background: color-mix(in srgb, var(--text) 8%, transparent); filter: none; }
+#zoombar-menu button[hidden] { display: none; }
+#zoombar-menu button.on { background: var(--accent); color: var(--accent-text); }
+#zoombar-menu button[aria-expanded="true"] { background: color-mix(in srgb, var(--text) 10%, transparent); }
+#zoombar-menu #legend-toggle::after { content: "  Legend"; white-space: pre; }
 #zoombar button {
   color: var(--muted); background: transparent; border: 0; border-radius: 5px; min-width: 22px; height: 22px;
   padding: 0 5px; line-height: 22px; font-size: 13px;
@@ -126,13 +147,13 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
 #search-results .field { font-style: italic; }
 #search-results mark { background: color-mix(in srgb, var(--me) 30%, transparent); color: inherit; border-radius: 2px; }
 #legend {
-  position: fixed; bottom: 46px; left: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
-  padding: 8px 12px; box-shadow: var(--shadow); display: grid; gap: 3px; max-width: 260px;
+  position: fixed; bottom: var(--zoombar-top, 46px); left: 10px; max-height: calc(100vh - var(--zoombar-top, 46px) - 10px); overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 12px; box-shadow: var(--shadow); display: grid; gap: 3px; max-width: min(260px, calc(100vw - 20px)); box-sizing: border-box;
 }
 #legend[hidden] { display: none; }
 #reorder-menu {
-  position: fixed; bottom: 46px; left: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
-  padding: 8px 12px; box-shadow: var(--shadow); display: grid; gap: 6px; max-width: 320px; z-index: 5;
+  position: fixed; bottom: var(--zoombar-top, 46px); left: 10px; max-height: calc(100vh - var(--zoombar-top, 46px) - 10px); overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 12px; box-shadow: var(--shadow); display: grid; gap: 6px; max-width: min(320px, calc(100vw - 20px)); box-sizing: border-box; z-index: 5;
 }
 #reorder-menu[hidden] { display: none; }
 #reorder-menu .title { font-weight: 600; }

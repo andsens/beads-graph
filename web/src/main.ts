@@ -4,7 +4,7 @@ import { Camera, clampZoom, type ViewRect } from "./camera";
 import { Card } from "./card";
 import { Host } from "./host";
 import { Minimap } from "./minimap";
-import { ZOOM_STEP, ZoomBar } from "./zoombar";
+import { BarFit, ZOOM_STEP, ZoomBar } from "./zoombar";
 import { buildModel } from "./model";
 import { Panel } from "./panel";
 import { readParams, writeParams, type ViewParams } from "./params";
@@ -333,6 +333,7 @@ function activity(): void {
 const grid = new BackgroundGrid(document.getElementById("grid")!);
 const minimap = new Minimap(document.getElementById("minimap") as HTMLCanvasElement, cam, () => invalidate());
 const zoomBar = new ZoomBar(document.getElementById("zoom-pips")!, cam, () => invalidate());
+new BarFit(document.getElementById("zoombar")!, document.getElementById("minimap")!);
 
 function select(id: string | undefined): void {
   // The second click of a double click lands here too: selecting what is selected changes nothing.
