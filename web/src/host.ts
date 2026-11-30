@@ -53,13 +53,14 @@ export class Host {
   }
 
   /**
-   * Ask the host for an agent that reorders the layout of a scope (`everything`, `repo:…`, `idea:…`), at a level
-   * (`all` nodes or only `areas`), with optional steering text for it (aim-fal.59).
+   * Ask the host for an agent that rearranges the layout of a scope (`everything`, `repo:…`, `idea:…`), at a level
+   * (`all` nodes or only `areas`), with optional steering text for it (aim-fal.59). `restructure`: it may first
+   * change the structure of the scope in br (aim-fal.72); sent only when true.
    */
-  reorder(scope: string, level: "all" | "areas", steering: string): void {
+  reorder(scope: string, level: "all" | "areas", steering: string, restructure = false): void {
     if (!this.can("reorder")) return;
     const text = steering.trim();
-    this.post("reorder", text ? { scope, level, steering: text } : { scope, level });
+    this.post("reorder", { scope, level, ...(text ? { steering: text } : {}), ...(restructure ? { restructure: true } : {}) });
   }
 
   /** Ask the host to redraw a project icon following the user's request (aim-fal.60). False without the capability. */

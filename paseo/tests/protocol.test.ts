@@ -194,8 +194,12 @@ describe("createHostBridge", () => {
     // aim-fal.59: the level and the steering go along; an unknown level is dropped with the message
     offered.bridge.receive(wrap({ type: "reorder", scope: "everything", level: "areas", steering: "work left" }));
     expect(offered.options.reorder).toHaveBeenLastCalledWith("everything", { level: "areas", steering: "work left" });
+    offered.bridge.receive(wrap({ type: "reorder", scope: "everything", restructure: true }));
+    expect(offered.options.reorder).toHaveBeenLastCalledWith("everything", { restructure: true });
+    offered.bridge.receive(wrap({ type: "reorder", scope: "everything", restructure: "yes" }));
+    expect(offered.options.reorder).toHaveBeenCalledTimes(3);
     offered.bridge.receive(wrap({ type: "reorder", scope: "everything", level: "some" }));
-    expect(offered.options.reorder).toHaveBeenCalledTimes(2);
+    expect(offered.options.reorder).toHaveBeenCalledTimes(3);
   });
 
   it("carries an answer only when it offers answering", () => {

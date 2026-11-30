@@ -9,7 +9,7 @@ exists.
 | `shared/contracts.ts` | Session schema, the plugin RPCs and subscription, settings, the node label |
 | `server/sessions.ts` | Agent snapshot → session object (node ID from its label, state mapping) |
 | `server/bridge.ts` | Watching the daemon's agents through the SDK, starting an agent on a node, sending a message |
-| `server/placer.ts` | Placer agents: following the core's unplaced nodes, one placer per batch or reorder scope, their prompts |
+| `server/placer.ts` | Placer agents: following the core's unplaced nodes, one placer per batch or rearrange scope, their prompts |
 | `client/protocol.ts` | The postMessage messages: parsing, envelopes |
 | `client/bridge.ts` | The host side of the protocol, without the DOM |
 | `client/web.ts` | The iframe and `window` messaging (web only) |
@@ -63,13 +63,20 @@ Paseo rendering chat links as `<a href>` (`components/markdown/renderers.web.tsx
 
 Placement (aim-fal.21, contract sections 2, 4 and 6): the setting Automatic placement (off by
 default) decides. Off, the plugin sets the core's mode so new nodes wait in its to-be-placed area,
-and starts no agent; a Reorder places them. On, once the plugin knows the core's address (the
+and starts no agent; a Rearrange places them. On, once the plugin knows the core's address (the
 first view URL it serves), it follows the core's unplaced nodes (`GET api/placement`, then
 `event: placement`) and starts one placer agent per batch, labelled `beads-graph.placer`, in the
 br workspace's directory, with `autoArchive`; a batch that comes while the last placer still runs
-is skipped, and the core announces what is still unplaced again later. The view's Reorder sends
-`reorder` with a scope, a level (All nodes, or Only areas: projects move whole and nothing inside them is
-rearranged) and optional steering text; the plugin starts a placer for it where the view would start a session.
+is skipped, and the core announces what is still unplaced again later. The view's Rearrange (called Reorder
+until aim-fal.72; the message, the RPC `layout.reorder`, the job kind and the label `reorder:<scope>` keep that
+name) sends `reorder` with a scope, a level (All nodes, or Only areas: projects move whole and nothing inside them is
+rearranged), optional steering text and Allow restructure; the plugin starts a placer for it where the view would
+start a session. With Allow restructure (aim-fal.72) the placer may first change the structure of the scope in br,
+through the br CLI as actor `claude`: add and remove `blocks` and `related` dependencies, create epics as bases and
+re-parent issues under them, never closing, deleting or rewording an issue. Its prompt names the store: the
+setting Database when set (`--db`), else the core's br workspace directory. Its report starts with every change in
+br and the command that undoes it. Without the box ticked, the prompt is the one before aim-fal.72: the placer
+changes nothing in br.
 Every launch of an agent with a node label or the placer label gets the core's MCP server as
 `beads-graph` (`agent.open.before`), at the core's current address, never stored with the agent.
 Every interactive agent also gets the skill for filing issues appended to its system prompt, unless the setting Skill for filing issues is off (`skills/README.md` says which providers pass it on). Placers and sessions open in the workspace of the graph screen they came from, else in the one
@@ -80,8 +87,8 @@ plugin logs it).
 Standing rules (aim-fal.59): the setting Standing rules holds the path of a text file (`~/` for the home
 directory) with arranging preferences in free text, such as groupings, neighbours, schemes per project or
 spacing. A file so the rules can sync, through a repo for instance. The plugin reads it anew whenever it starts
-a placer, for new nodes and reorders alike, and puts its text in the placer's prompt, after the job and before
-a reorder's steering; edits apply to the next placer without a reload. The rules and the steering rank above
+a placer, for new nodes and rearrangements alike, and puts its text in the placer's prompt, after the job and before
+the steering of a rearrangement; edits apply to the next placer without a reload. The rules and the steering rank above
 the scheme catalogue and the re-layout threshold of the MCP server's guidance, within the job's scope and
 level, and a placer names in its report each rule it couldn't apply. An empty, missing or unreadable file:
 placers run without rules, the plugin logs why, and the settings screen shows it under the field.

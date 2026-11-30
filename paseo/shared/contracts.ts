@@ -109,6 +109,11 @@ export const reorderRpc = defineRpc({
     level: z.enum(["all", "areas"]).optional(),
     /** aim-fal.59: free text from the user for this reorder's placer. */
     steering: z.string().optional(),
+    /**
+     * aim-fal.72, Allow restructure: the placer may first change the structure of the scope in br
+     * (blocks and related dependencies, new epics as bases, re-parenting), then lays it out.
+     */
+    restructure: z.boolean().optional(),
     workspaceId: z.string().min(1).optional(),
     cwd: z.string().min(1).optional(),
   }),

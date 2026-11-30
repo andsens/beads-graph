@@ -825,7 +825,7 @@ async fn mcp_handshake() {
     }
     for (name, hint) in [
         ("layout_read", "Projects."),
-        ("layout_read", "How to reorder a tree:"),
+        ("layout_read", "How to rearrange a tree:"),
         ("layout_place", "Rules for every scheme:"),
         ("layout_place", "The checks:"),
         ("layout_route", "8. Edges are drawn straight"),

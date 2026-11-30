@@ -200,7 +200,7 @@ describe("steering and standing rules (aim-fal.59)", () => {
 
   it("carry a reorder's steering after the rules, and fence text with backticks in it", () => {
     const prompt = placerPrompt({ kind: "reorder", scope: "idea:aim-fal", steering: "  timeline, ```left``` to right " }, RULES);
-    expect(prompt.indexOf("Standing rules.")).toBeLessThan(prompt.indexOf("Steering for this reorder"));
+    expect(prompt.indexOf("Standing rules.")).toBeLessThan(prompt.indexOf("Steering for this rearrangement"));
     expect(prompt).toContain("````\ntimeline, ```left``` to right\n````");
     expect(placerPrompt({ kind: "reorder", scope: "everything", steering: "  " })).not.toContain("Steering");
   });
@@ -247,10 +247,89 @@ describe("steering and standing rules (aim-fal.59)", () => {
     expect(create.mock.calls.length).toBe(3);
   });
 
+  it("say Rearrange in the reorder prompts (aim-fal.72)", () => {
+    expect(placerPrompt({ kind: "reorder", scope: "everything" })).toMatch(/^Rearrange the layout of the whole graph/);
+    expect(placerPrompt({ kind: "reorder", scope: "everything", steering: "x" }, RULES)).not.toMatch(/reorder/i);
+  });
+
   it("composed prompts, for the report", () => {
     if (!process.env.SHOW_PROMPTS) return;
     console.log(placerPrompt({ kind: "placement", ids: ["aim-1"] }, RULES));
     console.log("\n=====\n");
     console.log(placerPrompt({ kind: "reorder", scope: "everything", level: "areas", steering: "Shared between work and private." }, RULES));
+    console.log("\n=====\n");
+    console.log(
+      placerPrompt(
+        {
+          kind: "reorder",
+          scope: "idea:aim-0bsd1",
+          restructure: true,
+          steering: "This one 100% had an order. Which means dependencies. Before reordering. Figure out the order, *and then* rearrange.",
+          store: { dir: "/home/anders/Workspace/agent/agent-beads" },
+        },
+        RULES,
+      ),
+    );
+  });
+});
+
+describe("Allow restructure (aim-fal.72)", () => {
+  const RULES = "Keep work and private projects apart.";
+  const job = (over: Partial<Extract<PlacerJob, { kind: "reorder" }>> = {}): PlacerJob => ({ kind: "reorder", scope: "idea:aim-fal", ...over });
+
+  it("leaves the prompt unticked as it was: nothing changes in br", () => {
+    for (const level of ["all", "areas"] as const) {
+      const plain = placerPrompt(job({ level, steering: "s" }), RULES);
+      expect(placerPrompt(job({ level, steering: "s", restructure: false }), RULES)).toBe(plain);
+      // a store without the box ticked changes nothing either
+      expect(placerPrompt(job({ level, steering: "s", store: { db: "/x.db" } }), RULES)).toBe(plain);
+      expect(plain).toContain("don't change the issues themselves");
+      expect(plain).not.toMatch(/\bbr\b|restructure/);
+    }
+  });
+
+  it("puts the structure first, with what it may and may not do in br", () => {
+    for (const level of ["all", "areas"] as const) {
+      const prompt = placerPrompt(job({ level, restructure: true }), RULES);
+      expect(prompt).toMatch(/^Allow restructure: before you lay anything out, fix the structure of aim-fal and its descendants in br/);
+      expect(prompt.indexOf("Allow restructure")).toBeLessThan(prompt.indexOf(level === "all" ? "Rearrange the layout" : "Rearrange the areas"));
+      expect(prompt).toContain(`layout_read with {"subtree": "aim-fal"}`);
+      expect(prompt).toContain("`br dep add <issue> <depends-on> --type blocks|related`");
+      expect(prompt).toContain("`br dep remove");
+      expect(prompt).toContain("`br create --type epic`");
+      expect(prompt).toContain("`br update <id> --parent <epic>`");
+      expect(prompt).toContain("`--actor claude` on every command that writes");
+      expect(prompt).toContain("Issues keep their text: never close, delete or reopen an issue");
+      expect(prompt).toMatch(/never change the title, description, status, priority, assignee or labels/);
+      expect(prompt).toContain("following the steering and the standing rules");
+      expect(prompt).toContain("change nothing in br beyond the structure above");
+      expect(prompt).not.toContain("don't change the issues themselves");
+      expect(prompt).toMatch(/Begin your report with every change you made in br, one per line: .*the br command that undoes it/);
+      // the rules and the steering still come after the job
+      expect(prompt.indexOf("Allow restructure")).toBeLessThan(prompt.indexOf("Standing rules."));
+    }
+  });
+
+  it("names the store: the database setting first, else the core's workspace", () => {
+    expect(placerPrompt(job({ restructure: true, store: { db: "/d/beads.db", dir: "/w" } }))).toContain("pass `--db /d/beads.db` to every br command");
+    const inDir = placerPrompt(job({ restructure: true, store: { db: " ", dir: "/w" } }));
+    expect(inDir).toContain("run br there (`cd /w` first)");
+    expect(inDir).not.toContain("--db");
+    expect(placerPrompt(job({ restructure: true }))).toContain("Run br as it finds the store on its own.");
+  });
+
+  it("scopes the structure like the layout", () => {
+    expect(placerPrompt(job({ scope: "repo:o/x", restructure: true }))).toContain(`fix the structure of the part of the graph that belongs to o/x in br`);
+    expect(placerPrompt(job({ scope: "everything", restructure: true }))).toContain(`layout_read with {"all": true} lists the issues`);
+  });
+
+  it("starts through the same job key and label as a plain rearrangement", async () => {
+    expect(jobKey(job({ restructure: true }))).toBe("reorder:idea:aim-fal");
+    const { paseo, create } = fakePaseo(() => null);
+    const placers = new Placers();
+    await placers.dispatch(paseo, settings, job({ restructure: true, store: { dir: "/w" } }), { cwd: "/w" });
+    const options = (create.mock.calls[0] as unknown as [{ prompt: string; labels: Record<string, string> }])[0];
+    expect(options.labels).toEqual({ "beads-graph.placer": "reorder:idea:aim-fal" });
+    expect(options.prompt).toContain("Allow restructure");
   });
 });

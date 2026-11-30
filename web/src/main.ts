@@ -1025,10 +1025,11 @@ async function loadDev(): Promise<void> {
   invalidate();
 }
 
-// --- Reorder (aim-fal.21) ---------------------------------------------------------------------------------
+// --- Rearrange (aim-fal.21; called Reorder until aim-fal.72, the code keeps that name) ----------------------
 // An agent lays out a scope again through the host. The scopes on offer: the current view (the default), the
 // selected node with its descendants, and everything. A level, all nodes or only areas (projects move whole), and
-// optional steering text go along (aim-fal.59).
+// optional steering text go along (aim-fal.59), and Allow restructure: the agent may first change the structure of
+// the scope in br (aim-fal.72).
 
 const reorderMenu = document.getElementById("reorder-menu") as HTMLFormElement;
 
@@ -1071,10 +1072,12 @@ reorderMenu.addEventListener("submit", (e) => {
   const scope = (reorderMenu.querySelector("input[name=scope]:checked") as HTMLInputElement | null)?.value;
   const level = (reorderMenu.querySelector("input[name=level]:checked") as HTMLInputElement | null)?.value === "areas" ? "areas" : "all";
   const steering = document.getElementById("reorder-steering") as HTMLTextAreaElement;
+  const restructure = document.getElementById("reorder-restructure") as HTMLInputElement;
   reorderMenu.hidden = true;
   if (!scope) return;
-  host.reorder(scope, level, steering.value);
+  host.reorder(scope, level, steering.value, restructure.checked);
   steering.value = "";
+  restructure.checked = false;
   // The agent shows up in the host; its placements move the nodes here as they land.
 });
 

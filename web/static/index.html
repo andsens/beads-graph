@@ -30,17 +30,18 @@
   <span class="group">
     <button id="marker" title="Marker: click to leave a note for whoever works on the view (m)" aria-pressed="false" hidden>✎ Note</button>
     <button id="everything" title="Back to the whole graph" hidden>Everything</button>
-    <button id="reorder" title="Have an agent lay out this part of the graph again" hidden>Reorder…</button>
+    <button id="reorder" title="Have an agent lay out this part of the graph again" hidden>Rearrange…</button>
   </span>
 </div>
 <form id="reorder-menu" hidden>
-  <div class="title">Reorder the layout of</div>
+  <div class="title">Rearrange the layout of</div>
   <div id="reorder-scopes"></div>
   <div class="title">Level</div>
   <div id="reorder-levels">
     <label><input type="radio" name="level" value="all" checked> All nodes</label>
     <label title="Projects move whole; nothing inside them is rearranged"><input type="radio" name="level" value="areas"> Only areas</label>
   </div>
+  <label title="First add or remove blocks and related dependencies, create epics as bases and move issues under them in br; issues keep their text"><input type="checkbox" id="reorder-restructure"> Allow restructure</label>
   <textarea id="reorder-steering" rows="3" placeholder="Steering for the placer (optional)"></textarea>
   <div class="actions"><button type="submit">Start</button> <button type="button" id="reorder-cancel" class="secondary">Cancel</button></div>
 </form>

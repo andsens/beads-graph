@@ -148,7 +148,7 @@ set):
   before their children. A placer places them (section 4).
 - Automatic placement off: in the to-be-placed area, a grid of slots 6 wide, 160 units apart across and 70 down,
   starting 300 units right of the rightmost node someone placed (no `auto`) and level with the topmost one; each node
-  takes the first free slot, in graph order. Nobody places them on their own: a Reorder places those in its scope, or
+  takes the first free slot, in graph order. Nobody places them on their own: a Rearrange places those in its scope, or
   a placer someone starts. That is a layout write like any other, with its `event: layout`. A node stays unplaced until a writer
 stores a position for it without `auto` (`layout_place` or `layout_move`).
 
@@ -401,16 +401,27 @@ and stops with it.
 | `open-session` | `sessionId` | Show this session in the host. |
 | `start-session` | `nodeId` | Start a session working on this node. The host decides how (which agent, which workspace). |
 | `send-message` | `sessionId`, `text` | Send this text to the session (steering, without leaving the view). |
-| `reorder` | `scope`: `everything`, `repo:<owner>/<name>` or `idea:<id>` (the names of section 2's cameras); optional `level`: `all` (the default) or `areas`; optional `steering`: text | Start an agent that lays out that scope again through the MCP server (section 6). The host decides how, as for `start-session`. At `areas`, projects and roots without children move whole and nothing inside them is rearranged (as the push of section 2). `steering` goes into the agent's prompt (aim-fal.59). |
+| `reorder` | `scope`: `everything`, `repo:<owner>/<name>` or `idea:<id>` (the names of section 2's cameras); optional `level`: `all` (the default) or `areas`; optional `steering`: text; optional `restructure`: `true` | Start an agent that lays out that scope again through the MCP server (section 6). The host decides how, as for `start-session`. At `areas`, projects and roots without children move whole and nothing inside them is rearranged (as the push of section 2). `steering` goes into the agent's prompt (aim-fal.59). With `restructure`, the agent may first change the structure of that scope in the tracker (aim-fal.72, below). The type keeps the name from before the control was called Rearrange. |
 | `answer` | `sessionId`, `promptId` (a prompt's `id`), `behavior`: `allow` or `deny`; optional `answers`: question text to answer (an option label, the picked labels joined by `, ` for a multiple choice, or the typed text), optional `actionId` (an action's `id`) | Answer what the session asks (aim-fal.53). Paseo: the agent's `respondToPermission` (@getpaseo/client 0.18.0), with `answers` as `updatedInput.answers` and `actionId` as `selectedActionId`; the daemon's Claude provider refuses a question allowed without answers and keeps it pending. A refusal shows in the host. |
 | `change-icon` | `nodeId` (a project root), `text`: the user's request, not blank | Redraw that project's icon following the text (aim-fal.60). The host starts one icon agent for the project with the icon job's prompt for it plus "Redraw this idea's icon, replacing the current one, following this request: <text>", on its icon model; with that setting empty it refuses. It answers with `change-icon-result`. |
 
 The view sends only types the host listed in `capabilities`.
 
-Reorder (Anders, C, 2026-11-29): the view's Reorder control offers its scopes as options, the current view first and
-chosen by default, then the selected node with its descendants (`idea:<selected>`), then `everything`, without
-repeats; Start sends `reorder` with the one chosen. Below the scopes (aim-fal.59, Anders, 2026-11-30): the level, All
-nodes (chosen by default) or Only areas, and a text field for steering, sent when not blank.
+Rearrange (Anders, C, 2026-11-29; called Reorder until aim-fal.72, Anders, 2026-11-30: "A single order is not always
+possible, 'arranging' is more generic."): the view's Rearrange control offers its scopes as options, the current
+view first and chosen by default, then the selected node with its descendants (`idea:<selected>`), then
+`everything`, without repeats; Start sends `reorder` with the one chosen. Below the scopes (aim-fal.59, Anders,
+2026-11-30): the level, All nodes (chosen by default) or Only areas, and a text field for steering, sent when not
+blank. Then (aim-fal.72, Anders, 2026-11-30) a checkbox Allow restructure, off by default and after every Start,
+sent as `restructure: true` when ticked.
+
+Allow restructure (aim-fal.72): the same placer first fixes the structure of the scope in the tracker, following the
+steering and the standing rules, then lays out the result as without it. In br, through the br CLI with actor
+`claude`: it may add and remove `blocks` and `related` dependencies, create epics as new bases and re-parent issues
+of the scope under them. It never closes, deletes, reopens or rewords an issue, and changes no title, description,
+status, priority, assignee or label of an existing one. The host tells it where the store is (Paseo: the database
+setting when set, else the core's br workspace directory). Its report starts with every change it made in br, each
+with the command that undoes it. Unticked, the prompt is the one from before: the placer changes nothing in br.
 
 Standing rules (aim-fal.59, Anders, 2026-11-30): a host setting names a text file with the user's arranging
 preferences in free text, a file so they can sync. The host reads it whenever it starts a placer (placements and
@@ -482,7 +493,7 @@ cuts server instructions, and the description of a tool it loads upfront, at 4,0
 (`CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH`; Claude Code docs, MCP, "Tool search for MCP server authors"), so the
 guidance is split (aim-fal.61; Anders, 2026-11-30): the instructions keep what the server is, the core rules (sizes,
 edge direction, keeping a project's scheme, standing rules and steering, fitting the layout to the subject matter)
-and which description holds the rest; `layout_read` holds projects and bases, sections and the reorder steps,
+and which description holds the rest; `layout_read` holds projects and bases, sections and the rearrange steps,
 `layout_place` rules 1 to 7 and the checks, `layout_route` rule 8, `layout_metrics` the scheme catalogue and
 `layout_arrange` the shortcut. The instructions stay under 3,072 characters with the link, every description under
 3,840 (tests/serve.rs). The instructions end with how to link to a node in a chat (aim-fal.5): `[<id>](http://<host>/?focus=<id>)`, with `<host>`

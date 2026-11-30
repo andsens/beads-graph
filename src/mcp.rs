@@ -31,7 +31,7 @@ const SECTION_TOOLS: &[&str] = &["layout_section_set", "layout_section_clear"];
 const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 /// The server instructions: what the server is, the core rules, and which tool description holds the rest of the
-/// guidance (projects, sections and the reorder steps in layout_read, rules 1 to 7 and the checks in layout_place,
+/// guidance (projects, sections and the rearrange steps in layout_read, rules 1 to 7 and the checks in layout_place,
 /// rule 8 in layout_route, the scheme catalogue in layout_metrics). Claude Code cuts the instructions and each tool
 /// description at 4,096 characters (aim-fal.61), so the instructions stay short and no description grows past it;
 /// tests/serve.rs checks both. The answer to `initialize` adds [`link_instructions`].
@@ -42,7 +42,7 @@ and fix what they report.\n\
 \n\
 The rest of the guidance sits in the tool descriptions, each beside the step it serves; read those of the tools you \
 use, and if your client defers tool definitions, load these before you start. layout_read: projects and their bases, \
-sections, and how to reorder a tree. layout_place: the rules for every scheme (1 to 7) and the checks. layout_route: \
+sections, and how to rearrange a tree. layout_place: the rules for every scheme (1 to 7) and the checks. layout_route: \
 rule 8, on routing edges. layout_metrics: the catalogue of schemes. layout_arrange: an optional shortcut that works \
 out positions after a scheme. graph_icon_set: how to draw a project icon.\n\
 \n\
@@ -59,7 +59,7 @@ go in without overlaps or new crossings, or when the scheme no longer matches ho
 possible and sensible, re-lay out only the smallest section that makes it work.\n\
 \n\
 Standing rules and steering. A placer's prompt may carry standing rules (the user's arranging preferences in free \
-text: groupings, neighbours, edges, schemes per project, spacing) and, for a reorder, steering. Both win over the \
+text: groupings, neighbours, edges, schemes per project, spacing) and, for a rearrangement, steering. Both win over the \
 scheme catalogue (layout_metrics) and over the threshold for re-laying out above, within the scope and level of the \
 job; apply what you can with these tools, and name in your report each rule you couldn't apply instead of skipping \
 it.\n\
@@ -92,7 +92,7 @@ fn tools() -> Value {
     placement could collide with), and the checks (overlaps, crossings, nodes without a position). Name the nodes by \
     `ids`, by `around` (a node and everything within `depth` edges of it, parent links included), by `subtree` (a \
     node and its descendants), by `repo` (the nodes that belong to a repository, `owner/name`), by `region` (every \
-    placed node inside a rectangle), or a mix. Before placing a new node, read around its parent; before reordering a \
+    placed node inside a rectangle), or a mix. Before placing a new node, read around its parent; before rearranging a \
     group, read its subtree.\n\
     \n\
     Pages. An answer holds at most 150 nodes (`limit`, default 150). When the nodes named are more, it holds a \
@@ -118,7 +118,7 @@ fn tools() -> Value {
     has several, usually one per child epic or feature, plus one for the loose leaves of the root. Give each section \
     its own area, with clear space between it and the next.\n\
     \n\
-    How to reorder a tree:\n\
+    How to rearrange a tree:\n\
     a. Read it (layout_read with its subtree, layout_metrics for the numbers before).\n\
     b. Work out the sections and pick a scheme for each from its signals (the catalogue is in layout_metrics).\n\
     c. Place section by section: work out the positions for the scheme (yourself, or with layout_arrange as a \
@@ -172,11 +172,11 @@ fn tools() -> Value {
     5. Cross as few edges as you can. Order siblings so their edges to other groups leave on the side those groups \
     are on. Put groups with many edges between them next to each other. An edge that has to cross a group goes round \
     it, not through it: route it (rule 8, in layout_route).\n\
-    6. When you place new nodes (not when you reorder), leave what is already placed where it is. A new node goes \
+    6. When you place new nodes (not when you rearrange), leave what is already placed where it is. A new node goes \
     into the free space of its section where the section's scheme puts it: the next step of a timeline, a new row of \
     a tree, its lane. The core already put each new node beside its parent by a simple rule; layout_unplaced lists \
     them, and they stay unplaced until you place or move them. If there's no room, move the section's nodes apart a \
-    little rather than piling up; leave other sections alone. A reorder may move every node of the scope it was \
+    little rather than piling up; leave other sections alone. A rearrangement may move every node of the scope it was \
     given.\n\
     7. Projects sit on their bases; roots without children are single boxes. Keep a root without children at least \
     the width of a small group (about 150 units) from other trees, and off every base.\n\

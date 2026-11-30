@@ -68,7 +68,7 @@ button.secondary { color: var(--text); background: transparent; border: 1px soli
 button:hover { filter: brightness(1.08); }
 button.icon { background: transparent; color: var(--muted); font-size: 18px; line-height: 1; padding: 0 4px; border: 0; }
 /* The bar in the lower left (aim-fal.54, zoombar.ts): the legend toggle, − pips +, Fit, then what shows only at
-   times (the dev note marker, Everything, Reorder). Quiet: no shadow, borderless buttons, the surface a little
+   times (the dev note marker, Everything, Rearrange). Quiet: no shadow, borderless buttons, the surface a little
    see-through. Groups are split by a thin line; a group with nothing showing goes. */
 #zoombar {
   position: fixed; left: 10px; bottom: 10px; display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 3px;

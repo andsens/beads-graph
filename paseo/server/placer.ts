@@ -14,7 +14,7 @@ type PaseoApi = PluginHandlerContext["paseo"];
  */
 export type PlacerJob =
   | { kind: "placement"; ids: string[] }
-  | { kind: "reorder"; scope: string; level?: ReorderLevel; steering?: string }
+  | { kind: "reorder"; scope: string; level?: ReorderLevel; steering?: string; restructure?: boolean; store?: BrStore }
   | { kind: "icons"; ids: string[] }
   | { kind: "redraw-icon"; id: string; request: string };
 
@@ -24,6 +24,16 @@ export type PlacerJob =
  * inside them.
  */
 export type ReorderLevel = "all" | "areas";
+
+/**
+ * Where the br store of the graph is, for a reorder that may restructure (aim-fal.72): `db`, the
+ * database path of the settings, else `dir`, the core's br workspace directory, where br finds it
+ * the way the core did. Neither: br finds it on its own.
+ */
+export interface BrStore {
+  db?: string;
+  dir?: string;
+}
 
 /**
  * The standing rules of the settings (aim-fal.59): the text of the file `rulesFile` names, read
@@ -84,7 +94,7 @@ export function placerTitle(job: PlacerJob): string {
 
 /** Where the rest of the guidance is: Claude Code cuts MCP server instructions at 4,096 characters (aim-fal.61). */
 const TOOL_GUIDANCE =
-  "The rest of its guidance is in the descriptions of its tools: projects, sections and the reorder steps in layout_read, the rules and the checks in layout_place, routing (rule 8) in layout_route, the scheme catalogue in layout_metrics. Read those before you place anything.";
+  "The rest of its guidance is in the descriptions of its tools: projects, sections and the rearrange steps in layout_read, the rules and the checks in layout_place, routing (rule 8) in layout_route, the scheme catalogue in layout_metrics. Read those before you place anything.";
 
 /**
  * The first prompt of a placer. The how is in the beads-graph MCP server's instructions and tool descriptions
@@ -110,20 +120,51 @@ export function placerPrompt(job: PlacerJob, rules: string | null = null): strin
         ? [`the part of the graph that belongs to ${scope.repo}`, `{"repo": "${scope.repo}"}`]
         : [`${scope.id} and its descendants`, `{"subtree": "${scope.id}"}`];
   const steering = job.steering?.trim() || null;
+  const restructure = job.restructure === true;
+  // aim-fal.72: with Allow restructure, the structure in br comes first, then the layout as without it.
+  const first = restructure ? [restructurePrompt(what, selector, job.store ?? {})] : [];
   if (job.level === "areas") {
     return withGuidance(rules, steering, [
+      ...first,
       `Rearrange the areas of ${what} in the beads graph, following the beads-graph MCP server's instructions. ${TOOL_GUIDANCE} Move each project (an idea with children, drawn as its base) and each root without children as a whole, and change nothing inside them. This is the level "only areas": the nodes of a project keep their places relative to each other.`,
       `First measure it: layout_metrics with ${selector}. Then layout_read with ${selector} to see the projects and loose roots and how they sit. Move each one with layout_move, its root in \`ids\` and \`subtree: true\`, never a single node of a project. Group and order the areas by what they are about and by the edges between them, so edges between projects stay short and cross little, with clear space between neighbours. Use layout_render only when the numbers don't settle it.`,
       `Place the nodes of ${what} that layout_unplaced lists into their project, as for new nodes: into the free space where the project's scheme puts them, without rearranging the rest.`,
-      `Leave nodes outside ${what} where they are, and don't change the issues themselves. At the end, measure again with the same selector. Report how you arranged the areas and why, then the overlaps and crossings before and after.`,
+      `Leave nodes outside ${what} where they are, and ${restructure ? "change nothing in br beyond the structure above" : "don't change the issues themselves"}. At the end, measure again with the same selector. ${restructure ? `${CHANGES_REPORT} Then report` : "Report"} how you arranged the areas and why, then the overlaps and crossings before and after.`,
     ]);
   }
   return withGuidance(rules, steering, [
-    `Reorder the layout of ${what} in the beads graph, following the beads-graph MCP server's instructions. ${TOOL_GUIDANCE} Fit the layout to the subject matter: work out the sections, pick a scheme from the catalogue (in the description of layout_metrics) for each section, from its signals, and lay each section out in its scheme. Radial is one scheme among many. Rules for every scheme: blocks chains in one direction, decisions beside what they govern, no overlaps, as few crossing edges as you can.`,
+    ...first,
+    `Rearrange the layout of ${what} in the beads graph, following the beads-graph MCP server's instructions. ${TOOL_GUIDANCE} Fit the layout to the subject matter: work out the sections, pick a scheme from the catalogue (in the description of layout_metrics) for each section, from its signals, and lay each section out in its scheme. Radial is one scheme among many. Rules for every scheme: blocks chains in one direction, decisions beside what they govern, no overlaps, as few crossing edges as you can.`,
     `First measure it: layout_metrics with ${selector}. Then layout_read with ${selector}, decide the sections and their schemes, and place section by section: layout_place for nodes, layout_move for whole sections. You may move every node of ${what}. Use layout_render only when the numbers don't settle it.`,
     `Place every node of ${what} that layout_unplaced lists, too: new nodes may wait in an area beside the graph until someone places them.`,
-    `Leave nodes outside ${what} where they are, and don't change the issues themselves. At the end, measure again with the same selector. Report each section: its top node or its nodes, the scheme you chose and the reason for it. Then the overlaps and crossings before and after.`,
+    `Leave nodes outside ${what} where they are, and ${restructure ? "change nothing in br beyond the structure above" : "don't change the issues themselves"}. At the end, measure again with the same selector. ${restructure ? `${CHANGES_REPORT} Then report` : "Report"} each section: its top node or its nodes, the scheme you chose and the reason for it. Then the overlaps and crossings before and after.`,
   ]);
+}
+
+/** How a restructuring placer reports what it changed in br, so the user can review it and undo it. */
+const CHANGES_REPORT =
+  "Begin your report with every change you made in br, one per line: what changed, the br command you ran, and the br command that undoes it. Say so when you changed nothing.";
+
+/**
+ * The paragraph a reorder with Allow restructure (aim-fal.72) starts with: first fix the structure
+ * of the scope in br (blocks and related dependencies, new epics as bases, re-parenting) with the
+ * br CLI as actor claude, following the steering and the standing rules; issues keep their text.
+ */
+export function restructurePrompt(what: string, selector: string, store: BrStore): string {
+  const db = store.db?.trim();
+  const dir = store.dir?.trim();
+  const where = db
+    ? `The store of the graph is ${db}: pass \`--db ${db}\` to every br command.`
+    : dir
+      ? `The br workspace of the graph is ${dir}: run br there (\`cd ${dir}\` first).`
+      : "Run br as it finds the store on its own.";
+  return [
+    `Allow restructure: before you lay anything out, fix the structure of ${what} in br, following the steering and the standing rules below. layout_read with ${selector} lists the issues of the scope and their edges; \`br show <id>\` gives the text of an issue.`,
+    `You may add and remove \`blocks\` and \`related\` dependencies between issues of the scope (\`br dep add <issue> <depends-on> --type blocks|related\`, \`br dep remove <issue> <depends-on> --type …\`), create epics as new bases (\`br create --type epic\`) and re-parent issues of the scope under them (\`br update <id> --parent <epic>\`). An edge that a blocks chain needs goes from the issue that waits to the one it waits on.`,
+    `Use the br CLI through the shell, with \`--actor claude\` on every command that writes. ${where}`,
+    "Issues keep their text: never close, delete or reopen an issue, and never change the title, description, status, priority, assignee or labels of an existing one. A new epic follows your rules for filing issues: its title and description, the account label of the issues it gathers, and links to the work around it. Touch only issues of the scope, and add an edge to an issue outside it only where the steering asks for it. Note each change as you make it.",
+    "Then lay out the result as below, new epics included: layout_unplaced lists them while they wait for a place, and each goes where the base of the issues under it belongs.",
+  ].join(" ");
 }
 
 /**
@@ -135,13 +176,13 @@ function withGuidance(rules: string | null, steering: string | null, paragraphs:
   const out = [...paragraphs];
   if (rules) {
     out.push(
-      "Standing rules. The user keeps these arranging preferences for every placement and reorder. They come before the scheme catalogue and the threshold for re-laying out a project in the MCP server's guidance: where a rule asks for something, do it, within the scope of this job (and the level, for a reorder). Apply what you can with your tools, and name in your report each rule you couldn't apply and why.",
+      "Standing rules. The user keeps these arranging preferences for every placement and rearrangement. They come before the scheme catalogue and the threshold for re-laying out a project in the MCP server's guidance: where a rule asks for something, do it, within the scope of this job (and the level, for a rearrangement). Apply what you can with your tools, and name in your report each rule you couldn't apply and why.",
       fence(rules),
     );
   }
   if (steering) {
     out.push(
-      "Steering for this reorder, from the user. It comes before the scheme catalogue and the re-layout threshold too, and where it conflicts with a standing rule, the steering wins for this reorder. Name in your report anything of it you couldn't apply and why.",
+      "Steering for this rearrangement, from the user. It comes before the scheme catalogue and the re-layout threshold too, and where it conflicts with a standing rule, the steering wins for this rearrangement. Name in your report anything of it you couldn't apply and why.",
       fence(steering),
     );
   }

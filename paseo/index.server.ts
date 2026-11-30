@@ -163,15 +163,19 @@ export default function contribute(server: PluginServerContext) {
     }
   };
 
-  // Where icon agents work: the core's workspace directory, else the home directory.
-  const iconCwd = async (): Promise<string> => {
-    let cwd = workspaceDir;
-    if (!cwd && following) {
+  // The core's br workspace directory, when it says.
+  const coreDir = async (): Promise<string | undefined> => {
+    if (workspaceDir || !following) return workspaceDir;
+    try {
       const res = await fetch(new URL("api/workspace", following.base));
-      cwd = res.ok ? ((await res.json()) as { dir?: string }).dir : undefined;
+      return res.ok ? ((await res.json()) as { dir?: string }).dir : undefined;
+    } catch {
+      return undefined;
     }
-    return cwd ?? homedir();
   };
+
+  // Where icon agents work: the core's workspace directory, else the home directory.
+  const iconCwd = async (): Promise<string> => (await coreDir()) ?? homedir();
 
   // Project icons (aim-fal.46): one small-model agent per batch of projects without one, one at a
   // time, only once a model for them is set.
@@ -205,12 +209,14 @@ export default function contribute(server: PluginServerContext) {
     return { url: await coreBase() };
   });
 
-  server.handle(reorderRpc, async ({ scope, level, steering, workspaceId, cwd }, context) => {
+  server.handle(reorderRpc, async ({ scope, level, steering, restructure, workspaceId, cwd }, context) => {
     latest = context.paseo;
     const state = await settings.read();
     if (state.status !== "ready") throw new Error(`beads-graph settings: ${state.error}`);
     await coreBase();
-    const job = { kind: "reorder" as const, scope, level, steering };
+    // aim-fal.72: a placer that may restructure learns where the br store is, the one the core shows.
+    const store = restructure ? { db: state.values.db.trim() || undefined, dir: await coreDir() } : undefined;
+    const job = { kind: "reorder" as const, scope, level, steering, restructure, store };
     const sessionId = await placers.dispatch(context.paseo, state.values, job, { workspaceId, cwd });
     return { sessionId };
   });

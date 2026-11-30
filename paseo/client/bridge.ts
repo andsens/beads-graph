@@ -8,10 +8,14 @@ import {
   parseViewMessage,
 } from "./protocol";
 
-/** What a reorder carries besides its scope (aim-fal.59): its level and the user's steering. */
+/**
+ * What a reorder carries besides its scope (aim-fal.59): its level and the user's steering, and
+ * whether it may change the structure in br first (aim-fal.72).
+ */
 export interface ReorderOptions {
   level?: "all" | "areas";
   steering?: string;
+  restructure?: boolean;
 }
 
 export interface HostBridgeOptions {
@@ -92,7 +96,7 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
           }
           return;
         case "reorder":
-          if (offers("reorder")) options.reorder(message.scope, { level: message.level, steering: message.steering }).catch(fail);
+          if (offers("reorder")) options.reorder(message.scope, { level: message.level, steering: message.steering, restructure: message.restructure }).catch(fail);
           return;
         case "change-icon":
           if (offers("change-icon")) {

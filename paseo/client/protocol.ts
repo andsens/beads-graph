@@ -35,6 +35,7 @@ const ViewMessageSchema = z.discriminatedUnion("type", [
     scope: z.string().min(1),
     level: z.enum(["all", "areas"]).optional(),
     steering: z.string().optional(),
+    restructure: z.boolean().optional(),
   }),
   AnswerSchema.extend({ type: z.literal("answer") }),
   z.object({ type: z.literal("change-icon"), nodeId: z.string().min(1), text: z.string().trim().min(1) }),
