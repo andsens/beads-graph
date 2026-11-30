@@ -27,12 +27,17 @@ exists.
 | `client/graph-screen.tsx` | The screen `graph`: its params are the view's URL parameters (the deep link) |
 | `client/graph-panel.tsx` | The workspace panel `graph`: scope=repo from the workspace's git remote |
 | `client/node-badge.tsx` | Workspace row badges: the nodes the workspace's open agents work on |
+| `client/session-pills.ts` | A "Show on graph" composer pill on each session with a node label, following the agent list |
 | `client/header-buttons.ts` | One header button per workspace, following the workspace list |
 | `client/chat-links.ts` | Links to the view in the app (an agent's message) open the screen |
 
 Surfaces (`index.client.tsx`): a sidebar header row opens the screen with no params (everything);
 Command Center items open the screen, the workspace panel, and, for an agent with a node label,
-the screen with `focus=<node>`; a header button on every workspace opens its panel.
+its node; a header button on every workspace opens its panel. A session with a node label (label
+`beads-graph.nodeId`) has a "Show on graph" pill above its composer (aim-fal.64). The pill and the
+Command Center item show the node the way a chat link does: they fly the graph already open in that
+window, revealing a graph panel that is off screen, else open the screen with `focus=<node>`; the
+node's side panel opens on arrival. Sessions without the label have no pill.
 
 Deep link: `openScreen({ screenId: "graph", params: { scope, repo, id, focus } })`, which Paseo keeps
 in its route (`/h/<server>/plugin/<plugin id>/surface/graph?param.scope=…`). Paseo 0.18.0 routes

@@ -101,5 +101,25 @@ function keyOf(target: GraphTarget): string | null {
   return target.kind === "panel" && target.workspaceId ? `panel:${target.workspaceId}` : null;
 }
 
+export interface ShowNodeHandlers {
+  /** Opens the graph panel of a workspace (reveals a panel that is off screen). */
+  openPanel(workspaceId: string): void;
+  /** Opens the graph screen on the node. */
+  openScreen(nodeId: string): void;
+}
+
+/**
+ * Shows a node on the graph, the way a chat link does (aim-fal.5): flies the graph already open in
+ * this window to it, revealing a panel that is off screen, else opens the graph screen on it. Either
+ * way the node's side panel opens on arrival (the view's fly-to and deep link both open it).
+ */
+export function showNode(graphs: OpenGraphs, nodeId: string, handlers: ShowNodeHandlers): FlyOutcome {
+  const outcome = graphs.fly(nodeId, (target) => {
+    if (target.workspaceId) handlers.openPanel(target.workspaceId);
+  });
+  if (outcome.kind === "none") handlers.openScreen(nodeId);
+  return outcome;
+}
+
 /** The registry of this window. */
 export const openGraphs = new OpenGraphs();

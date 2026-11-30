@@ -4,8 +4,9 @@ import { interceptChatLinks } from "./client/chat-links";
 import { GraphPanel } from "./client/graph-panel";
 import { GraphScreen } from "./client/graph-screen";
 import { PerWorkspace, followWorkspaces } from "./client/header-buttons";
-import { openGraphs } from "./client/open-graphs";
-import { NodeBadges, nodeOfLabels } from "./client/node-badge";
+import { type FlyOutcome, openGraphs, showNode } from "./client/open-graphs";
+import { NodeBadges } from "./client/node-badge";
+import { SessionPills, followAgents, nodeOfLabels } from "./client/session-pills";
 import { SettingsScreen } from "./client/settings-screen";
 import { canEmbed } from "./client/web";
 import { viewTitle } from "./client/view-url";
@@ -24,7 +25,21 @@ function GraphItem({ currentScreen, openScreen }: PluginSidebarItemProps) {
   );
 }
 
+function describe(outcome: FlyOutcome): string | null {
+  if (outcome.kind === "none") return null;
+  const where = outcome.target.kind === "panel" ? `the panel of workspace ${outcome.target.workspaceId}` : "the screen";
+  return `${outcome.kind === "flew" ? "flew" : "revealed and flew"} ${where}`;
+}
+
 export default function contribute(client: PluginClientContext) {
+  const openGraphPanel = (workspaceId: string) => client.openPanel(GRAPH_PANEL, { workspaceId });
+  const openNodeScreen = (nodeId: string) => client.openScreen({ screenId: GRAPH_SCREEN, params: { focus: nodeId } });
+  // Flies the graph open in this window to the node, else opens the screen on it; the node's panel opens on arrival.
+  const showOnGraph = (nodeId: string, why: string) => {
+    const done = describe(showNode(openGraphs, nodeId, { openPanel: openGraphPanel, openScreen: openNodeScreen }));
+    console.info(`[beads-graph] ${why}: ${done ?? "opened the screen"} to ${nodeId}`);
+  };
+
   client.addSettingsScreen({ id: "bridge", title: "Bridge", icon: ICON, Component: SettingsScreen });
   client.addScreen({ id: GRAPH_SCREEN, title: viewTitle, Component: GraphScreen });
   client.addSidebarHeaderItem({ id: GRAPH_SCREEN, title: "Beads graph", Component: GraphItem });
@@ -53,12 +68,31 @@ export default function contribute(client: PluginClientContext) {
     icon: ICON,
     keywords: ["beads", "br", "issue", "node"],
     context: "agent",
-    onSelect: ({ agent, openScreen, openPanel }) => {
+    onSelect: ({ agent, openPanel }) => {
       const nodeId = nodeOfLabels(agent.labels);
-      if (nodeId) openScreen({ screenId: GRAPH_SCREEN, params: { focus: nodeId } });
+      if (nodeId) showOnGraph(nodeId, "command center");
       else openPanel(GRAPH_PANEL);
     },
   });
+
+  // A "Show on graph" pill above the composer of each session on a node (aim-fal.64).
+  const pills = new SessionPills(({ agentId, workspaceId, nodeId }) => {
+    const registration = client.addComposerPill({
+      id: "show-on-graph",
+      workspaceId,
+      agentId,
+      button: {
+        title: `Show ${nodeId} on the graph`,
+        label: "Show on graph",
+        icon: ICON,
+        behavior: { kind: "action", onPress: () => showOnGraph(nodeId, "session pill") },
+      },
+    });
+    return () => registration.remove();
+  });
+  const stopPills = followAgents(client.paseo, pills, (error) =>
+    console.error("[beads-graph] watching agents failed:", error),
+  );
 
   const buttons = new PerWorkspace((workspaceId) => {
     const registration = client.addHeaderButton({
@@ -92,13 +126,11 @@ export default function contribute(client: PluginClientContext) {
     },
     flyOpenGraph: (nodeId) => {
       const outcome = openGraphs.fly(nodeId, (target) => {
-        if (target.workspaceId) client.openPanel(GRAPH_PANEL, { workspaceId: target.workspaceId });
+        if (target.workspaceId) openGraphPanel(target.workspaceId);
       });
-      if (outcome.kind !== "none") {
-        const where = outcome.target.kind === "panel" ? `the panel of workspace ${outcome.target.workspaceId}` : "the screen";
-        console.info(`[beads-graph] chat link: ${outcome.kind === "flew" ? "flew" : "revealed and flew"} ${where} to ${nodeId}`);
-      }
-      return outcome.kind !== "none";
+      const done = describe(outcome);
+      if (done) console.info(`[beads-graph] chat link: ${done} to ${nodeId}`);
+      return done !== null;
     },
     openScreen: (params) => client.openScreen({ screenId: GRAPH_SCREEN, params }),
     openExternal: (href) => void openExternalUrl(href),
@@ -107,6 +139,7 @@ export default function contribute(client: PluginClientContext) {
 
   return () => {
     stopLinks();
+    stopPills();
     stopButtons();
   };
 }

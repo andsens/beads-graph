@@ -1,16 +1,10 @@
 import { type PluginWorkspaceRowBadgeItemProps, useAgents } from "@getpaseo/plugin/client";
 import { WorkspaceRowBadge } from "@getpaseo/plugin/client/ui";
-import { NODE_LABEL } from "../shared/contracts";
-
-/** The node an agent snapshot's label names, or null. */
-export function nodeOfLabels(labels: Readonly<Record<string, string>>): string | null {
-  const id = labels[NODE_LABEL]?.trim();
-  return id ? id : null;
-}
+import { nodeOfLabels } from "./session-pills";
 
 /**
  * The node IDs that the workspace's open agents work on, one badge each. Paseo 0.18.0 badges take
- * no press; the graph opens on a node from the Command Center.
+ * no press; the graph opens on a node from the session pill or the Command Center.
  */
 export function NodeBadges({ host, workspaceId }: PluginWorkspaceRowBadgeItemProps) {
   const groups = useAgents({
