@@ -10,6 +10,7 @@ import type { Session } from "./types";
 import type { Attention } from "./attention";
 import type { Note } from "./dev";
 import type { Motion, Rect, Sprites } from "./sprites";
+import { activeRank } from "./active-labels";
 import { boxAt, boxFont, boxIsBig, boxPath, boxTextShows, isBox, lineHeight, rimAlong, type Box } from "./boxes";
 import { ARCH, ARCH_LEVELS, archAt, archDashes, archDepth, archLevelDepth, CrossingIndex, drawShadow, type ArchFrame, type Lift, type Shape, type Stroke, type WorldEdge } from "./depth";
 
@@ -1795,9 +1796,9 @@ function labelPriority(m: ModelNode, st: RenderState): number {
   }
 }
 
-/** A node with a running or waiting session, or an open decision: the labels that stay zoomed out. */
-function activeNow(m: ModelNode, st: RenderState): boolean {
-  return (m.openDecision && m.node.status !== "closed") || !!st.sessions.get(m.node.id)?.some((s) => s.state === "running" || s.state === "waiting");
+/** Rank among the labels that stay zoomed out (a waiting or running session, an open decision), or undefined. */
+function activeNow(m: ModelNode, st: RenderState): number | undefined {
+  return activeRank(m.openDecision, m.node.status, (st.sessions.get(m.node.id) ?? []).map((s) => s.state));
 }
 
 // Text widths by font and text: measureText is the costliest call per label.
@@ -1836,7 +1837,7 @@ function guarded(ctx: CanvasRenderingContext2D, what: string, id: string, draw: 
 
 function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState, scr: Map<string, Point>): void {
   const model = scene.model!;
-  const candidates: { m: ModelNode; pri: number; focus: boolean; c: Point }[] = [];
+  const candidates: { m: ModelNode; pri: number; rank: number; focus: boolean; c: Point }[] = [];
   const lowZoom = !boxTextShows(cam.k);
   for (const id of scene.drawOrder()) {
     if (scene.baseIds.has(id)) continue;
@@ -1855,12 +1856,13 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
     // Zoomed out past the small-text step, only what is active right now is labelled: a running or waiting session or an
     // open decision (Anders on aim-fal.25, 2026-11-30: "And why do these node texts suddenly pop up", then "b").
     // Collapsed ideas keep their labels as before.
+    const rank = lowZoom && !m.collapsed ? activeNow(m, st) : undefined;
     const show = focus || (lowZoom && !m.collapsed
-      ? activeNow(m, st)
+      ? rank !== undefined
       : (pri === 1 && cam.k > 0.12) || (pri <= 4 && r >= 4) || r >= 6.5 || (m.satelliteOf && r >= 3.5));
-    if (show) candidates.push({ m, pri, focus, c });
+    if (show) candidates.push({ m, pri, rank: rank ?? 100, focus, c });
   }
-  candidates.sort((a, b) => Number(b.focus) - Number(a.focus) || a.pri - b.pri);
+  candidates.sort((a, b) => Number(b.focus) - Number(a.focus) || a.rank - b.rank || a.pri - b.pri);
   // Placed label boxes on a grid of 64 px cells, so a collision test looks at neighbours only.
   const CELL = 64;
   const grid = new Map<number, [number, number, number, number][]>();

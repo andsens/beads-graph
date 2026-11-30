@@ -160,7 +160,8 @@ in `src/box-metrics.json`, which the core shares (`src/boxes.rs`), so its overla
 Zoomed out below a 6 px title font, a box keeps its size and its title for one more zoom step (to 4.8 px), the title
 drawn small and no longer readable, so it still reads as text; further out it drops the title and shrinks. At that
 zoom only what is active right now gets its title as a label below: a node with a running or waiting session, an
-open decision, and the selected or hovered node (base titles and collapsed ideas as before).
+open decision (not a deferred or closed one), and the selected or hovered node (base titles and collapsed ideas as
+before). Where labels collide, a waiting session beats a running one, which beats an open decision.
 
 Controls: drag to pan (from a node too: nodes don't move), or move the mouse with the space bar held; wheel or pinch
 to zoom, `+` `-` `0` (fit), arrows, `Esc`, `/` (search: a dropdown of matches, an exact ID on top; Enter or a click opens the match in the side panel, switching to its idea when it lies outside the view); click a node for details, double click to open or start its session; the
