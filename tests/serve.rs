@@ -773,7 +773,14 @@ async fn mcp_handshake() {
         v["result"]["instructions"]
             .as_str()
             .unwrap()
-            .contains("crossing")
+            .contains("Compact comes first")
+    );
+    // compactness first, crossings a minor cost (aim-fal.86)
+    assert!(
+        v["result"]["instructions"]
+            .as_str()
+            .unwrap()
+            .contains("never spread a layout out to remove them")
     );
     // how to link to a node: at the address the agent came in on, a placeholder for anything else
     assert!(
@@ -853,6 +860,10 @@ async fn mcp_handshake() {
         ("layout_read", "How to rearrange a tree:"),
         ("layout_place", "Rules for every scheme:"),
         ("layout_place", "The checks:"),
+        ("layout_place", "5. Keep it compact"),
+        ("layout_place", "never spread a section out to remove one"),
+        ("layout_route", "A plain crossing with another edge needs no route."),
+        ("layout_metrics", "never a wide ring"),
         ("layout_route", "8. Edges are drawn straight"),
         ("layout_metrics", "11. Sections of mixed schemes."),
         ("layout_arrange", "A shortcut, if you want it"),

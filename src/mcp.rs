@@ -58,18 +58,19 @@ Edges point from the issue that waits to the one it waits on: a `blocks` edge go
 to its blocker (`to`), a parent-child edge from the child to its parent. Work happens from `to` to `from`.\n\
 \n\
 Keep the layout a project has and place new nodes into its scheme. Re-lay out the project only when a new node can't \
-go in without overlaps or new crossings, or when the scheme no longer matches how the work is grouped. Where \
-possible and sensible, re-lay out only the smallest section that makes it work.\n\
+go in without overlaps or long edges, or when the scheme no longer matches how the work is grouped. Where \
+possible, re-lay out only the smallest section that makes it work.\n\
 \n\
 Standing rules and steering. A placer's prompt may carry standing rules (the user's arranging preferences in free \
 text: groupings, neighbours, edges, schemes per project, spacing) and, for a rearrangement, steering. Both win over the \
 scheme catalogue (layout_metrics) and over the threshold for re-laying out above, within the scope and level of the \
-job; apply what you can with these tools, and name in your report each rule you couldn't apply instead of skipping \
-it.\n\
+job; apply what you can with these tools, and name in your report each rule you couldn't apply.\n\
 \n\
-Layout fits the subject matter. Pick a scheme from the catalogue (in the description of layout_metrics) for each \
-section of the graph; one idea may use several schemes in different sections. Radial is one scheme among many (hub \
-and spokes), not the default.";
+Fit the layout to the subject: a scheme from the catalogue (layout_metrics) per section; one idea may use several. \
+Radial is one scheme among many, not the default.\n\
+\n\
+Compact comes first: short edges, tight sections, compact bases, each node near its neighbours. Crossings cost \
+little (blocks edges arch over the plane): never spread a layout out to remove them.";
 
 /// The tools `tools/list` offers: all of [`tools`], without the section tools while [`SECTIONS`] is off
 fn offered_tools() -> Value {
@@ -119,16 +120,16 @@ fn tools() -> Value {
     Sections. A section is a part of a tree that reads as one subject: a parent with its children, a blocks chain \
     and what hangs off it, the issues of one repo, a cluster of loose ideas. A small tree is one section; a big one \
     has several, usually one per child epic or feature, plus one for the loose leaves of the root. Give each section \
-    its own area, with clear space between it and the next.\n\
+    its own area, with a little clear space between it and the next.\n\
     \n\
     How to rearrange a tree:\n\
     a. Read it (layout_read with its subtree, layout_metrics for the numbers before).\n\
     b. Work out the sections and pick a scheme for each from its signals (the catalogue is in layout_metrics).\n\
     c. Place section by section: work out the positions for the scheme (yourself, or with layout_arrange as a \
     start), place them with layout_place, and fix what the checks report. Then arrange the sections relative to each \
-    other, and route the edges that still cross a group or each other (rule 8, in layout_route).\n\
+    other, and route the edges that still cut through a group (rule 8, in layout_route).\n\
     d. Measure again, and report per section: its nodes (or its top node), the scheme and the reason for it, then \
-    the overlaps and crossings before and after.",
+    the bounds, overlaps and crossings before and after.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -160,8 +161,8 @@ fn tools() -> Value {
             "description": "\
     Puts nodes at the positions given, in layout units, and marks them placed. The view moves them there at once. \
     Follow the scheme of the node's section (the catalogue is in layout_metrics) and the rules below: `blocks` \
-    chains in one direction, decisions beside what they govern, 20 units between outlines, as few crossing edges as \
-    you can. The answer holds the checks for the placed nodes: fix any overlap it reports.\n\
+    chains in one direction, decisions beside what they govern, 20 units between outlines, compact sections with \
+    short edges. The answer holds the checks for the placed nodes: fix any overlap it reports.\n\
     \n\
     Rules for every scheme:\n\
     1. A parent and its children form one group; keep the group close enough to read as one, with clear space \
@@ -172,9 +173,10 @@ fn tools() -> Value {
     about 15 units from its box, or in the decision column of its section (scheme 7).\n\
     4. Keep the outlines of two nodes at least 20 units apart. Boxes are wider than tall: a row of them needs about \
     80 to 110 units between centres, a column about 40 to 55. A decision and the node it governs may sit closer (8).\n\
-    5. Cross as few edges as you can. Order siblings so their edges to other groups leave on the side those groups \
-    are on. Put groups with many edges between them next to each other. An edge that has to cross a group goes round \
-    it, not through it: route it (rule 8, in layout_route).\n\
+    5. Keep it compact: short edges, tight groups, each node near what it has edges to. Order siblings so their edges \
+    to other groups leave on the side those groups are on. Put groups with many edges between them next to each \
+    other. Crossings cost little (blocks edges arch over the plane): never spread a section out to remove one. An \
+    edge that would cut through a group goes round it: route it (rule 8, in layout_route).\n\
     6. When you place new nodes (not when you rearrange), leave what is already placed where it is. A new node goes \
     into the free space of its section where the section's scheme puts it: the next step of a timeline, a new row of \
     a tree, its lane. The core already put each new node beside its parent by a simple rule; layout_unplaced lists \
@@ -186,9 +188,9 @@ fn tools() -> Value {
     \n\
     The checks: `overlaps` lists node pairs closer than rule 4 allows, `crossings` the edge pairs whose lines cross, \
     straight or along their waypoints. Only parent and `blocks` edges count: the view draws `related` and other \
-    edges only for a selected or hovered node, so rule 5 is about parent and `blocks` edges. Every place, move and \
-    route answers with the checks for the nodes it touched. Aim for no overlaps; crossings that remain should be the \
-    ones you couldn't avoid. To check a section as a whole, layout_metrics gives the numbers as text; layout_render \
+    edges only for a selected or hovered node, so the check is about parent and `blocks` edges. Every place, move and \
+    route answers with the checks for the nodes it touched. Aim for no overlaps; a few crossings in a compact layout \
+    are fine. To check a section as a whole, layout_metrics gives the numbers as text; layout_render \
     draws a small picture, for when the numbers don't tell you enough.",
             "inputSchema": {
                 "type": "object",
@@ -298,7 +300,7 @@ fn tools() -> Value {
     Sets the bend points (waypoints) of edges, in layout units: the view draws an edge from its `from` node through \
     the waypoints in order to its `to` node, with rounded corners, and straight when it has none. Key each edge \
     \"<from> <to>\" as layout_read lists it (parent links run from the child); an empty list clears the route. Use \
-    it for an edge that would cross a group or other edges: route it round. The crossings checks count routed edges \
+    it for an edge that would cut through a group or a node: route it round. The crossings checks count routed edges \
     along their waypoints. A routed edge ends on a box side: the left or right side at the height of the waypoint \
     next to that end when the waypoint is level with the box, the top or bottom at its x when it is straight above \
     or below. A route moves along when both its nodes move by the same offset (a group move); when one end is placed \
@@ -307,8 +309,8 @@ fn tools() -> Value {
     \n\
     Rule 8 of the rules for every scheme (rules 1 to 7 are in layout_place):\n\
     8. Edges are drawn straight from centre to centre unless you route them. Route an edge with layout_route when \
-    its straight line would cross a group it doesn't belong to, run through or close past a node, or cross other \
-    parent or blocks edges that no placement removes. Give it waypoints that take it round, keeping 20 units from \
+    its straight line would cross a group it doesn't belong to, or run through or close past a node. A plain \
+    crossing with another edge needs no route. Give it waypoints that take it round, keeping 20 units from \
     the outlines it passes. A routed edge ends on a side of its boxes: where the waypoint next to an end lies level \
     with the box (beside it, within its height), the edge comes in square to the left or right side at the \
     waypoint's height; where it lies straight above or below the box (within its width), square to the top or bottom \
@@ -347,8 +349,8 @@ fn tools() -> Value {
             "description": "\
     The layout's numbers for some nodes, as a few lines of text: how many are placed, their bounds, the overlaps and \
     crossings of parent and blocks edges at them, the tightest gaps between outlines, and the longest of those \
-    edges. The cheapest way to check your work: use it after placing or moving, and render only when the numbers \
-    don't tell you enough. Name the nodes as for layout_read.\n\
+    edges. The cheapest check of your work: use it after placing or moving, and render only when numbers don't settle \
+    it. Name the nodes as for layout_read.\n\
     \n\
     The catalogue. Each entry gives the signals that call for it and its geometry. Signals to read: the type mix \
     (epics, features, tasks, decisions), how many `blocks` edges there are and whether they form one chain or a \
@@ -368,7 +370,7 @@ fn tools() -> Value {
     interleaved. Parent links stay straight; route only the edges across branches.\n\
     5. Layered dependency graph. Signals: many blocks edges with no main thread. Geometry: layers by dependency \
     depth (issues with no blocker in the first layer, then what waits only on those, and so on), layers as columns \
-    left to right; order the nodes within each layer to cross as few edges as possible. An edge that spans more than \
+    left to right; order the nodes within each layer to cross few edges. An edge that spans more than \
     one layer gets one waypoint per layer it skips, in a free slot of that layer, so it doesn't cut through nodes.\n\
     6. Matrix. Signals: the same steps repeated on N targets (titles like \"X for A\", \"X for B\"). Geometry: a \
     grid, one row per target and one column per step, so that a row reads as one target and a column as one step.\n\
@@ -381,10 +383,11 @@ fn tools() -> Value {
     9. Theme clusters. Signals: a backlog of loose ideas or tasks with few edges between them. Geometry: pack the \
     issues into tight clusters by topic (what the titles are about), clusters a little apart from each other.\n\
     10. Hub and spokes. Signals: only a real hub, one node with many independent leaves that have no edges among \
-    themselves. Geometry: leaves on a ring or an arc around the hub.\n\
+    themselves. Geometry: leaves close round the hub, on a ring or arc of modest radius; many leaves go in a \
+    tight grid or cluster beside it, never a wide ring.\n\
     11. Sections of mixed schemes. Signals: a big tree whose parts are about different kinds of work. Geometry: each \
-    section laid out with its own scheme, sections in their own areas, placed so the edges between sections are \
-    short and cross little.",
+    section laid out with its own scheme, sections in their own areas, placed so the edges between sections stay \
+    short.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

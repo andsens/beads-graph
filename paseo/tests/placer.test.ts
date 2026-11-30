@@ -28,6 +28,10 @@ describe("placer prompts", () => {
     expect(placerPrompt({ kind: "reorder", scope: "everything" })).toContain("layout_unplaced");
     expect(placerPrompt({ kind: "reorder", scope: "idea:aim-fal" })).toMatch(/sections.*scheme/s);
     expect(placerPrompt({ kind: "reorder", scope: "idea:aim-fal" })).toContain("reason");
+    // aim-fal.86: compactness first, crossings a minor cost
+    expect(placerPrompt({ kind: "reorder", scope: "idea:aim-fal" })).toContain("never spread a layout out to remove them");
+    expect(placerPrompt({ kind: "reorder", scope: "idea:aim-fal" })).not.toContain("as few crossing edges");
+    expect(placerPrompt({ kind: "reorder", scope: "idea:aim-fal", level: "areas" })).toContain("the whole stays compact");
     expect(placerTitle({ kind: "placement", ids: ["aim-1"] })).toBe("Placer (aim-1)");
     expect(placerTitle({ kind: "placement", ids: ["a", "b", "c"] })).toBe("Placer (3 new nodes)");
     expect(placerTitle({ kind: "reorder", scope: "idea:aim-fal" })).toBe("Placer (aim-fal)");
