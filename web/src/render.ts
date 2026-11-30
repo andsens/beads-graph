@@ -625,9 +625,14 @@ function gatherArch(
   const line = trim([p, q], ra, rb + 2);
   if (!line) return;
   const [s, t] = line as [Point, Point];
-  // Off screen: the arch hangs below its chord by at most its depth times the drop.
-  const sag = archDepth(s, t, frame) * ARCH.drop;
-  if (Math.max(s.x, t.x) < -margin || Math.min(s.x, t.x) > width + margin || Math.max(s.y, t.y) + sag < -margin || Math.min(s.y, t.y) > height + margin) return;
+  // Off screen: the arch lies within its chord and the chord drawn at its deepest point (pulled towards the window
+  // middle by the perspective), hung lower by at most its depth times the drop.
+  const zmax = archDepth(s, t, frame);
+  const sag = zmax * ARCH.drop;
+  const k = frame.eye > 0 ? frame.eye / (frame.eye + zmax) : 1;
+  const xs = [s.x, t.x, frame.cx + (s.x - frame.cx) * k, frame.cx + (t.x - frame.cx) * k];
+  const ys = [s.y, t.y, frame.cy + (s.y - frame.cy) * k, frame.cy + (t.y - frame.cy) * k];
+  if (Math.max(...xs) < -margin || Math.min(...xs) > width + margin || Math.max(...ys) + sag < -margin || Math.min(...ys) > height + margin) return;
   const quiet = from.visual === "done" && to.visual === "done";
   const hot = isFocused(st, e.from) || isFocused(st, e.to);
   // A little stronger at the surface than a flat related edge (0.6), as it fades towards its deepest point.

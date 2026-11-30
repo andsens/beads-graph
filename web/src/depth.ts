@@ -371,18 +371,26 @@ function pieces(line: Point[], at: number[], gaps: [number, number][]): Point[][
 // --- Arches -------------------------------------------------------------------------------------------------------
 //
 // Related edges dip under the plane in an arch (aim-fal.76): each runs from the rim of one node down to a depth that
-// grows with its length and back up to the other. Seen from the viewer, who looks down on the plane from above and a
-// little in front, a point below the plane shows lower on screen (as a shadow falls below its node, aim-fal.57) and a
-// little nearer the middle of the window (perspective: the deep part moves less when panning). Deeper, the dashes
+// grows with its length and back up to the other. Seen from the viewer, who looks straight down on the plane from
+// above the middle of the window, a point below the plane shows nearer that middle, the vanishing point (perspective:
+// the deep part moves less when panning). Nothing else moves it, so an arch reads as one perspective anywhere in the
+// window: it bows away from the edges and corners and lies flat where it runs through the middle. Deeper, the dashes
 // get shorter and thinner and fade into the background. The deep middle is drawn under the bases, the whole arch under
 // the nodes; as it lies under every surface edge, it takes no part in the crossings.
 
-export const ARCH = {
-  /** Depth at the middle as a share of the chord, in layout units, at most `max`. */
+/** Live: the dev sliders (arch-sliders.ts) change share, max, drop and eye while Anders tunes them. */
+export const ARCH: {
+  share: number; max: number; drop: number; eye: number; shrink: number; fade: number; under: number; dash: number;
+} = {
+  /** Depth at the middle as a share of the chord, in layout units, easing towards the limit `max`: short arches sink by
+   *  share × chord, long ones keep sinking deeper, ever more slowly, and never past `max` (Anders: "The long arches
+   *  should hang deeper"; a hard cap of 90 sank every edge past ~320 units the same). */
   share: 0.28,
-  max: 90,
-  /** How far down on screen a point at depth z shows, per unit of depth. */
-  drop: 0.7,
+  max: 300,
+  /** How far down on screen a point at depth z shows, per unit of depth: an oblique view from the south. 0 since
+   *  Anders found the shape inconsistent across the window ("doesn't make sense perspective wise"): mixed with the
+   *  perspective an arch sagged far at one pan position and lay flat at another. Kept as a dev slider to compare. */
+  drop: 0,
   /** Height of the eye above the plane, in CSS pixels: a point at depth z px is drawn nearer the window middle by the
    *  factor eye / (eye + z). 0 turns the perspective off. */
   eye: 450, // Anders: "But no parallax on them?" — 1400 moved the deep part only ~6 %
@@ -393,7 +401,7 @@ export const ARCH = {
   under: 0.3,
   /** Dash and gap at the surface, in CSS pixels (as the related edges on the surface: 4 and 4). */
   dash: 4,
-} as const;
+};
 
 /** Depth levels a dash is batched into. */
 export const ARCH_LEVELS = 6;
@@ -419,7 +427,12 @@ export function archAt(p: Point, q: Point, zmax: number, t: number, f: ArchFrame
 
 /** The depth at the middle of the arch from p to q, in screen pixels. */
 export function archDepth(p: Point, q: Point, f: ArchFrame): number {
-  return Math.min(ARCH.share * Math.hypot(q.x - p.x, q.y - p.y), ARCH.max * f.k);
+  return softDepth(ARCH.share * Math.hypot(q.x - p.x, q.y - p.y), ARCH.max * f.k);
+}
+
+/** `d` eased towards the limit `m`: about `d` while it is small against `m`, never past `m`. */
+export function softDepth(d: number, m: number): number {
+  return m > 0 ? m * (1 - Math.exp(-d / m)) : 0;
 }
 
 /** Cuts the arch from p to q into dashes, each passed to `out` with its depth level (0 at the surface to

@@ -112,14 +112,18 @@ Depth that carries meaning, two trials (`src/depth.ts`); each has a switch in th
   each frame checks only those candidates on screen.
 - Arches (aim-fal.76, `?arch=0` draws related edges flat): a related edge dips under the plane in an arch (Anders,
   2026-11-30: "Can we make the related edges go *under* the plane in an arch?"). It runs straight from rim to rim,
-  ignoring any route, down to a depth of 0.28 of its length (at most 90 layout units) at the middle. A point below
-  the plane shows 0.7 of its depth lower on screen, as a shadow falls below its node, and nearer the window middle
-  by the factor 1400 / (1400 + depth in px), so the deep part moves a little less when panning. Deeper, the dashes
+  ignoring any route, down to a depth at the middle of 0.28 of its length for short edges, easing towards a limit
+  of 300 layout units for long ones (300 · (1 − e^(−0.28 · length / 300))), so a long arch hangs deeper than a short
+  one. Seen straight from above the window middle, a point below the plane shows nearer that middle by the factor
+  450 / (450 + depth in px), and is moved no other way, so the deep part moves a little less when panning and an
+  arch reads as one perspective anywhere in the window (until Anders tuned it, a point also showed 0.7 of its depth
+  lower on screen, which made an arch sag at one pan position and lie flat at another). Deeper, the dashes
   get shorter and the line thinner (both by up to 0.4) and fainter (by up to 0.55); the surface ends start at 0.8
   opacity against 0.6 for a flat related edge. The part deeper than 0.3 of the middle depth is drawn under the
   bases, the whole arch under the nodes and under every surface edge, so arches take no part in the crossings.
   Knobs on related edges leave along the arch. The dashes are batched into one path per opacity and depth level
-  (six levels); nothing is drawn at rest.
+  (six levels); nothing is drawn at rest. In dev mode, sliders in the upper left (`src/arch-sliders.ts`) set the eye,
+  share, limit and drop live, kept in localStorage, with their values printed for Anders to report.
 
 Edge ends (aim-fal.51): at the hovered or selected node, each of its edges (parent links, blocks, and the related ones
 that show there) gets a knob, a dot of radius 3.5 px in the edge colour with a rim of the background, 14 px out along

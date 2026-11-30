@@ -13,6 +13,7 @@ import { Scene } from "./scene";
 import { SessionControls } from "./session-controls";
 import { BackgroundGrid } from "./background";
 import { askNote, fetchNotes, postNote, type Note } from "./dev";
+import { archSliders } from "./arch-sliders";
 import { applyView, ideaView } from "./scope";
 import { palettes } from "./theme";
 import { Attention, parseAttention, parseHighlight, parseLocks } from "./attention";
@@ -1030,6 +1031,7 @@ async function loadDev(): Promise<void> {
   devMode = notes !== undefined;
   markerButton.hidden = !devMode;
   if (!devMode) setMarker(false);
+  if (devMode && !document.getElementById("arch-sliders")) document.body.append(archSliders(invalidate));
   state.notes = anchorNotes(notes ?? []);
   invalidate();
 }

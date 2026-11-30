@@ -439,3 +439,12 @@ button[disabled] { opacity: 0.5; cursor: default; filter: none; }
 }
 #panel .state-row button { padding-top: 2px; padding-bottom: 2px; }
 #panel .state p { margin: 4px 0 0; }
+/* Dev mode: the arch sliders (aim-fal.76), upper left below the search box. */
+#arch-sliders {
+  position: fixed; top: 46px; left: 10px; z-index: 4; display: grid; gap: 4px; width: 240px; padding: 6px 8px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); font-size: 12px; color: var(--muted);
+}
+#arch-sliders label { display: grid; }
+#arch-sliders input { width: 100%; margin: 0; }
+#arch-sliders div { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+#arch-sliders code { color: var(--text); font-size: 11px; }
