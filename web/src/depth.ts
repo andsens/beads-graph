@@ -1,7 +1,7 @@
 // Depth that carries meaning, two trials (aim-fal.57, aim-fal.58; the camera parallax of aim-e2ux carried none).
 //
-// Elevation: nodes with a running or waiting session lift off the ground: a soft shadow under them, deeper for
-// waiting (it needs you) than for running. The shadows are blurred once per size into small canvases and stamped
+// Elevation: every node stands a little off the ground with a small soft shadow under it; one with a running session
+// a step higher, one with a waiting session (it needs you) highest. The shadows are blurred once per size into small canvases and stamped
 // with drawImage; a canvas shadow blur on every frame would cost the blur each time.
 //
 // Crossings: where two drawn edges cross, the one below breaks around the one above with a small gap, as in a knot
@@ -13,28 +13,30 @@ import type { Box } from "./boxes";
 
 // --- Elevation ------------------------------------------------------------------------------------------------
 
-/** 0 flat, 1 running, 2 waiting. */
+/** 0 at rest (every node), 1 running, 2 waiting. */
 export type Lift = 0 | 1 | 2;
 
-/** How a lifted node casts its shadow, in CSS pixels at a box of full size: the drop below the node, the blur, how much
+/** How a node casts its shadow at each lift, in CSS pixels at a box of full size: the drop below the node, the blur, how much
  *  wider than the node, and the opacity by theme. Smaller boxes (zoomed out) get a drop and blur in proportion to their half height. */
 const LIFT = {
-  1: { drop: 6, blur: 9, spread: 1, light: 0.3, dark: 0.75 },
+  0: { drop: 6, blur: 9, spread: 1, light: 0.3, dark: 0.75 },
+  1: { drop: 8, blur: 11.5, spread: 1.5, light: 0.35, dark: 0.82 },
   2: { drop: 10, blur: 14, spread: 2, light: 0.4, dark: 0.9 },
 } as const;
 /** Drop and blur as a share of the half height of the box, at most the values above. */
-const LIFT_SHARE = { 1: 0.32, 2: 0.52 } as const;
-/** Below this half height (a box) or radius (a diamond) on screen, no shadow: too small to read as lifted. */
-const LIFT_MIN = 3;
+const LIFT_SHARE = { 0: 0.32, 1: 0.42, 2: 0.52 } as const;
+/** Below this half height (a box) or radius (a diamond) on screen, no shadow: too small to read as lifted. Higher for
+ *  nodes at rest, which are most of them: zoomed out their shadows would cost a stamp each and hardly show. */
+const LIFT_MIN = { 0: 5, 1: 3, 2: 3 } as const;
 
 const shadowCache = new Map<string, { canvas: HTMLCanvasElement; pad: number }>();
 
 /** The shadow of the node outline (a box, or a diamond of half diagonal `d`) under a node lifted by `lift`, drawn
  *  on `ctx` with `alpha`. */
 export function drawShadow(ctx: CanvasRenderingContext2D, c: Point, box: Box | undefined, d: number, lift: Lift, dark: boolean, alpha: number, dpr: number): void {
-  if (!lift || alpha <= 0.01) return;
+  if (alpha <= 0.01) return;
   const size = box ? box.hh : d * 0.8;
-  if (size < LIFT_MIN) return;
+  if (size < LIFT_MIN[lift]) return;
   const spec = LIFT[lift];
   const share = Math.min(1, (size * LIFT_SHARE[lift]) / spec.drop);
   const drop = spec.drop * share;

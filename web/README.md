@@ -59,11 +59,12 @@ compositor runs, 25 to 40 ms a frame. While the camera or the nodes move they ar
 
 Depth that carries meaning, two trials (`src/depth.ts`); each has a switch in the URL to compare:
 
-- Elevation (aim-fal.57, `?elevation=0` turns it off): a node with a running session casts a soft shadow, one with a
-  waiting session a deeper one (it needs you); everything else lies flat. The shadow drops 6 px with a 9 px blur
-  (running) or 10 px with 14 px (waiting) under a box of full size, less on smaller ones, none below 3 px half
-  height, and fades with the rings as the blobs come in. Each size is blurred once into a small canvas and stamped
-  with `drawImage`, so a frame pays no blur.
+- Elevation (aim-fal.57, `?elevation=0` turns it off): every node casts a small soft shadow (Anders, 2026-11-30:
+  "I'd like all nodes to have that little shadow"), one with a running session a step deeper, one with a waiting
+  session deepest (it needs you). Under a box of full size the shadow drops 6 px with a 9 px blur at rest, 8 px with
+  11.5 px running and 10 px with 14 px waiting, less on smaller ones; none below 5 px half height at rest (zoomed out,
+  where most nodes are small) and 3 px running or waiting. It fades with the rings as the blobs come in. Each size
+  is blurred once into a small canvas and stamped with `drawImage`, so a frame pays no blur.
 - Crossings (aim-fal.58, `?crossings=0` turns it off): where two drawn edges cross, the one below breaks with a gap
   of 2.5 px on either side of the one above, as in a knot diagram; crossings flatter than about 15° get none. Above:
   an edge at the hovered or selected node, then one in the scope over a dim one, then blocks over parent links over

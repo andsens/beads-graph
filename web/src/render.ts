@@ -37,7 +37,7 @@ export interface RenderState {
   hoveredFrame?: string;
   /** The edge end under the pointer (aim-fal.51): its knob at `node` grows and names `far`, where a click flies. */
   hoveredEnd?: { node: string; far: string };
-  /** Running and waiting nodes cast a shadow (aim-fal.57); `?elevation=0` turns it off. */
+  /** Every node casts a small shadow, running and waiting ones deeper (aim-fal.57); `?elevation=0` turns it off. */
   elevation?: boolean;
   /** Edges break where one crosses under another or under a box (aim-fal.58); `?crossings=0` turns it off. */
   crossings?: boolean;
@@ -410,19 +410,19 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   ctx.setLineDash([]);
   ctx.globalAlpha = 1;
 
-  // Shadows under the nodes with a running or waiting session (aim-fal.57), fading out with the rings as the blobs
-  // come in. Under every node, so a lifted node casts no shadow over its neighbours' boxes.
+  // Shadows under every node, deeper under those with a running or waiting session (aim-fal.57), fading out with the
+  // rings as the blobs come in. Under all nodes, so a node casts no shadow over its neighbours' boxes.
   if (st.elevation && ringMix > 0.01) {
     const dpr = window.devicePixelRatio || 1;
     const dark = pal === palettes.dark;
-    for (const [id, list] of st.sessions) {
+    for (const id of order) {
+      if (scene.baseIds.has(id)) continue;
       const m = model.nodes.get(id);
-      const lift = liftOf(list);
-      if (!m || !lift || m.foldedInto || scene.baseIds.has(id) || !scr.has(id)) continue;
+      if (!m || m.foldedInto) continue;
       const c = S(id);
       const box = screenBox(m, cam);
-      if (!onScreen(c, 50 + (box ? box.hw : 20))) continue;
-      drawShadow(ctx, c, box, screenRadius(m, cam) * 1.25, lift, dark, alpha(id) * ringMix, dpr);
+      if (!onScreen(c, 50 + (box ? Math.max(box.hw, box.hh) : 20))) continue;
+      drawShadow(ctx, c, box, screenRadius(m, cam) * 1.25, liftOf(st.sessions.get(id)), dark, alpha(id) * ringMix, dpr);
     }
   }
 
