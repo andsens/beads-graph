@@ -85,7 +85,7 @@ bridge that starts it can read the URL.
 | `POST /api/highlights/countdown` | `{"run": true}`: the user is active on a view, every held highlight counts down from what it has left; `{"run": false}`: the user points at the log, every highlight counting down holds where it is (section 6); `204` |
 | `DELETE /api/highlights` | drops every highlight (the log's `Clear all`, section 6) and sends `event: highlight` with their IDs in `clear` (none when none showed); `204` |
 | `DELETE /api/highlights/{id}` | drops that highlight (an `×` in the log, section 6) and sends `event: highlight` with `clear: [<id>]`; `204`, or `404` when it no longer shows |
-| `PUT /api/placement` | `{"auto": true}` or `false`: the placement mode (below), stored beside the layout; applies to nodes that turn up from then on |
+| `PUT /api/placement` | `{"auto": true}` or `false`: the placement mode (below), stored in the graph files (below); applies to nodes that turn up from then on |
 | `GET /api/placement` | `{"unplaced": ["<id>", …], "auto": true, "workspace": "<dir>"}`: the unplaced nodes (below), in graph order, the placement mode, and the directory of the graph's br workspace (the one holding `.beads`), where a placer runs; `workspace` is left out when the core doesn't know it |
 | `GET /api/workspace` | `{"dir": "<dir>", "repo": "<owner>/<name>"}`: the directory of the graph's br workspace and the repository it is in (its git remote `origin`, read from the git config, so the core needs no git); each left out when unknown |
 | `POST /mcp` | the layout's MCP server (section 6) |
@@ -95,8 +95,22 @@ bridge that starts it can read the URL.
 | `POST /api/comments` | `{"id": "<id>", "text": "…", "steering": false}`; files the comment through the tracker as the configured actor and answers it in the shape above; 400 without text, 404 for an unknown issue |
 | `POST /api/decisions/answer` | `{"id": "<id>", "text": "…"}`; answers an open decision (Anders, on aim-fal.53): files the text as a comment through the tracker, prefixed with `User: ` (Anders: "Prefix it with User:"; the comment carries the configured actor as its author) and verbatim apart from surrounding whitespace, then takes the `open-decision` label off, and answers the comment in the shape above. The issue stays open: whoever picks it up acts on the answer. 400 without text, 404 for an unknown issue, 409 for an issue that isn't a decision with the `open-decision` label |
 
-Positions are the view's state, not the tracker's: the core keeps them in its own file under
-`$XDG_STATE_HOME/beads-graph/` (default `~/.local/state/beads-graph/`), one file per graph, keyed by issue ID.
+Positions are the view's state, not the tracker's: the core keeps them in its own file, keyed by issue ID.
+
+The graph files (aim-fal.62, Anders, 2026-11-30: "Go for it"): what describes the graph lives in the repository
+beside the br store, in `.beads/graph/`, so it travels with the issues between machines and users: `layout.json`
+(positions and routes), `icons.json` (section 2, project icons), `placement.json` (the placement mode) and
+`sections.json`. They sit where the store sits, with no absolute path in them. The core writes them atomically (a temporary
+`<file>.tmp` beside, renamed over) and stably for git: keys sorted, the top two levels one entry per line (a node's
+position, a route, an icon on one line each), deeper levels on the line of their entry, a newline at the end. It reads
+them on every request and looks at them every second for changes it didn't write (a commit from another machine
+pulled into the repository); after one it sends `event: layout`, `event: icons` or `event: sections` with an empty
+data line, and the clients fetch that whole. The cameras stay per machine under `$XDG_STATE_HOME/beads-graph/`
+(default `~/.local/state/beads-graph/`), in `<name>.cameras.json`, `<name>` being the canonical path of the `.beads`
+directory with `%` and `/` percent-encoded. Before aim-fal.62 the graph files were there too (`<name>.json`,
+`<name>.icons.json`, `<name>.placement.json`, `<name>.sections.json`); on start the core copies each into
+`.beads/graph/` where that file is missing there and the old one exists, and leaves the old one as a backup. Committing
+the graph files is the job of whoever commits `issues.jsonl` (on the machines of Anders the unit `agent-beads-commit`).
 Coordinates are in layout units, x to the right and y downwards. `pinned` says someone placed the node (through MCP;
 the view writes no positions, aim-fal.24), as opposed to a position nobody chose. `auto: true` (left out when false) marks a
 spot the core chose by its simple rule (below).
@@ -210,8 +224,8 @@ between it and the rest are dropped (section 2).
 Project icons (aim-fal.46, aim-cxzq): one SVG per root (an issue at the top of a tree), and with it the colour of the
 base (`#rrggbb`, Anders, 2026-11-29: the icon model picks it) and an accent colour that goes with it (`#rrggbb`,
 Anders, 2026-11-30: "Could we have it decide on base and accent color?!"; the icon may use both, the view draws the
-rim of the base in it), stored by the core in a file beside the layout
-(`<layout>.icons.json`), set and dropped only through `graph_icon_set` (section 6). The core
+rim of the base in it), stored by the core in a graph file
+(`icons.json`, above), set and dropped only through `graph_icon_set` (section 6). The core
 accepts one `<svg>` element with a viewBox, at most 12 kB, without scripts, event handlers, foreign objects, images,
 entities or links outside the file. The view shows it as an image (which runs and loads nothing) on the project's
 base. Who draws it: in Paseo the host bridge (section 4), elsewhere the session that files the idea, by the filing
@@ -223,8 +237,8 @@ for when they are switched back on.
 
 Sections (aim-fal.44): a placer may group nodes it laid out together by one placement scheme into a section: an
 `id` it names (unique in the graph; by convention the root issue first, `aim-fal/core`), a `label`, the `scheme` (free
-text, the catalogue in the description of `layout_metrics`) and the node `ids`. The core keeps them per graph in a file beside
-the layout's (`<layout>.sections.json`), so a `PUT /api/layout` leaves them be. Only the MCP tools write them (section
+text, the catalogue in the description of `layout_metrics`) and the node `ids`. The core keeps them per graph in a graph file
+apart from the layout (`sections.json`, above), so a `PUT /api/layout` leaves them be. Only the MCP tools write them (section
 6). After every change the core sends `event: sections`, its data line the whole list in the shape of `GET
 /api/sections`; one with an empty data line means the client missed changes and fetches `GET /api/sections`. A
 section keeps IDs that leave the graph; the view skips them. The view draws each section as a light rounded frame
@@ -232,7 +246,7 @@ around where its nodes are drawn now (so it follows layout changes as they come)
 and the label on its top edge, under the edges and nodes, in both themes. A frame takes the strongest scope of its
 nodes: very dim when all of them are outside the scope, faded when all are context. Frames are not interactive.
 
-The camera is the view's state too, one per view and graph, beside the layout: `x` and `y` are the layout point at the
+The camera is the view's state too, one per view and graph, on the machine (the graph files above): `x` and `y` are the layout point at the
 centre of the canvas, `zoom` is CSS pixels per layout unit. `<view>` names the view by its scope: `everything`,
 `repo:<owner>/<name>` or `idea:<id>`. The view reads its camera on load (a view never opened starts zoomed to fit;
 `focus` in the URL wins over the stored camera) and writes it after the camera comes to rest, so a view reopens where it

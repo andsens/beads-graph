@@ -21,7 +21,7 @@ fn app(ws: &Workspace) -> Router {
 }
 
 fn store(ws: &Workspace) -> LayoutStore {
-    LayoutStore::new(ws.dir.path().join("state/layout.json"))
+    LayoutStore::new(ws.dir.path().join("state"))
 }
 
 async fn send(app: &Router, req: Request<Body>) -> (StatusCode, Vec<u8>) {
@@ -211,18 +211,133 @@ async fn layout_is_stored_across_restarts() {
     );
 }
 
+/// The graph files sit in the repository beside the br store, the cameras in the state of the machine; the files of
+/// before aim-fal.62 move over once (aim-fal.62)
 #[test]
-fn layout_file_per_workspace() {
+fn graph_files_in_the_repo() {
+    use std::path::Path;
     let state = tempfile::tempdir().unwrap();
     // SAFETY: the only test in this binary that reads or writes the environment
     unsafe { std::env::set_var("XDG_STATE_HOME", state.path()) };
-    let a = LayoutStore::for_workspace(std::path::Path::new("/w/a/.beads")).unwrap();
-    let b = LayoutStore::for_workspace(std::path::Path::new("/w/b/.beads")).unwrap();
+    let a = LayoutStore::for_workspace(Path::new("/w/a/.beads")).unwrap();
+    let b = LayoutStore::for_workspace(Path::new("/w/b/.beads")).unwrap();
+    assert_eq!(a.path(), Path::new("/w/a/.beads/graph/layout.json"));
+    assert_eq!(a.icons_path(), Path::new("/w/a/.beads/graph/icons.json"));
     assert_eq!(
-        a.path(),
-        state.path().join("beads-graph/%2Fw%2Fa%2F.beads.json")
+        a.cameras_path(),
+        state
+            .path()
+            .join("beads-graph/%2Fw%2Fa%2F.beads.cameras.json")
     );
-    assert_ne!(a.path(), b.path());
+    assert_ne!(a.cameras_path(), b.cameras_path());
+
+    // the old files, keyed by the absolute path of the store
+    let repo = tempfile::tempdir().unwrap();
+    let beads = repo.path().join(".beads");
+    std::fs::create_dir_all(&beads).unwrap();
+    let name = beads
+        .canonicalize()
+        .unwrap()
+        .to_string_lossy()
+        .replace('%', "%25")
+        .replace('/', "%2F");
+    let old = |suffix: &str| state.path().join(format!("beads-graph/{name}{suffix}"));
+    std::fs::create_dir_all(state.path().join("beads-graph")).unwrap();
+    std::fs::write(
+        old(".json"),
+        r#"{"positions":{"t-b":{"x":3.0,"y":4.0,"pinned":true},"t-a":{"x":1.5,"y":-2.0,"pinned":true}},"routes":{}}"#,
+    )
+    .unwrap();
+    std::fs::write(old(".icons.json"), r#"{"icons":{"t-a":"<svg/>"}}"#).unwrap();
+    std::fs::write(old(".placement.json"), r#"{"auto":false}"#).unwrap();
+    std::fs::write(old(".sections.json"), r#"{"sections":[{"id":"x"}]}"#).unwrap();
+    std::fs::write(
+        old(".cameras.json"),
+        r#"{"everything":{"x":0,"y":0,"zoom":1}}"#,
+    )
+    .unwrap();
+    // a graph file already in the repo stays as it is
+    std::fs::create_dir_all(beads.join("graph")).unwrap();
+    std::fs::write(beads.join("graph/sections.json"), "{\"sections\":[]}\n").unwrap();
+
+    let s = LayoutStore::for_workspace(&beads).unwrap();
+    let read = |f: &str| std::fs::read_to_string(beads.join("graph").join(f)).unwrap();
+    assert_eq!(
+        read("layout.json"),
+        r#"{
+  "positions": {
+    "t-a": {"pinned":true,"x":1.5,"y":-2.0},
+    "t-b": {"pinned":true,"x":3.0,"y":4.0}
+  },
+  "routes": {}
+}
+"#
+    );
+    assert_eq!(
+        read("icons.json"),
+        "{\n  \"icons\": {\n    \"t-a\": \"<svg/>\"\n  }\n}\n"
+    );
+    assert_eq!(read("placement.json"), "{\n  \"auto\": false\n}\n");
+    assert_eq!(read("sections.json"), "{\"sections\":[]}\n");
+    assert!(
+        !beads.join("graph/cameras.json").exists(),
+        "cameras stay on the machine"
+    );
+    assert!(old(".json").exists(), "the old file stays as a backup");
+    assert_eq!(s.cameras_path(), old(".cameras.json"));
+
+    // once: a later start leaves the repo files as they are
+    std::fs::write(old(".placement.json"), r#"{"auto":true}"#).unwrap();
+    LayoutStore::for_workspace(&beads).unwrap();
+    assert_eq!(read("placement.json"), "{\n  \"auto\": false\n}\n");
+}
+
+/// The graph files are written for git: one entry per line, keys sorted, deeper levels on the line of their entry
+#[test]
+fn stable_json_one_entry_per_line() {
+    let v = serde_json::json!({
+        "sections": [{"ids": ["a", "b"], "id": "p/core"}, {"id": "q"}],
+        "routes": {"a b": [{"x": 1.0, "y": 2.0}]},
+        "empty": {},
+        "n": 1
+    });
+    assert_eq!(
+        String::from_utf8(beads_graph::serve::stable_json(&v).unwrap()).unwrap(),
+        r#"{
+  "empty": {},
+  "n": 1,
+  "routes": {
+    "a b": [{"x":1.0,"y":2.0}]
+  },
+  "sections": [
+    {"id":"p/core","ids":["a","b"]},
+    {"id":"q"}
+  ]
+}
+"#
+    );
+}
+
+/// A graph file changed under the core (a commit pulled from another machine) reaches the views as an event to fetch
+/// it whole; the core reads the new content (aim-fal.62)
+#[tokio::test(flavor = "multi_thread")]
+async fn graph_file_changed_outside() {
+    let ws = workspace();
+    let app = app(&ws);
+    let mut body = events(&app).await;
+    let dir = ws.dir.path().join("state");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("layout.json"),
+        r#"{"positions":{"t-x":{"x":7.0,"y":8.0,"pinned":true}}}"#,
+    )
+    .unwrap();
+    expect_frame(&mut body, "event: layout\ndata:\n\n").await;
+    assert_eq!(layout_of(&app).await["positions"]["t-x"]["x"], 7.0);
+    std::fs::write(dir.join("icons.json"), r#"{"icons":{}}"#).unwrap();
+    expect_frame(&mut body, "event: icons\ndata:\n\n").await;
+    std::fs::write(dir.join("sections.json"), r#"{"sections":[]}"#).unwrap();
+    expect_frame(&mut body, "event: sections\ndata:\n\n").await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -718,7 +833,10 @@ async fn mcp_handshake() {
         ("layout_arrange", "A shortcut, if you want it"),
     ] {
         let t = tools.iter().find(|t| t["name"] == name).unwrap();
-        assert!(t["description"].as_str().unwrap().contains(hint), "{name}: {hint}");
+        assert!(
+            t["description"].as_str().unwrap().contains(hint),
+            "{name}: {hint}"
+        );
     }
     let v = mcp(
         &app,
@@ -726,7 +844,11 @@ async fn mcp_handshake() {
         serde_json::json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}),
     )
     .await;
-    let n = v["result"]["instructions"].as_str().unwrap().chars().count();
+    let n = v["result"]["instructions"]
+        .as_str()
+        .unwrap()
+        .chars()
+        .count();
     assert!(n <= 3072, "instructions of {n} characters");
 
     let v = mcp(&app, "nope", serde_json::json!({})).await;
@@ -1716,7 +1838,7 @@ data: {{"sections":[{{"id":"p/core","label":"Core","scheme":"spine","ids":["{a}"
     let (_, body) = get(&app, "/api/sections").await;
     let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(v["sections"][0]["ids"], serde_json::json!([a, b]));
-    assert!(ws.dir.path().join("state/layout.sections.json").exists());
+    assert!(ws.dir.path().join("state/sections.json").exists());
 
     // the same id replaces; a read names the sections of its nodes
     let (err, _) = tool(
@@ -1870,7 +1992,12 @@ data: {{"id":"{a}"}}"#
     assert_eq!(icons["accents"][&a], "#e9a23b");
     assert_eq!(icons["missing"], serde_json::json!([b]));
     // Set again without an accent (as icons drawn before it): the accent goes, the icon and colour stay
-    let (err, r) = tool(&app, "graph_icon_set", serde_json::json!({"id": a.clone(), "svg": svg, "color": "#2a9d8f"})).await;
+    let (err, r) = tool(
+        &app,
+        "graph_icon_set",
+        serde_json::json!({"id": a.clone(), "svg": svg, "color": "#2a9d8f"}),
+    )
+    .await;
     assert!(!err, "{r}");
     let (_, body) = get(&app, "/api/icons").await;
     let icons: serde_json::Value = serde_json::from_slice(&body).unwrap();

@@ -229,29 +229,76 @@ impl Camera {
     }
 }
 
-/// The view's positions for one graph, in a file of their own. Not the tracker's data: the tracker never sees them.
+/// The files that describe one graph (aim-fal.62): layout, icons, placement mode and sections. They live in the
+/// repository beside the br store (`.beads/graph/`), so they travel with the issues between machines; the cameras
+/// stay on the machine, under `$XDG_STATE_HOME`. Not the tracker's data: the tracker never sees them.
 #[derive(Debug)]
 pub struct LayoutStore {
-    path: PathBuf,
+    /// The directory of the graph files
+    dir: PathBuf,
+    /// The cameras file, apart: one per machine
+    cameras: PathBuf,
     lock: Mutex<()>,
     /// The directory of the graph's workspace (the one holding `.beads`), where a placer runs
     workspace: Option<PathBuf>,
+    /// The modification time of each graph file as the core last wrote or saw it, so [`changed`](Self::changed)
+    /// tells a change from outside (a commit pulled from another machine) from the core's own writes
+    seen: std::sync::Mutex<BTreeMap<GraphFile, Option<std::time::SystemTime>>>,
 }
 
-impl LayoutStore {
-    pub fn new(path: PathBuf) -> Self {
-        Self {
-            path,
-            lock: Mutex::new(()),
-            workspace: None,
+/// One of the graph files in the repository
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum GraphFile {
+    Layout,
+    Icons,
+    Placement,
+    Sections,
+}
+
+impl GraphFile {
+    pub const ALL: [GraphFile; 4] = [Self::Layout, Self::Icons, Self::Placement, Self::Sections];
+
+    /// The file name in the graph directory
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Layout => "layout.json",
+            Self::Icons => "icons.json",
+            Self::Placement => "placement.json",
+            Self::Sections => "sections.json",
         }
     }
 
-    /// The file for the graph whose br workspace is `beads_dir`, under `$XDG_STATE_HOME/beads-graph/` (default
-    /// `~/.local/state/beads-graph/`). The name is the workspace's canonical path with `%` and `/` percent-encoded,
-    /// so it stays readable, stable across versions and distinct per workspace.
+    /// The suffix of the file before aim-fal.62, after the encoded path under `$XDG_STATE_HOME/beads-graph/`
+    fn old_suffix(self) -> &'static str {
+        match self {
+            Self::Layout => ".json",
+            Self::Icons => ".icons.json",
+            Self::Placement => ".placement.json",
+            Self::Sections => ".sections.json",
+        }
+    }
+}
+
+impl LayoutStore {
+    /// A store with the graph files in `dir` and the cameras there too (`cameras.json`), as tests want it
+    pub fn new(dir: PathBuf) -> Self {
+        let store = Self {
+            cameras: dir.join("cameras.json"),
+            dir,
+            lock: Mutex::new(()),
+            workspace: None,
+            seen: std::sync::Mutex::default(),
+        };
+        store.note_files();
+        store
+    }
+
+    /// The store for the br workspace whose store is `beads_dir`: the graph files in `<beads_dir>/graph/`, the
+    /// cameras under `$XDG_STATE_HOME/beads-graph/` (default `~/.local/state/beads-graph/`) in a file named by the
+    /// canonical path of `beads_dir` with `%` and `/` percent-encoded, `<name>.cameras.json`. Moves the graph files
+    /// of before aim-fal.62 over once (see [`migrate`](Self::migrate)).
     pub fn for_workspace(beads_dir: &Path) -> Result<Self> {
-        let dir = state_home()?.join("beads-graph");
+        let state = state_home()?.join("beads-graph");
         let canonical = beads_dir
             .canonicalize()
             .unwrap_or_else(|_| beads_dir.to_path_buf());
@@ -259,31 +306,118 @@ impl LayoutStore {
             .to_string_lossy()
             .replace('%', "%25")
             .replace('/', "%2F");
-        Ok(Self {
+        let store = Self {
             workspace: canonical.parent().map(Path::to_path_buf),
-            ..Self::new(dir.join(format!("{name}.json")))
-        })
+            cameras: state.join(format!("{name}.cameras.json")),
+            ..Self::new(beads_dir.join("graph"))
+        };
+        store.migrate(&state.join(&name));
+        store.note_files();
+        Ok(store)
     }
 
-    pub fn path(&self) -> &Path {
-        &self.path
+    /// Copies each graph file from where the core kept it before aim-fal.62 (`<old>.json`, `<old>.icons.json`, …)
+    /// into the graph directory, where that file is missing there and the old one exists, written stably. The old
+    /// files stay as a backup. A file that won't copy is reported and left.
+    fn migrate(&self, old: &Path) {
+        for file in GraphFile::ALL {
+            let mut from = old.as_os_str().to_owned();
+            from.push(file.old_suffix());
+            let from = PathBuf::from(from);
+            let to = self.file(file);
+            if to.exists() || !from.exists() {
+                continue;
+            }
+            let moved = std::fs::read(&from)
+                .map_err(anyhow::Error::from)
+                .and_then(|bytes| {
+                    let bytes = match serde_json::from_slice::<serde_json::Value>(&bytes) {
+                        Ok(v) => stable_json(&v)?,
+                        Err(_) => bytes,
+                    };
+                    write_atomic_sync(&to, &bytes)
+                });
+            match moved {
+                Ok(()) => eprintln!(
+                    "beads-graph: copied {} to {} (the old file stays as a backup)",
+                    from.display(),
+                    to.display()
+                ),
+                Err(e) => eprintln!(
+                    "beads-graph: copying {} to {}: {e:#}",
+                    from.display(),
+                    to.display()
+                ),
+            }
+        }
+    }
+
+    /// The directory of the graph files
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// The path of one graph file
+    pub fn file(&self, file: GraphFile) -> PathBuf {
+        self.dir.join(file.name())
+    }
+
+    /// The layout file: positions and routes
+    pub fn path(&self) -> PathBuf {
+        self.file(GraphFile::Layout)
+    }
+
+    /// Reads a graph file; a missing one is the default
+    async fn read<V: Default + serde::de::DeserializeOwned>(&self, file: GraphFile) -> Result<V> {
+        let path = self.file(file);
+        match tokio::fs::read(&path).await {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .with_context(|| format!("reading {}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(V::default()),
+            Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+        }
+    }
+
+    /// Writes a graph file stably and atomically, and notes its new modification time as the core's own
+    async fn write(&self, file: GraphFile, value: &impl Serialize) -> Result<()> {
+        let path = self.file(file);
+        write_atomic(&path, &stable_json(value)?).await?;
+        let mtime = mtime(&path);
+        self.seen.lock().unwrap().insert(file, mtime);
+        Ok(())
+    }
+
+    /// Notes the graph files as they are now, for [`changed`](Self::changed)
+    fn note_files(&self) {
+        let mut seen = self.seen.lock().unwrap();
+        for file in GraphFile::ALL {
+            seen.insert(file, mtime(&self.file(file)));
+        }
+    }
+
+    /// The graph files that changed since the store was made or the last call, by other hands than the core's (a
+    /// commit pulled into the repository, an edit)
+    pub fn changed(&self) -> Vec<GraphFile> {
+        let mut seen = self.seen.lock().unwrap();
+        GraphFile::ALL
+            .into_iter()
+            .filter(|&file| {
+                let now = mtime(&self.file(file));
+                seen.insert(file, now) != Some(now)
+            })
+            .collect()
     }
 
     /// The stored layout; none stored yet is an empty one
     pub async fn load(&self) -> Result<Layout> {
         let _guard = self.lock.lock().await;
-        match tokio::fs::read(&self.path).await {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .with_context(|| format!("reading {}", self.path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Layout::default()),
-            Err(e) => Err(e).with_context(|| format!("reading {}", self.path.display())),
-        }
+        self.read(GraphFile::Layout).await
     }
 
     /// Replaces the stored layout
     pub async fn store(&self, layout: &Layout) -> Result<()> {
         let _guard = self.lock.lock().await;
-        write_atomic(&self.path, &serde_json::to_vec(layout)?).await
+        self.write(GraphFile::Layout, layout).await
     }
 
     /// Merges `change` into the stored layout in one read-modify-write: a position or route sets that node's or
@@ -300,75 +434,54 @@ impl LayoutStore {
         f: impl FnOnce(&Layout) -> LayoutChange,
     ) -> Result<(Layout, LayoutChange)> {
         let _guard = self.lock.lock().await;
-        let mut layout = match tokio::fs::read(&self.path).await {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .with_context(|| format!("reading {}", self.path.display()))?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Layout::default(),
-            Err(e) => return Err(e).with_context(|| format!("reading {}", self.path.display())),
-        };
+        let mut layout: Layout = self.read(GraphFile::Layout).await?;
         let change = f(&layout);
         if change.is_empty() {
             return Ok((layout, change));
         }
         let change = layout.apply(&change);
-        write_atomic(&self.path, &serde_json::to_vec(&layout)?).await?;
+        self.write(GraphFile::Layout, &layout).await?;
         Ok((layout, change))
     }
 
-    /// The cameras of this graph's views, in a file beside the layout's (`<layout>.cameras.json`): `PUT
-    /// /api/layout` replaces the layout file whole, and must not take the cameras with it.
+    /// The cameras of this graph's views, per machine: under `$XDG_STATE_HOME` for a workspace, apart from the
+    /// layout so `PUT /api/layout` leaves them be
     pub fn cameras_path(&self) -> PathBuf {
-        self.path.with_extension("cameras.json")
+        self.cameras.clone()
     }
 
-    /// The sections of this graph, in a file beside the layout's (`<layout>.sections.json`), so `PUT /api/layout`
-    /// leaves them be
+    /// The sections of this graph (`sections.json` in the graph directory), apart from the layout so `PUT
+    /// /api/layout` leaves them be
     pub fn sections_path(&self) -> PathBuf {
-        self.path.with_extension("sections.json")
+        self.file(GraphFile::Sections)
     }
 
     /// The stored sections; none stored yet is none
     pub async fn sections(&self) -> Result<Sections> {
         let _guard = self.lock.lock().await;
-        self.read_sections().await
-    }
-
-    async fn read_sections(&self) -> Result<Sections> {
-        let path = self.sections_path();
-        match tokio::fs::read(&path).await {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .with_context(|| format!("reading {}", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Sections::default()),
-            Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
-        }
+        self.read(GraphFile::Sections).await
     }
 
     /// Changes the stored sections by `f` in one read-modify-write; written only when `f` answers true. Answers the
     /// sections after the change.
     pub async fn update_sections(&self, f: impl FnOnce(&mut Sections) -> bool) -> Result<Sections> {
         let _guard = self.lock.lock().await;
-        let mut sections = self.read_sections().await?;
+        let mut sections: Sections = self.read(GraphFile::Sections).await?;
         if f(&mut sections) {
-            write_atomic(&self.sections_path(), &serde_json::to_vec(&sections)?).await?;
+            self.write(GraphFile::Sections, &sections).await?;
         }
         Ok(sections)
     }
 
-    /// The project icons of this graph (aim-fal.46), in a file beside the layout's (`<layout>.icons.json`)
+    /// The project icons of this graph (aim-fal.46), `icons.json` in the graph directory
     pub fn icons_path(&self) -> PathBuf {
-        self.path.with_extension("icons.json")
+        self.file(GraphFile::Icons)
     }
 
     /// The stored icons, root ID to SVG; none stored yet is none
     pub async fn icons(&self) -> Result<Icons> {
         let _guard = self.lock.lock().await;
-        let path = self.icons_path();
-        match tokio::fs::read(&path).await {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .with_context(|| format!("reading {}", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Icons::default()),
-            Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
-        }
+        self.read(GraphFile::Icons).await
     }
 
     /// Sets the icon of `id`, its base colour and its accent colour (`None` for the SVG drops all three; a colour of
@@ -380,8 +493,8 @@ impl LayoutStore {
         color: Option<String>,
         accent: Option<String>,
     ) -> Result<bool> {
-        let mut icons = self.icons().await?;
         let _guard = self.lock.lock().await;
+        let mut icons: Icons = self.read(GraphFile::Icons).await?;
         let put = |map: &mut BTreeMap<String, String>, value: Option<String>| match value {
             Some(v) => map.insert(id.to_string(), v.clone()).as_ref() != Some(&v),
             None => map.remove(id).is_some(),
@@ -401,42 +514,35 @@ impl LayoutStore {
             }
         };
         if changed {
-            write_atomic(&self.icons_path(), &serde_json::to_vec(&icons)?).await?;
+            self.write(GraphFile::Icons, &icons).await?;
         }
         Ok(changed)
     }
 
-    /// The placement mode of this graph, in a file beside the layout's (`<layout>.placement.json`)
+    /// The placement mode of this graph, `placement.json` in the graph directory
     pub fn placement_path(&self) -> PathBuf {
-        self.path.with_extension("placement.json")
+        self.file(GraphFile::Placement)
     }
 
     /// Whether new nodes go beside their parent for a placer to place (true, also when never set) or to the
     /// to-be-placed area for a Reorder (false)
     pub async fn auto_place(&self) -> Result<bool> {
         let _guard = self.lock.lock().await;
-        let path = self.placement_path();
-        match tokio::fs::read(&path).await {
-            Ok(bytes) => Ok(serde_json::from_slice::<PlacementMode>(&bytes)
-                .with_context(|| format!("reading {}", path.display()))?
-                .auto),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
-            Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
-        }
+        Ok(self
+            .read::<Option<PlacementMode>>(GraphFile::Placement)
+            .await?
+            .is_none_or(|m| m.auto))
     }
 
     pub async fn store_auto_place(&self, auto: bool) -> Result<()> {
         let _guard = self.lock.lock().await;
-        write_atomic(
-            &self.placement_path(),
-            &serde_json::to_vec(&PlacementMode { auto })?,
-        )
-        .await
+        self.write(GraphFile::Placement, &PlacementMode { auto })
+            .await
     }
 
     async fn read_cameras(&self) -> Result<BTreeMap<String, Camera>> {
-        let path = self.cameras_path();
-        match tokio::fs::read(&path).await {
+        let path = &self.cameras;
+        match tokio::fs::read(path).await {
             Ok(bytes) => serde_json::from_slice(&bytes)
                 .with_context(|| format!("reading {}", path.display())),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
@@ -455,8 +561,12 @@ impl LayoutStore {
         let _guard = self.lock.lock().await;
         let mut cameras = self.read_cameras().await?;
         cameras.insert(view.to_string(), camera);
-        write_atomic(&self.cameras_path(), &serde_json::to_vec(&cameras)?).await
+        write_atomic(&self.cameras, &serde_json::to_vec(&cameras)?).await
     }
+}
+
+fn mtime(path: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
 /// The body of `PUT /api/placement`, and the placement file
@@ -465,21 +575,87 @@ struct PlacementMode {
     auto: bool,
 }
 
+/// JSON for a file in git (aim-fal.62): keys sorted, the top two levels spread one entry per line, everything deeper
+/// on the line of its entry, and a newline at the end. A moved node or a new icon changes one line, and changes to
+/// different entries rarely meet in a merge.
+pub fn stable_json(value: &impl Serialize) -> Result<Vec<u8>> {
+    fn write(out: &mut String, v: &serde_json::Value, depth: usize, indent: usize) {
+        use serde_json::Value;
+        let pad = |out: &mut String, n: usize| out.extend(std::iter::repeat_n("  ", n));
+        match v {
+            Value::Object(map) if depth < 2 && !map.is_empty() => {
+                let mut keys: Vec<&String> = map.keys().collect();
+                keys.sort();
+                out.push_str("{\n");
+                for (i, k) in keys.iter().enumerate() {
+                    pad(out, indent + 1);
+                    out.push_str(&serde_json::to_string(k).expect("a key serialises"));
+                    out.push_str(": ");
+                    write(out, &map[k.as_str()], depth + 1, indent + 1);
+                    out.push_str(if i + 1 < keys.len() { ",\n" } else { "\n" });
+                }
+                pad(out, indent);
+                out.push('}');
+            }
+            Value::Array(items) if depth < 2 && !items.is_empty() => {
+                out.push_str("[\n");
+                for (i, item) in items.iter().enumerate() {
+                    pad(out, indent + 1);
+                    write(out, item, depth + 1, indent + 1);
+                    out.push_str(if i + 1 < items.len() { ",\n" } else { "\n" });
+                }
+                pad(out, indent);
+                out.push(']');
+            }
+            _ => out.push_str(&compact_sorted(v)),
+        }
+    }
+    fn compact_sorted(v: &serde_json::Value) -> String {
+        use serde_json::Value;
+        match v {
+            Value::Object(map) => {
+                let mut keys: Vec<&String> = map.keys().collect();
+                keys.sort();
+                let inner: Vec<String> = keys
+                    .iter()
+                    .map(|k| {
+                        format!(
+                            "{}:{}",
+                            serde_json::to_string(k).expect("a key serialises"),
+                            compact_sorted(&map[k.as_str()])
+                        )
+                    })
+                    .collect();
+                format!("{{{}}}", inner.join(","))
+            }
+            Value::Array(items) => {
+                let inner: Vec<String> = items.iter().map(compact_sorted).collect();
+                format!("[{}]", inner.join(","))
+            }
+            _ => serde_json::to_string(v).expect("a value serialises"),
+        }
+    }
+    let value = serde_json::to_value(value)?;
+    let mut out = String::new();
+    write(&mut out, &value, 0, 0);
+    out.push('\n');
+    Ok(out.into_bytes())
+}
+
 /// Writes to a temporary file beside `path` and renames it over `path`, so a reader never sees half a file
 async fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    let dir = path.parent().context("state path has no directory")?;
-    tokio::fs::create_dir_all(dir)
-        .await
-        .with_context(|| format!("creating {}", dir.display()))?;
+    let (path, bytes) = (path.to_path_buf(), bytes.to_vec());
+    tokio::task::spawn_blocking(move || write_atomic_sync(&path, &bytes)).await?
+}
+
+fn write_atomic_sync(path: &Path, bytes: &[u8]) -> Result<()> {
+    let dir = path.parent().context("graph file path has no directory")?;
+    std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = PathBuf::from(tmp);
-    tokio::fs::write(&tmp, bytes)
-        .await
-        .with_context(|| format!("writing {}", tmp.display()))?;
-    tokio::fs::rename(&tmp, path)
-        .await
-        .with_context(|| format!("writing {}", path.display()))?;
+    std::fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
+    std::fs::rename(&tmp, path).with_context(|| format!("writing {}", path.display()))?;
     Ok(())
 }
 
@@ -639,6 +815,7 @@ where
         graph_changed,
         timing,
     ));
+    tokio::spawn(graph_files_loop(Arc::downgrade(&state)));
     let mut app = Router::new();
     if dev.is_some() {
         app = app.route(
@@ -678,6 +855,30 @@ where
         .route("/mcp", post(crate::mcp::post::<T>).get(crate::mcp::get))
         .fallback(view::<T>)
         .with_state(state))
+}
+
+/// How often the core looks at the graph files for changes from outside, as br's watcher looks at issues.jsonl
+const GRAPH_FILES_POLL: Duration = Duration::from_secs(1);
+
+/// Watches the graph files in the repository (aim-fal.62) for changes the core didn't write, such as a commit from
+/// another machine that the commit unit pulled, and tells the clients to fetch what changed whole. The core reads
+/// the files on every request, so nothing else needs reloading. Ends once the router is gone.
+async fn graph_files_loop<T>(state: std::sync::Weak<AppState<T>>) {
+    let mut ticks = tokio::time::interval(GRAPH_FILES_POLL);
+    loop {
+        ticks.tick().await;
+        let Some(s) = state.upgrade() else { return };
+        for file in s.layout.changed() {
+            let frame: &'static str = match file {
+                GraphFile::Layout => "event: layout\ndata:\n\n",
+                GraphFile::Icons => "event: icons\ndata:\n\n",
+                GraphFile::Sections => "event: sections\ndata:\n\n",
+                GraphFile::Placement => continue,
+            };
+            // no subscribers is fine: nobody is watching right now
+            let _ = s.frames.send(Bytes::from_static(frame.as_bytes()));
+        }
+    }
 }
 
 /// Places new nodes beside their parent after every graph change (and once at the start, for nodes filed while the
@@ -1453,7 +1654,11 @@ where
         return Ok((StatusCode::NOT_FOUND, format!("no issue {}\n", a.id)).into_response());
     };
     if node.kind != "decision" || !node.labels.iter().any(|l| l == OPEN_DECISION) {
-        return Ok((StatusCode::CONFLICT, format!("{} is not an open decision\n", a.id)).into_response());
+        return Ok((
+            StatusCode::CONFLICT,
+            format!("{} is not an open decision\n", a.id),
+        )
+            .into_response());
     }
     let tracker = s.tracker.clone();
     let comment = tokio::task::spawn_blocking(move || tracker.answer_decision(&a.id, &a.text))
