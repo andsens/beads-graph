@@ -272,3 +272,41 @@ export async function answerDecision(id: string, text: string): Promise<Comment>
   if (!res.ok) throw new Error((await res.text()).trim() || `POST api/decisions/answer: ${res.status}`);
   return (await res.json()) as Comment;
 }
+
+/** What the user may do with an issue's state now (contract section 2, aim-fal.75). */
+export interface StatusOptions {
+  status: string;
+  /** The other statuses the core takes from here */
+  targets: string[];
+  close: boolean;
+  reopen: boolean;
+  /** The open issues that keep it from starting */
+  blockers?: string[];
+}
+
+/** The status options of an issue; undefined when the core can't say. */
+export async function fetchStatusOptions(id: string): Promise<StatusOptions | undefined> {
+  try {
+    const res = await fetch(`api/issues/status?id=${encodeURIComponent(id)}`);
+    if (!res.ok) return undefined;
+    return (await res.json()) as StatusOptions;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A write the user makes by hand through the core (aim-fal.75). Throws with the core's (br's) words when it
+ *  refuses. */
+async function issueWrite(path: string, body: Record<string, string>): Promise<void> {
+  const res = await fetch(`api/issues/${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error((await res.text()).trim() || `POST api/issues/${path}: ${res.status}`);
+}
+
+export const renameIssue = (id: string, title: string) => issueWrite("title", { id, title });
+export const setIssueStatus = (id: string, status: string) => issueWrite("status", { id, status });
+export const closeIssue = (id: string, reason: string) => issueWrite("close", { id, reason });
+export const reopenIssue = (id: string, reason = "") => issueWrite("reopen", { id, reason });

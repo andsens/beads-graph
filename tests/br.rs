@@ -178,3 +178,96 @@ fn comments_through_br() {
         "{jsonl}"
     );
 }
+
+/// The actors of an issue's events, newest first, read through br's storage.
+fn actors(ws: &common::Workspace, id: &str) -> Vec<String> {
+    let beads = ws.dir.path().join(".beads");
+    let id = id.to_string();
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(move || {
+            let mut cli = beads_rust::config::CliOverrides::default();
+            cli.db = Some(beads.join("beads.db"));
+            let res = beads_rust::config::open_storage_with_cli(&beads, &cli).unwrap();
+            res.storage
+                .get_events(&id, 0)
+                .unwrap()
+                .into_iter()
+                .map(|e| e.actor)
+                .collect::<Vec<_>>()
+        })
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+#[test]
+fn hand_writes_rename_close_and_reopen_as_the_user() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let a = create(t, "a", |_| {});
+
+    t.set_title(&a, "  Upload retries  ").unwrap();
+    assert_eq!(node(&t.graph().unwrap(), &a).title, "Upload retries");
+    assert!(
+        t.set_title(&a, "   ").is_err(),
+        "an empty title got through"
+    );
+    assert!(
+        t.set_title(&a, &"x".repeat(501)).is_err(),
+        "a title past br's limit got through"
+    );
+    // longer than the filing rule's 40 is the view's hint, not a refusal
+    t.set_title(&a, &"y".repeat(60)).unwrap();
+    assert!(t.set_title("t-nope", "x").is_err());
+
+    let o = t.status_options(&a).unwrap();
+    assert_eq!(o.status, "open");
+    assert_eq!(o.targets, ["in_progress", "blocked", "deferred"]);
+    assert!(o.close && !o.reopen);
+
+    t.set_status(&a, "deferred").unwrap();
+    assert_eq!(node(&t.graph().unwrap(), &a).status, "deferred");
+    t.set_status(&a, "open").unwrap();
+
+    assert!(t.reopen(&a, "").is_err(), "reopened an open issue");
+    t.close(&a, "done").unwrap();
+    let o = t.status_options(&a).unwrap();
+    assert_eq!(o.status, "closed");
+    assert!(o.targets.is_empty() && !o.close && o.reopen);
+    assert!(
+        t.set_status(&a, "open").is_err(),
+        "a closed issue changed status without a reopen"
+    );
+    t.reopen(&a, "not done after all").unwrap();
+    assert_eq!(node(&t.graph().unwrap(), &a).status, "open");
+    assert!(
+        std::fs::read_to_string(&ws.jsonl)
+            .unwrap()
+            .contains("Upload retries")
+            || std::fs::read_to_string(&ws.jsonl)
+                .unwrap()
+                .contains(&"y".repeat(60))
+    );
+
+    // the hand writes carry the user's actor, the create the configured one
+    let who = actors(&ws, &a);
+    assert_eq!(who.last().map(String::as_str), Some("test"), "{who:?}");
+    assert!(who[..who.len() - 1].iter().all(|w| w == "me"), "{who:?}");
+    assert!(who.len() >= 7, "{who:?}");
+}
+
+#[test]
+fn status_options_leave_out_starting_blocked_work() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let a = create(t, "a", |_| {});
+    let b = create(t, "b", |_| {});
+    t.add_edge(&b, &a, None).unwrap();
+    let o = t.status_options(&b).unwrap();
+    assert!(!o.targets.iter().any(|s| s == "in_progress"), "{o:?}");
+    assert_eq!(o.blockers, [a.as_str()]);
+    t.set_status(&a, "in_progress").unwrap();
+    let o = t.status_options(&a).unwrap();
+    assert_eq!(o.targets, ["open", "blocked", "deferred"]);
+}

@@ -22,7 +22,10 @@ use beads_rust::storage::{
     EventAttribution, IssueUpdate, ListFilters, ReadyFilters, ReadySortPolicy, SqliteStorage,
 };
 
-use crate::tracker::{Comment, Edge, Graph, NewIssue, Node, DECISION_ANSWER_PREFIX, OPEN_DECISION, Tracker};
+use crate::tracker::{
+    Comment, DECISION_ANSWER_PREFIX, Edge, Graph, NewIssue, Node, OPEN_DECISION, StatusOptions,
+    Tracker,
+};
 
 /// How to find br's database and who writes.
 #[derive(Debug, Clone)]
@@ -32,6 +35,9 @@ pub struct Options {
     pub db: Option<PathBuf>,
     /// br's `--actor`. Without it br resolves the actor from its config and environment.
     pub actor: Option<String>,
+    /// The actor of the writes the user makes by hand in the view: title, status, close, reopen (aim-fal.75).
+    /// Without it those carry the actor above too.
+    pub user_actor: Option<String>,
     /// How often [`Tracker::changes`] looks at the JSONL
     pub poll: Duration,
 }
@@ -41,6 +47,7 @@ impl Default for Options {
         Self {
             db: None,
             actor: None,
+            user_actor: None,
             poll: Duration::from_secs(1),
         }
     }
@@ -51,6 +58,7 @@ impl Default for Options {
 pub struct BrTracker {
     beads_dir: PathBuf,
     cli: CliOverrides,
+    user_actor: Option<String>,
     poll: Duration,
 }
 
@@ -65,6 +73,7 @@ impl BrTracker {
         Ok(Self {
             beads_dir,
             cli,
+            user_actor: opts.user_actor.filter(|a| !a.trim().is_empty()),
             poll: opts.poll,
         })
     }
@@ -132,6 +141,22 @@ impl BrTracker {
         let out = f(&mut res, &actor, &policy);
         flush(&mut res, out)
     }
+
+    /// [`Self::open_for_write`] for a write the user makes by hand: the user's actor when one is set.
+    fn open_for_user_write(&self) -> Result<(OpenStorageResult, String, PolicyDocument)> {
+        let (res, actor, policy) = self.open_for_write()?;
+        Ok((res, self.user_actor.clone().unwrap_or(actor), policy))
+    }
+
+    /// [`Self::mutate`] as the user.
+    fn mutate_as_user<T>(
+        &self,
+        f: impl FnOnce(&mut OpenStorageResult, &str, &PolicyDocument) -> Result<T>,
+    ) -> Result<T> {
+        let (mut res, actor, policy) = self.open_for_user_write()?;
+        let out = f(&mut res, &actor, &policy);
+        flush(&mut res, out)
+    }
 }
 
 fn flush<T>(res: &mut OpenStorageResult, out: Result<T>) -> Result<T> {
@@ -161,12 +186,23 @@ fn attribution() -> EventAttribution {
 }
 
 fn require_issue(storage: &SqliteStorage, id: &str) -> Result<()> {
+    live_issue(storage, id).map(|_| ())
+}
+
+fn live_issue(storage: &SqliteStorage, id: &str) -> Result<beads_rust::model::Issue> {
     match storage.get_issue(id)? {
-        Some(issue) if issue.status != Status::Tombstone => Ok(()),
+        Some(issue) if issue.status != Status::Tombstone => Ok(issue),
         Some(_) => bail!("issue {id} is deleted"),
         None => bail!("issue {id} not found"),
     }
 }
+
+/// br's own limit on a title, in characters
+const TITLE_MAX: usize = 500;
+
+/// The statuses a hand change offers when the workflow names none: br's own that aren't terminal and that `br update
+/// --status` sets without more (draft and pinned are left to br)
+const DEFAULT_TARGETS: [&str; 4] = ["open", "in_progress", "blocked", "deferred"];
 
 impl Tracker for BrTracker {
     /// Every issue br lists with `list --all` (closed and deferred included, templates not), its labels and edges,
@@ -300,16 +336,19 @@ impl Tracker for BrTracker {
         })
     }
 
-    /// Same checks as br's MCP update: no terminal status, the workflow's statuses only, no starting blocked work.
+    /// Same checks as br's MCP update, as the user: no terminal status, no closed issue (that's a reopen), the workflow's statuses only, no starting blocked work.
     fn set_status(&self, id: &str, status: &str) -> Result<()> {
         on_big_stack(|| {
             let status = Status::from_str(status)?;
             if status.is_terminal() {
                 bail!("status {status}: close through close, delete through br delete");
             }
-            self.mutate(|res, actor, policy| {
+            self.mutate_as_user(|res, actor, policy| {
                 let storage = &mut res.storage;
-                require_issue(storage, id)?;
+                let issue = live_issue(storage, id)?;
+                if issue.status == Status::Closed {
+                    bail!("{id} is closed: reopen it first");
+                }
                 policy.workflow.validate_status(status.as_str())?;
                 if status == Status::InProgress {
                     let blockers = storage.get_start_blockers(id)?;
@@ -331,11 +370,11 @@ impl Tracker for BrTracker {
         })
     }
 
-    /// Closes through br's close command, the only way to its close-policy gates; it refuses blocked issues as
-    /// `br close` does.
+    /// Closes through br's close command, the only way to its close-policy gates, as the user; it refuses blocked
+    /// issues as `br close` does.
     fn close(&self, id: &str, reason: &str) -> Result<()> {
         on_big_stack(|| {
-            let (res, actor, _) = self.open_for_write()?;
+            let (res, actor, _) = self.open_for_user_write()?;
             let args = CloseArgs {
                 ids: vec![id.to_string()],
                 reason: Some(reason.to_string()).filter(|s| !s.is_empty()),
@@ -350,6 +389,120 @@ impl Tracker for BrTracker {
                 close::execute_with_args_and_storage(&args, false, &cli, &ctx, &mut pre_opened);
             let mut res = pre_opened.ok_or_else(|| anyhow!("br's close kept the connection"))?;
             flush(&mut res, out.map_err(Into::into))
+        })
+    }
+
+    /// What `br reopen` writes, as the user: open again, the close and defer fields cleared, the reason as br's
+    /// transition comment (`Reopened: <reason>`). br's reopen command opens its own connection and prints, so this
+    /// goes through the storage it uses; the workflow's transition rules apply there.
+    fn reopen(&self, id: &str, reason: &str) -> Result<()> {
+        on_big_stack(|| {
+            let reason = reason.trim();
+            self.mutate_as_user(|res, actor, _| {
+                let storage = &mut res.storage;
+                let issue = live_issue(storage, id)?;
+                if issue.status != Status::Closed {
+                    bail!("{id} is not closed: it is {}", issue.status.as_str());
+                }
+                storage.set_pending_event_attribution(attribution());
+                storage.update_issue(
+                    id,
+                    &IssueUpdate {
+                        status: Some(Status::Open),
+                        closed_at: Some(None),
+                        close_reason: Some(None),
+                        closed_by_session: Some(None),
+                        defer_until: Some(None),
+                        transition_comment: (!reason.is_empty())
+                            .then(|| format!("Reopened: {reason}")),
+                        ..IssueUpdate::default()
+                    },
+                    actor,
+                )?;
+                Ok(())
+            })
+        })
+    }
+
+    /// `br update --title`, as the user: br's checks (not empty, at most 500 characters), surrounding whitespace
+    /// dropped. The filing rule's 40 characters are the view's hint, not a refusal.
+    fn set_title(&self, id: &str, title: &str) -> Result<()> {
+        on_big_stack(|| {
+            let title = title.trim();
+            if title.is_empty() {
+                bail!("a title can't be empty");
+            }
+            if title.contains('\0') {
+                bail!("a title can't hold a NUL");
+            }
+            if title.chars().count() > TITLE_MAX {
+                bail!("a title can't be longer than {TITLE_MAX} characters");
+            }
+            self.mutate_as_user(|res, actor, _| {
+                let storage = &mut res.storage;
+                require_issue(storage, id)?;
+                storage.set_pending_event_attribution(attribution());
+                storage.update_issue(
+                    id,
+                    &IssueUpdate {
+                        title: Some(title.to_string()),
+                        ..IssueUpdate::default()
+                    },
+                    actor,
+                )?;
+                Ok(())
+            })
+        })
+    }
+
+    /// The workflow's statuses (br's non-terminal ones when it names none) that its transition rules allow from the
+    /// issue's status, without `in_progress` while start blockers are open.
+    fn status_options(&self, id: &str) -> Result<StatusOptions> {
+        on_big_stack(|| {
+            let mut res = self.storage()?;
+            self.auto_import(&mut res)?;
+            let storage = &res.storage;
+            let issue = live_issue(storage, id)?;
+            let workflow = beads_rust::close_policy::load_for_beads_dir(&self.beads_dir)?.workflow;
+            let from = issue.status.as_str().to_string();
+            let kind = issue.issue_type.as_str().to_string();
+            let can = |to: &str| {
+                workflow.validate_status(to).is_ok()
+                    && workflow
+                        .validate_transition(Some(&from), to, Some(&kind))
+                        .is_ok()
+            };
+            if issue.status == Status::Closed {
+                return Ok(StatusOptions {
+                    status: from.clone(),
+                    reopen: can("open"),
+                    ..StatusOptions::default()
+                });
+            }
+            let candidates: Vec<String> = if workflow.is_enforced() {
+                workflow.statuses.iter().map(|s| s.to_lowercase()).collect()
+            } else {
+                DEFAULT_TARGETS.iter().map(|s| s.to_string()).collect()
+            };
+            let blockers = storage.get_start_blockers(id)?;
+            let mut targets = Vec::new();
+            for to in candidates {
+                let terminal = Status::from_str(&to).is_ok_and(|s| s.is_terminal());
+                if terminal || to == from || targets.contains(&to) || !can(&to) {
+                    continue;
+                }
+                if to == Status::InProgress.as_str() && !blockers.is_empty() {
+                    continue;
+                }
+                targets.push(to);
+            }
+            Ok(StatusOptions {
+                close: can(Status::Closed.as_str()),
+                status: from,
+                targets,
+                reopen: false,
+                blockers,
+            })
         })
     }
 

@@ -2,6 +2,7 @@
 // as markdown, built as DOM nodes (aim-fal.63).
 import { fetchComments } from "./api";
 import { type Child, el, keepFocus } from "./dom";
+import { IssueEditor } from "./edit";
 import type { Host } from "./host";
 import type { Model, ModelNode } from "./model";
 import { type RichTextOptions, richText } from "./rich-text";
@@ -61,6 +62,8 @@ export class Panel {
   /** Held-back comments sent to a session from this panel, so the button says so. */
   private sentOn = new Set<string>();
   private last: [Model, string, Session[], string] | undefined;
+  /** Rename and state by hand (aim-fal.75) */
+  private editor = new IssueEditor(() => this.rerender());
 
   constructor(private root: HTMLElement, private host: Host, private controls: SessionControls, private actions: PanelActions) {}
 
@@ -100,6 +103,7 @@ export class Panel {
     if (!m) return this.hide();
     this.last = [model, id, sessions, me];
     this.loadComments(model, id);
+    this.editor.load(model, id);
     keepFocus(this.root, () => this.render(model, id, sessions, me));
   }
 
@@ -150,8 +154,9 @@ export class Panel {
 
     const parts: Child[] = [
       el("header", {}, el("div", { class: "id" }, n.id), close),
-      el("h2", {}, n.title),
+      this.editor.titleBlock(id, n.title),
       chips,
+      this.editor.stateBlock(id, n.status, link),
       // The parent with its project's icon and its title (Anders, 2026-11-30: "And here").
       n.parent
         ? el("p", { class: "muted parent" }, "Parent: ", this.actions.icon?.(n.parent) ?? null, link(n.parent), model.nodes.has(n.parent) ? el("span", { class: "ptitle" }, model.nodes.get(n.parent)!.node.title) : null)

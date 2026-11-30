@@ -31,6 +31,7 @@ pub fn workspace() -> Workspace {
     let tracker = BrTracker::open(Options {
         db: Some(beads.join("beads.db")),
         actor: Some("test".into()),
+        user_actor: Some("me".into()),
         poll: Duration::from_millis(50),
     })
     .unwrap();

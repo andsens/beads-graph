@@ -421,3 +421,21 @@ body:has(#panel:not([hidden])) #notes { right: 400px; max-width: min(480px, calc
 .prompt button.option { text-align: left; padding: 2px 8px; }
 .prompt button.option.on { color: var(--accent-text); background: var(--accent); border: 1px solid var(--accent); }
 button[disabled] { opacity: 0.5; cursor: default; filter: none; }
+/* Rename and state by hand (aim-fal.75): the title opens a field on a click, the status a choice beside Close… */
+#panel h2.editable { cursor: text; display: flex; align-items: flex-start; gap: 4px; }
+#panel h2.editable > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#panel h2.editable .edit { font-size: 14px; opacity: 0; transition: opacity 0.1s; }
+#panel h2.editable:hover .edit, #panel h2.editable .edit:focus-visible { opacity: 1; }
+#panel .rename { margin: 4px 0 8px; }
+#panel .rename .text-input { margin-top: 0; align-items: center; }
+#panel .rename .text-field { font-size: 15px; font-weight: 600; }
+#panel .title-count { margin: 2px 0 0; }
+#panel .title-count.over { color: var(--s-waiting); }
+#panel .state { margin-top: 8px; }
+#panel .state-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#panel .state-row select {
+  font: inherit; font-size: 12px; color: var(--text); background: var(--bg); border: 1px solid var(--border);
+  border-radius: 6px; padding: 2px 4px; margin-left: 4px;
+}
+#panel .state-row button { padding-top: 2px; padding-bottom: 2px; }
+#panel .state p { margin: 4px 0 0; }

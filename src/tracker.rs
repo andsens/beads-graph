@@ -109,7 +109,25 @@ pub struct NewIssue {
     pub acceptance: Option<String>,
 }
 
-/// Reads the graph and writes only through the tracker's own interface.
+/// What the user may do with an issue's state now, as the tracker's workflow decides it (aim-fal.75).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusOptions {
+    /// The issue's status now
+    pub status: String,
+    /// The other statuses [`Tracker::set_status`] takes from here, in the tracker's order; empty for a closed issue
+    pub targets: Vec<String>,
+    /// [`Tracker::close`] would be tried: the issue isn't closed and the workflow lets it close from here (the
+    /// tracker's close gates still decide)
+    pub close: bool,
+    /// [`Tracker::reopen`] would be tried: the issue is closed
+    pub reopen: bool,
+    /// The open issues that keep it from starting (no `in_progress` in `targets` then)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blockers: Vec<String>,
+}
+
+/// Reads the graph and writes only through the tracker's own interface. The writes the user makes by hand in the
+/// view (title, status, close, reopen: aim-fal.75) carry the user's name as their actor; the rest the configured one.
 pub trait Tracker {
     fn graph(&self) -> anyhow::Result<Graph>;
     /// Receives after each change to the tracker's data; changes that arrive before the last one was received fold
@@ -117,9 +135,16 @@ pub trait Tracker {
     fn changes(&self) -> anyhow::Result<Receiver<()>>;
     /// Makes an issue and returns its ID.
     fn create(&self, issue: &NewIssue) -> anyhow::Result<String>;
-    /// Changes a status; closing goes through [`Tracker::close`].
+    /// Changes a status; closing goes through [`Tracker::close`], a closed issue opens again through
+    /// [`Tracker::reopen`].
     fn set_status(&self, id: &str, status: &str) -> anyhow::Result<()>;
     fn close(&self, id: &str, reason: &str) -> anyhow::Result<()>;
+    /// Opens a closed issue again; `reason`, when not empty, goes on the issue the way the tracker records one.
+    fn reopen(&self, id: &str, reason: &str) -> anyhow::Result<()>;
+    /// Renames an issue.
+    fn set_title(&self, id: &str, title: &str) -> anyhow::Result<()>;
+    /// What [`Tracker::set_status`], [`Tracker::close`] and [`Tracker::reopen`] may do with the issue now.
+    fn status_options(&self, id: &str) -> anyhow::Result<StatusOptions>;
     /// Makes `from` depend on `to` with the given type (blocks when `None`).
     fn add_edge(&self, from: &str, to: &str, kind: Option<&str>) -> anyhow::Result<()>;
     /// The comments on an issue, oldest first.

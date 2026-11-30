@@ -2660,3 +2660,121 @@ async fn locks_run_out_unless_renewed() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rename_and_state_by_hand_through_br() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let a = create(t, "a", |_| {});
+    let b = create(t, "b", |_| {});
+    t.add_edge(&b, &a, None).unwrap();
+    let app = app(&ws);
+    let node = |g: &serde_json::Value, id: &str| {
+        g["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    let graph = || async {
+        let (_, body) = get(&app, "/api/graph").await;
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap()
+    };
+
+    let (status, _) = post_json(
+        &app,
+        "/api/issues/title",
+        serde_json::json!({"id": a, "title": " Upload retries "}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(node(&graph().await, &a)["title"], "Upload retries");
+    let (status, _) = post_json(
+        &app,
+        "/api/issues/title",
+        serde_json::json!({"id": a, "title": "  "}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = post_json(
+        &app,
+        "/api/issues/title",
+        serde_json::json!({"id": "t-nope", "title": "x"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, body) = post_json(
+        &app,
+        "/api/issues/title",
+        serde_json::json!({"id": a, "title": "x".repeat(501)}),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "{}",
+        String::from_utf8_lossy(&body)
+    );
+
+    let (status, body) = get(&app, &format!("/api/issues/status?id={b}")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        serde_json::json!({"status": "open", "targets": ["blocked", "deferred"], "close": true, "reopen": false, "blockers": [a]})
+    );
+    let (status, body) = post_json(
+        &app,
+        "/api/issues/status",
+        serde_json::json!({"id": b, "status": "in_progress"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(
+        String::from_utf8_lossy(&body).contains(&a),
+        "{}",
+        String::from_utf8_lossy(&body)
+    );
+    let (status, _) = post_json(
+        &app,
+        "/api/issues/status",
+        serde_json::json!({"id": a, "status": "closed"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "closed through status");
+
+    let (status, _) = post_json(
+        &app,
+        "/api/issues/close",
+        serde_json::json!({"id": a, "reason": " "}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "closed without a reason");
+    let (status, _) = post_json(
+        &app,
+        "/api/issues/close",
+        serde_json::json!({"id": b, "reason": "early"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "closed a blocked issue");
+    let (status, _) = post_json(
+        &app,
+        "/api/issues/close",
+        serde_json::json!({"id": a, "reason": "done"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(node(&graph().await, &a)["status"], "closed");
+    let (_, body) = get(&app, &format!("/api/issues/status?id={a}")).await;
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        serde_json::json!({"status": "closed", "targets": [], "close": false, "reopen": true})
+    );
+
+    let (status, _) = post_json(&app, "/api/issues/reopen", serde_json::json!({"id": b})).await;
+    assert_eq!(status, StatusCode::CONFLICT, "reopened an open issue");
+    let (status, _) = post_json(&app, "/api/issues/reopen", serde_json::json!({"id": a})).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(node(&graph().await, &a)["status"], "open");
+}

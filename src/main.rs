@@ -79,6 +79,8 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         } => {
             let tracker = BrTracker::open(Options {
                 db,
+                // The writes the user makes by hand in the view carry the user (aim-fal.75)
+                user_actor: std::env::var("USER").ok(),
                 ..Options::default()
             })?;
             let layout = LayoutStore::for_workspace(tracker.beads_dir())?;

@@ -1082,6 +1082,13 @@ where
             get(get_comments::<T>).post(post_comment::<T>),
         )
         .route("/api/decisions/answer", post(post_decision_answer::<T>))
+        .route("/api/issues/title", post(post_title::<T>))
+        .route(
+            "/api/issues/status",
+            get(get_status_options::<T>).post(post_status::<T>),
+        )
+        .route("/api/issues/close", post(post_close::<T>))
+        .route("/api/issues/reopen", post(post_reopen::<T>))
         .route("/mcp", post(crate::mcp::post::<T>).get(crate::mcp::get))
         .fallback(view::<T>)
         .with_state(state))
@@ -2127,6 +2134,126 @@ where
         .await
         .context("answering the decision")??;
     Ok(Json(comment).into_response())
+}
+
+#[derive(Deserialize)]
+struct NewTitle {
+    id: String,
+    title: String,
+}
+
+#[derive(Deserialize)]
+struct NewStatus {
+    id: String,
+    status: String,
+}
+
+#[derive(Deserialize)]
+struct Closing {
+    id: String,
+    #[serde(default)]
+    reason: String,
+}
+
+/// Runs a write the user makes by hand (aim-fal.75) after the issue was found: `204` when the tracker took it, `409`
+/// with the tracker's own words when it refused (a policy, a blocker, a closed issue, a title too long for br).
+async fn user_write<T>(
+    s: &AppState<T>,
+    id: &str,
+    write: impl FnOnce(&T) -> anyhow::Result<()> + Send + 'static,
+) -> Result<Response, ApiError>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    if let Some(missing) = known_issue(s, id).await? {
+        return Ok(missing);
+    }
+    let tracker = s.tracker.clone();
+    match tokio::task::spawn_blocking(move || write(&tracker))
+        .await
+        .context("writing to the tracker")?
+    {
+        Ok(()) => Ok(StatusCode::NO_CONTENT.into_response()),
+        Err(e) => Ok((StatusCode::CONFLICT, format!("{e:#}\n")).into_response()),
+    }
+}
+
+/// Renames an issue through the tracker, as the user (contract section 2, aim-fal.75).
+async fn post_title<T>(
+    State(s): State<Arc<AppState<T>>>,
+    Json(b): Json<NewTitle>,
+) -> Result<Response, ApiError>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    if b.title.trim().is_empty() {
+        return Ok((StatusCode::BAD_REQUEST, "title is required\n").into_response());
+    }
+    let id = b.id.clone();
+    user_write(&s, &id, move |t| t.set_title(&b.id, &b.title)).await
+}
+
+/// What the user may do with an issue's state now (contract section 2, aim-fal.75).
+async fn get_status_options<T>(
+    State(s): State<Arc<AppState<T>>>,
+    Query(q): Query<CommentsQuery>,
+) -> Result<Response, ApiError>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    let Some(id) = q.id.filter(|id| !id.is_empty()) else {
+        return Ok((StatusCode::BAD_REQUEST, "id is required\n").into_response());
+    };
+    if let Some(missing) = known_issue(&s, &id).await? {
+        return Ok(missing);
+    }
+    let tracker = s.tracker.clone();
+    let options = tokio::task::spawn_blocking(move || tracker.status_options(&id))
+        .await
+        .context("reading the status options")??;
+    Ok(Json(options).into_response())
+}
+
+/// Changes a status through the tracker, as the user; closing and reopening have their own (aim-fal.75).
+async fn post_status<T>(
+    State(s): State<Arc<AppState<T>>>,
+    Json(b): Json<NewStatus>,
+) -> Result<Response, ApiError>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    if b.status.trim().is_empty() {
+        return Ok((StatusCode::BAD_REQUEST, "status is required\n").into_response());
+    }
+    let id = b.id.clone();
+    user_write(&s, &id, move |t| t.set_status(&b.id, b.status.trim())).await
+}
+
+/// Closes through the tracker's close, its gates included, as the user, with the reason it needs (aim-fal.75).
+async fn post_close<T>(
+    State(s): State<Arc<AppState<T>>>,
+    Json(b): Json<Closing>,
+) -> Result<Response, ApiError>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    if b.reason.trim().is_empty() {
+        return Ok((StatusCode::BAD_REQUEST, "reason is required\n").into_response());
+    }
+    let id = b.id.clone();
+    user_write(&s, &id, move |t| t.close(&b.id, b.reason.trim())).await
+}
+
+/// Opens a closed issue again through the tracker, as the user; the reason is optional (aim-fal.75).
+async fn post_reopen<T>(
+    State(s): State<Arc<AppState<T>>>,
+    Json(b): Json<Closing>,
+) -> Result<Response, ApiError>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    let id = b.id.clone();
+    user_write(&s, &id, move |t| t.reopen(&b.id, &b.reason)).await
 }
 
 #[derive(Deserialize)]
