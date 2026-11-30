@@ -150,6 +150,8 @@ export interface SearchActions {
   model(): Model | undefined;
   /** A match picked from the dropdown: select the node and open its side panel. */
   go(id: string): void;
+  /** The icon of the project a node belongs to, small (empty where it has none, to keep the rows aligned). */
+  icon?(id: string): HTMLElement;
 }
 
 const STATUS_TEXT: Record<string, string> = { done: "done", active: "in progress", ready: "ready", waiting: "blocked", deferred: "deferred" };
@@ -236,6 +238,7 @@ export class Search {
       const row = el(
         "li",
         { role: "option", class: `v-${m.visual}${m.dim ? " dim" : ""}`, "aria-selected": String(i === this.active) },
+        this.actions.icon?.(match.id) ?? el("span", { class: "picon none" }),
         el("span", { class: "dot", title: STATUS_TEXT[m.visual] ?? m.node.status }),
         el("span", { class: "id" }, ...marked(m.node.id, ts)),
         el("span", { class: "title" }, ...marked(m.node.title, ts)),

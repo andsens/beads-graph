@@ -11,6 +11,8 @@ import type { Comment, Session } from "./types";
 export interface PanelActions {
   select(id: string): void;
   close(): void;
+  /** The icon of the project a node belongs to, small (empty where it has none). */
+  icon?(id: string): HTMLElement;
 }
 
 const STATUS_TEXT: Record<string, string> = {
@@ -150,7 +152,10 @@ export class Panel {
       el("header", {}, el("div", { class: "id" }, n.id), close),
       el("h2", {}, n.title),
       chips,
-      n.parent ? el("p", { class: "muted" }, "Parent: ", link(n.parent)) : null,
+      // The parent with its project's icon and its title (Anders, 2026-11-30: "And here").
+      n.parent
+        ? el("p", { class: "muted parent" }, "Parent: ", this.actions.icon?.(n.parent) ?? null, link(n.parent), model.nodes.has(n.parent) ? el("span", { class: "ptitle" }, model.nodes.get(n.parent)!.node.title) : null)
+        : null,
       m.satelliteOf && m.satelliteOf !== n.parent ? el("p", { class: "muted" }, "Governs: ", link(m.satelliteOf)) : null,
       decisionBlock,
       sessBlock,

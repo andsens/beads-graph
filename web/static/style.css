@@ -128,7 +128,7 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
 }
 #search-results[hidden] { display: none; }
 #search-results li {
-  display: grid; grid-template-columns: 10px auto 1fr auto; column-gap: 8px; align-items: baseline;
+  display: grid; grid-template-columns: 16px 10px auto 1fr auto; column-gap: 8px; align-items: baseline;
   padding: 4px 8px; border-radius: 6px; cursor: pointer;
 }
 #search-results li[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); }
@@ -143,7 +143,8 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
 #search-results .id { font-family: ui-monospace, monospace; font-size: 12px; color: var(--muted); white-space: nowrap; }
 #search-results .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #search-results .tag { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; white-space: nowrap; }
-#search-results .snippet { grid-column: 3 / -1; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#search-results .snippet { grid-column: 4 / -1; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#search-results .picon { align-self: center; }
 #search-results .field { font-style: italic; }
 #search-results mark { background: color-mix(in srgb, var(--me) 30%, transparent); color: inherit; border-radius: 2px; }
 #legend {
@@ -252,6 +253,10 @@ body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 2
 #panel footer { margin-top: 16px; }
 .node-link { font-family: ui-monospace, monospace; color: var(--accent); text-decoration: none; }
 .node-link:hover { text-decoration: underline; }
+/* A project icon beside a node (aim-fal.48): the search rows, the side panel's parent line. */
+.picon { display: inline-block; width: 16px; height: 16px; flex: none; object-fit: contain; }
+#panel .parent { display: flex; align-items: center; gap: 6px; min-width: 0; }
+#panel .parent .ptitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); min-width: 0; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }

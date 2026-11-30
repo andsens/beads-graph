@@ -21,6 +21,7 @@ import { Search } from "./search";
 import type { Section, Session, ThemeMode } from "./types";
 import { Sprites } from "./sprites";
 import { textInput } from "./text-input";
+import { projectIcon } from "./project-icon";
 
 const params = readParams(location.search);
 /** The focus the page loaded with: a deep link, unless this view wrote it or already went there (viewState). */
@@ -149,6 +150,7 @@ const panel = new Panel(document.getElementById("panel")!, host, controls, {
   close() {
     select(undefined);
   },
+  icon: (id) => projectIcon(scene, scene.model!, id),
 });
 
 // Notes at the top: the log of highlights (aim-fal.47) and of locks where work happens (aim-fal.73); a click frames the
@@ -181,6 +183,7 @@ const notes = new Notes(document.getElementById("notes")!, {
 // belongs to, the same root the model gives every node (Anders: "It should switch the view to that idea").
 const search = new Search(document.getElementById("search") as HTMLInputElement, document.getElementById("search-results")!, {
   model: () => scene.model,
+  icon: (id) => projectIcon(scene, scene.model!, id),
   async go(id) {
     const m = scene.model?.nodes.get(id);
     if (m?.dim) await setView({ scope: "idea", id: m.root, focus: id });
