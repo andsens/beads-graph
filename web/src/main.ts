@@ -122,6 +122,9 @@ const card = new Card(document.getElementById("card")!, controls, {
     panelOpen = true;
     refreshPanel();
   },
+  select(id) {
+    flyTo(id);
+  },
   // The project card (Anders, 2026-11-30): Focus scopes the view to the project, as "Its system alone" did in the
   // side panel; in that view the same button goes back to everything.
   focus(id) {

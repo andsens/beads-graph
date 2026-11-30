@@ -3,6 +3,7 @@
 import type { Camera } from "./camera";
 import { el, keepFocus } from "./dom";
 import type { Model } from "./model";
+import { summaryNodes } from "./rich-text";
 import { isProject } from "./panel";
 import { baseTitleBox, edgeEnds, hasBigLabel, KNOB_HIT, labelRow, nodeRadius, screenBox } from "./render";
 import type { Scene } from "./scene";
@@ -18,21 +19,6 @@ const MARGIN = 8;
 const KNOB_CLEAR = 2;
 /** Space between the card and the node's label row. */
 const LABEL_CLEAR = 2;
-
-/** The first paragraph of a description, whitespace folded, at most SUMMARY_MAX characters (cut at a word). A
- *  paragraph that opens with the title loses it: the node already shows the title. */
-export function summaryOf(description: string | undefined, title = ""): string {
-  let first = (description ?? "").trim().split(/\n\s*\n/)[0]?.replace(/\s+/g, " ").trim() ?? "";
-  const t = title.replace(/\s+/g, " ").trim();
-  if (t && first.toLowerCase().startsWith(t.toLowerCase())) {
-    const rest = first.slice(t.length).replace(/^[\s:;,.–-]+/, "");
-    first = rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : "";
-  }
-  if (first.length <= SUMMARY_MAX) return first;
-  const cut = first.slice(0, SUMMARY_MAX - 1);
-  const space = cut.lastIndexOf(" ");
-  return `${(space > SUMMARY_MAX / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.–-]+$/, "")}…`;
-}
 
 /** Longest question or error on the card; the side panel has the full text. At most ASKS_MAX questions show. */
 const ASK_MAX = 140;
@@ -50,6 +36,8 @@ export function shorten(text: string, max: number): string {
 export interface CardActions {
   /** Open the side panel on this node. */
   more(id: string): void;
+  /** Fly to a node: a deep link in the summary was clicked. */
+  select(id: string): void;
   /** The view scoped to this project (scope=idea with the root as its sun), or back to everything when it already is. */
   focus(id: string): void;
   /** Whether the view is scoped to this project now. */
@@ -80,7 +68,11 @@ export class Card {
     if (!m) return this.hide();
     this.id = id;
     keepFocus(this.root, () => {
-      const summary = summaryOf(m.node.description, m.node.title);
+      // The summary as inline markdown (aim-fal.63), cut to the same length as the plain text was.
+      const summary = summaryNodes(m.node.description, m.node.title, SUMMARY_MAX, {
+        focus: (target) => this.actions.select(target),
+        titleOf: (target) => model.nodes.get(target)?.node.title,
+      });
       const more = el("button", { class: "secondary", title: "The full description, comments and links in the side panel" }, "More");
       more.addEventListener("click", () => this.actions.more(id));
       // A project root (Anders, 2026-11-30): Focus, and right next to it collapse or expand.
@@ -104,7 +96,7 @@ export class Card {
       }
       const parts = [
         this.asks(id, sessions),
-        summary ? el("p", { class: "summary" }, summary) : null,
+        summary ? el("p", { class: "summary md" }, ...summary) : null,
         // An open decision takes its answer here too, in a box as small as a session message box (aim-fal.53).
         this.controls.decisionBlock(id, m.openDecision && m.node.status !== "closed", true),
         // More than two sessions: one line each, so the card stays short (it never scrolls).

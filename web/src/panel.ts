@@ -1,8 +1,10 @@
-// Details of the selected node, and the session controls the host announced. Text goes in as text only.
+// Details of the selected node, and the session controls the host announced. Text goes in as text only; issue text
+// as markdown, built as DOM nodes (aim-fal.63).
 import { fetchComments } from "./api";
 import { type Child, el, keepFocus } from "./dom";
 import type { Host } from "./host";
 import type { Model, ModelNode } from "./model";
+import { type RichTextOptions, richText } from "./rich-text";
 import { liveSession, type SessionControls } from "./session-controls";
 import type { Comment, Session } from "./types";
 
@@ -36,28 +38,14 @@ export function acceptanceLines(text: string): AcceptanceLine[] {
   return out;
 }
 
-/** The acceptance criteria as a read-only checklist. */
-function acceptanceBlock(text: string | undefined): HTMLElement | null {
+/** The acceptance criteria as markdown, its checklist items as read-only checkboxes, with the count of those done. */
+function acceptanceBlock(text: string | undefined, md: RichTextOptions): HTMLElement | null {
   const lines = text ? acceptanceLines(text) : [];
   if (!lines.length) return null;
   const items = lines.filter((l) => l.item);
   const done = items.filter((l) => l.item && l.done).length;
   const title = items.length ? `Acceptance (${done} of ${items.length})` : "Acceptance";
-  return el(
-    "section",
-    { class: "acceptance" },
-    el("h3", {}, title),
-    el(
-      "ul",
-      {},
-      ...lines.map((l) => {
-        if (!l.item) return el("li", { class: "text" }, l.text);
-        const box = el("input", { type: "checkbox", disabled: "", "aria-label": l.done ? "done" : "open" });
-        box.checked = l.done;
-        return el("li", { class: l.done ? "item done" : "item" }, el("label", {}, box, el("span", {}, l.text)));
-      }),
-    ),
-  );
+  return el("section", { class: "acceptance" }, el("h3", {}, title), richText(text!, md));
 }
 
 /** A project root (aim-fal.46): an issue at the top of its tree with children, drawn as its project's base. */
@@ -128,6 +116,9 @@ export class Panel {
       return a;
     };
 
+    // Deep links in the text (`?focus=ID`) fly within the view, as the links below do.
+    const md: RichTextOptions = { focus: (target) => this.actions.select(target), titleOf: (target) => model.nodes.get(target)?.node.title };
+
     const deps = model.edges.filter((e) => e.from === id && e.type !== "parent-child");
     const dependents = model.edges.filter((e) => e.to === id && e.type !== "parent-child");
     const relList = (title: string, items: { other: string; type: string }[]) =>
@@ -151,7 +142,7 @@ export class Panel {
 
     const sessBlock = this.controls.block(id, m.node.ready, !!m.node.blocked, sessions, false, true);
     const notice = this.controls.notice(id);
-    const commentBlock = this.commentBlock(id, sessions);
+    const commentBlock = this.commentBlock(id, sessions, md);
     const decisionBlock = this.controls.decisionBlock(id, m.openDecision && n.status !== "closed", false);
     const iconBlock = this.controls.iconBlock(id, isProject(m), false);
 
@@ -165,9 +156,9 @@ export class Panel {
       sessBlock,
       iconBlock,
       notice,
-      n.description ? el("section", {}, el("h3", {}, "Description"), el("div", { class: "text" }, n.description)) : null,
-      acceptanceBlock(n.acceptance),
-      n.notes ? el("section", {}, el("h3", {}, "Notes"), el("div", { class: "text" }, n.notes)) : null,
+      n.description ? el("section", {}, el("h3", {}, "Description"), richText(n.description, md)) : null,
+      acceptanceBlock(n.acceptance, md),
+      n.notes ? el("section", {}, el("h3", {}, "Notes"), richText(n.notes, md)) : null,
       commentBlock,
       relList("Depends on", deps.map((e) => ({ other: e.to, type: e.type }))),
       relList("Needed by", dependents.map((e) => ({ other: e.from, type: e.type }))),
@@ -184,7 +175,7 @@ export class Panel {
 
   /** The node's comments, oldest first. A held-back steering message has a button that sends it to the session after
    *  all (Anders, on aim-fal.29: the user keeps the power to wake it). */
-  private commentBlock(nodeId: string, sessions: Session[]): HTMLElement | null {
+  private commentBlock(nodeId: string, sessions: Session[], md: RichTextOptions): HTMLElement | null {
     const list = this.comments?.id === nodeId ? this.comments.list : undefined;
     if (!list?.length) return null;
     const target = this.host.can("send-message") ? liveSession(sessions) : undefined;
@@ -213,7 +204,7 @@ export class Panel {
           Number.isNaN(when.getTime()) ? c.createdAt : when.toLocaleString(),
           c.steering ? " · held back from the session" : "",
         ),
-        el("div", { class: "text" }, c.text),
+        richText(c.text, md),
         action,
       );
     });

@@ -211,7 +211,6 @@ body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 2
 #panel .id { font-family: ui-monospace, monospace; color: var(--muted); }
 #panel h2 { font-size: 15px; margin: 4px 0 8px; }
 #panel h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 14px 0 4px; }
-#panel .text { white-space: pre-wrap; overflow-wrap: anywhere; }
 #panel ul { margin: 0; padding: 0; list-style: none; }
 #panel ul.rel li { padding: 2px 0; }
 #panel footer { margin-top: 16px; }
@@ -265,8 +264,8 @@ body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 2
 #moving canvas { display: block; }
 #panel .notice, #card .notice { border-left: 3px solid var(--s-waiting); padding: 2px 8px; margin: 8px 0; }
 #panel .notice.failed, #card .notice.failed { border-left-color: var(--s-failed); }
-.comments ul { display: grid; gap: 6px; }
-.comment { border-top: 1px solid var(--border); padding-top: 4px; }
+.comments ul { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr); }
+.comment { border-top: 1px solid var(--border); padding-top: 4px; min-width: 0; }
 .comment.steering { border-left: 3px solid var(--s-waiting); border-top: none; padding-left: 8px; }
 .comment button { margin-top: 4px; }
 #card {
@@ -302,10 +301,48 @@ body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 2
 #card .session.compact .session-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #card .session.compact .state { color: var(--muted); font-size: 12px; flex: none; }
 #card .session-head button { padding-left: 6px; padding-right: 6px; }
-.acceptance li.item label { display: flex; gap: 6px; align-items: flex-start; }
-.acceptance li.item input { margin: 3px 0 0; flex: none; }
-.acceptance li.item.done span { color: var(--muted); }
-.acceptance li { padding: 1px 0; }
+/* Issue text as markdown (aim-fal.63, rich-text.ts): the panel font and size throughout, headings a step up at most,
+   so the section titles (h3) stay the landmarks. Colours from the theme variables, for both themes. */
+.md { overflow-wrap: anywhere; }
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p { margin: 0 0 6px; }
+.md h4, .md h5, .md h6 { font-weight: 600; margin: 10px 0 4px; line-height: 1.3; }
+.md h4 { font-size: 14px; }
+.md h5 { font-size: 13px; }
+.md h6 { font-size: 13px; color: var(--muted); }
+#panel .md ul, #panel .md ol { margin: 0 0 6px; padding-left: 20px; }
+#panel .md ul { list-style: disc; }
+#panel .md ul ul { list-style: circle; }
+#panel .md ol { list-style: decimal; }
+#panel .md li { padding: 1px 0; }
+#panel .md li > ul, #panel .md li > ol, #panel .md li > p:last-child { margin-bottom: 0; }
+#panel .md ul.md-tasks { list-style: none; padding-left: 2px; }
+.md li.task { display: flex; gap: 6px; align-items: flex-start; }
+.md li.task > input { margin: 3px 0 0; flex: none; }
+.md li.task > span { min-width: 0; }
+.md li.task.done > span { color: var(--muted); }
+.md code {
+  font-family: ui-monospace, monospace; font-size: 0.92em; padding: 0 3px; border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+.md pre {
+  margin: 0 0 6px; padding: 6px 8px; overflow-x: auto; border-radius: 6px; border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--text) 5%, transparent); line-height: 1.4;
+}
+.md pre code { padding: 0; background: none; font-size: 12px; white-space: pre; overflow-wrap: normal; }
+.md blockquote { margin: 0 0 6px; padding: 0 0 0 9px; border-left: 3px solid var(--border); color: var(--muted); }
+.md hr { border: 0; border-top: 1px solid var(--border); margin: 8px 0; }
+.md a.md-link { color: var(--accent); text-decoration: none; }
+.md a.md-link:hover { text-decoration: underline; }
+.md a.md-focus { font-family: ui-monospace, monospace; font-size: 0.95em; }
+.md del { color: var(--muted); }
+.md .md-table { overflow-x: auto; margin: 0 0 6px; }
+.md table { border-collapse: collapse; font-size: 12px; }
+.md th, .md td { border: 1px solid var(--border); padding: 2px 6px; text-align: left; vertical-align: top; overflow-wrap: normal; }
+.md th { font-weight: 600; background: color-mix(in srgb, var(--text) 5%, transparent); }
+/* The card summary is inline only: code and links, never blocks, so it stays as short as the plain text was. */
+#card .summary code { white-space: normal; }
 /* Answering what a session asks (aim-fal.53) */
 .prompt .prompt-text { overflow-wrap: anywhere; }
 .prompt .choices { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 2px; }

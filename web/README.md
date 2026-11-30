@@ -8,6 +8,7 @@ nix shell nixpkgs#nodejs
 npm ci
 npm run build      # static files in dist/ for the core to embed (index.html, style.css, app.js)
 npm run typecheck
+npm test           # the markdown parser (node --test, Node 24 strips the types)
 npm run dev        # http://127.0.0.1:8000/ and the stub host at /dev/host.html
 ```
 
@@ -19,6 +20,17 @@ in-memory graph (`POST /dev/mutate`, dev only) to watch reflows. `PORT` and `HOS
 Like the core's `serve --dev` (contract section 2), the dev server rebuilds on every change under `src/` or
 `static/` and sends `event: reload`; an open view reloads itself and comes back to the same scope and focus (from
 its URL), camera and selection (from sessionStorage), and positions (written before the reload).
+
+## Issue text as markdown (aim-fal.63)
+
+Descriptions, notes, acceptance criteria and comments render as markdown in the side panel; the card shows the first
+paragraph as inline markdown, cut at 160 visible characters. `src/markdown.ts` is a hand-written subset (headings,
+emphasis, strikethrough, code spans and fences, lists with task items, blockquotes, GFM tables, links, bare URLs),
+parsed into a tree that `src/rich-text.ts` builds with createElement and text nodes, never HTML: raw HTML in the text
+shows as text. Links survive only to http(s) (new tab, `noopener`), and as deep links of the view (`?focus=ID`,
+relative or on a loopback host), which fly to the node within the view. Images become links to the image. A text
+wrapped by hand (a line ends in lowercase or a comma and the next goes on in lowercase) has soft line breaks, as in
+CommonMark; in other texts a single newline is a line break, as in GitHub issues.
 
 ## Layout (aim-fal.21)
 
