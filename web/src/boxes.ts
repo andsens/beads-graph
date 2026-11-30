@@ -123,6 +123,11 @@ export function boxIsBig(m: ModelNode): boolean {
   return !m.faded && m.sun;
 }
 
+/** Whether a box holds its title at zoom `k`; below this step boxes shrink. */
+export function boxTextShows(k: number): boolean {
+  return FONT * k >= TEXT_MIN_PX;
+}
+
 /** A box on screen at zoom `k`: its full size with the title while the text is at least TEXT_MIN_PX, else shrunk. */
 export function boxAt(m: ModelNode, k: number): Box {
   if (m.collapsed) {

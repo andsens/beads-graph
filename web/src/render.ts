@@ -10,7 +10,7 @@ import type { Session } from "./types";
 import type { Attention } from "./attention";
 import type { Note } from "./dev";
 import type { Motion, Rect, Sprites } from "./sprites";
-import { boxAt, boxFont, boxIsBig, boxPath, isBox, lineHeight, rimAlong, type Box } from "./boxes";
+import { boxAt, boxFont, boxIsBig, boxPath, boxTextShows, isBox, lineHeight, rimAlong, type Box } from "./boxes";
 import { ARCH, ARCH_LEVELS, archAt, archDashes, archDepth, archLevelDepth, CrossingIndex, drawShadow, type ArchFrame, type Lift, type Shape, type Stroke, type WorldEdge } from "./depth";
 
 export interface RenderState {
@@ -1686,6 +1686,11 @@ function labelPriority(m: ModelNode, st: RenderState): number {
   }
 }
 
+/** A node with a running or waiting session, or an open decision: the labels that stay zoomed out. */
+function activeNow(m: ModelNode, st: RenderState): boolean {
+  return (m.openDecision && m.node.status !== "closed") || !!st.sessions.get(m.node.id)?.some((s) => s.state === "running" || s.state === "waiting");
+}
+
 // Text widths by font and text: measureText is the costliest call per label.
 const widths = new Map<string, number>();
 function textWidth(ctx: CanvasRenderingContext2D, font: string, text: string): number {
@@ -1723,6 +1728,7 @@ function guarded(ctx: CanvasRenderingContext2D, what: string, id: string, draw: 
 function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState, scr: Map<string, Point>): void {
   const model = scene.model!;
   const candidates: { m: ModelNode; pri: number; focus: boolean; c: Point }[] = [];
+  const lowZoom = !boxTextShows(cam.k);
   for (const id of scene.drawOrder()) {
     if (scene.baseIds.has(id)) continue;
     const m = model.nodes.get(id)!;
@@ -1737,7 +1743,12 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
     const r = nodeRadius(m) * cam.k;
     // Level of detail: the closer you zoom, the more labels show.
     const focus = isFocused(st, id);
-    const show = focus || (pri === 1 && cam.k > 0.12) || (pri <= 4 && r >= 4) || r >= 6.5 || (m.satelliteOf && r >= 3.5);
+    // Zoomed out past the small-text step, only what is active right now is labelled: a running or waiting session or an
+    // open decision (Anders on aim-fal.25, 2026-11-30: "And why do these node texts suddenly pop up", then "b").
+    // Collapsed ideas keep their labels as before.
+    const show = focus || (lowZoom && !m.collapsed
+      ? activeNow(m, st)
+      : (pri === 1 && cam.k > 0.12) || (pri <= 4 && r >= 4) || r >= 6.5 || (m.satelliteOf && r >= 3.5));
     if (show) candidates.push({ m, pri, focus, c });
   }
   candidates.sort((a, b) => Number(b.focus) - Number(a.focus) || a.pri - b.pri);
