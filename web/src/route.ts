@@ -80,3 +80,30 @@ export function visible(pts: readonly Point[], width: number, height: number, pa
   }
   return !(x1 < -pad || y1 < -pad || x0 > width + pad || y0 > height + pad);
 }
+
+/** The polyline with its corners rounded as `trace` rounds them, as points (each corner a few points along a curve):
+ *  for a line that is moved point by point afterwards, as a lifted edge is (aim-fal.85). */
+export function rounded(pts: readonly Point[], corner = CORNER): Point[] {
+  const n = pts.length;
+  if (n < 3) return [...pts];
+  const out: Point[] = [pts[0]!];
+  for (let i = 1; i < n - 1; i++) {
+    const p = pts[i - 1]!, q = pts[i]!, r = pts[i + 1]!;
+    const l1 = Math.hypot(q.x - p.x, q.y - p.y);
+    const l2 = Math.hypot(r.x - q.x, r.y - q.y);
+    const rad = Math.min(corner, l1 / 2, l2 / 2);
+    if (rad < 0.5) {
+      out.push(q);
+      continue;
+    }
+    // A quadratic curve from `rad` before the corner to `rad` after it, the corner its control point.
+    const a = { x: q.x + ((p.x - q.x) * rad) / l1, y: q.y + ((p.y - q.y) * rad) / l1 };
+    const b = { x: q.x + ((r.x - q.x) * rad) / l2, y: q.y + ((r.y - q.y) * rad) / l2 };
+    for (let k = 0; k <= 4; k++) {
+      const t = k / 4, s = 1 - t;
+      out.push({ x: s * s * a.x + 2 * s * t * q.x + t * t * b.x, y: s * s * a.y + 2 * s * t * q.y + t * t * b.y });
+    }
+  }
+  out.push(pts[n - 1]!);
+  return out;
+}

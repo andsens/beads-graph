@@ -114,7 +114,7 @@ the bands on the canvas edge towards those out of view, is on small canvases of 
 each holds one period of its animation as frames under each other, played by a stepped transform animation that the
 compositor runs, 25 to 40 ms a frame. While the camera or the nodes move they are drawn live every frame, as before.
 
-Depth that carries meaning, two trials (`src/depth.ts`); each has a switch in the URL to compare:
+Depth that carries meaning, trials (`src/depth.ts`); each has a switch in the URL to compare:
 
 - Elevation (aim-fal.57, `?elevation=0` turns it off): every node casts a small soft shadow (Anders, 2026-11-30:
   "I'd like all nodes to have that little shadow"), one with a running session a step deeper, one with a waiting
@@ -142,6 +142,18 @@ Depth that carries meaning, two trials (`src/depth.ts`); each has a switch in th
   bases, the whole arch under the nodes and under every surface edge, so arches take no part in the crossings.
   Knobs on related edges leave along the arch. The dashes are batched into one path per opacity and depth level
   (six levels); nothing is drawn at rest. While aim-fal.76 is open, the eye, share, limit and drop are dev controls (below).
+- Lift (aim-fal.85, `?lift=0` draws blocks edges flat): a blocks edge arches up over the plane, the mirror of the
+  related arches (Anders, 2026-11-30: "The solid lines go *up* over. And we lose the gaps in the lines."). It rises
+  from rim to rim, along its route if it has one (corners rounded first, as a flat route draws them), to a height at
+  the middle of 0.12 of its length easing towards a limit of 1500 layout units, as the arches sink, and at most 0.6 of
+  the eye. The same eye (1220 px above the window middle) sees a point at height h px further from that middle by
+  eye / (eye − h): the middle bows outwards and pans a little faster than the ends. Higher, the line grows up to 0.5
+  wider and 0.25 stronger. A shadow of the line lies on the plane under the surface edges, dropped by 0.2 of the
+  height, wider and fainter the higher the line. The lifted edges draw over the nodes and bases (under labels and
+  knobs), without crossing gaps in either direction; parent links stay flat with their gaps. The arrow head stays at
+  the dependent's end, along the curve; knobs leave along the curve. Pieces are batched by opacity and height level
+  (six levels); nothing is drawn at rest. While aim-fal.85 is open, share, limit, shadow opacity and shadow drop are
+  dev controls.
 
 Edge ends (aim-fal.51): at the hovered or selected node, each of its edges (parent links, blocks, and the related ones
 that show there) gets a knob, a dot of radius 3.5 px in the edge colour with a rim of the background, 14 px out along

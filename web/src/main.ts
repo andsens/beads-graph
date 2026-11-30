@@ -42,6 +42,7 @@ const state: RenderState = {
   crossings: params.crossings,
   relatedAll: params.relatedAll,
   arch: params.arch,
+  lift: params.lift,
 };
 // A highlight on a project root frames its base (aim-fal.70).
 state.attention!.baseBounds = (id) => scene.baseBounds(id);

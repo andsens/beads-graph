@@ -10,6 +10,7 @@
 // and the node boxes); each frame only checks those candidates on screen and cuts the gaps.
 import type { Point } from "./layout";
 import type { Box } from "./boxes";
+import { devControl } from "./dev-controls";
 
 // --- Elevation ------------------------------------------------------------------------------------------------
 
@@ -135,6 +136,8 @@ export class CrossingIndex {
   model?: object;
   /** Whether related edges were left out, as arches (aim-fal.76). */
   arch = false;
+  /** Whether blocks edges were left out, lifted (aim-fal.85). */
+  lift = false;
   /** Time the last build took, in ms (for measuring). */
   buildMs = 0;
 
@@ -378,7 +381,7 @@ function pieces(line: Point[], at: number[], gaps: [number, number][]): Point[][
 // get shorter and thinner and fade into the background. The deep middle is drawn under the bases, the whole arch under
 // the nodes; as it lies under every surface edge, it takes no part in the crossings.
 
-/** Live: the dev controls below change share, max, drop and eye while Anders tunes them. */
+/** The arches as Anders tuned them (aim-fal.76). */
 export const ARCH: {
   share: number; max: number; drop: number; eye: number; shrink: number; fade: number; under: number; dash: number;
 } = {
@@ -402,9 +405,6 @@ export const ARCH: {
   /** Dash and gap at the surface, in CSS pixels (as the related edges on the surface: 4 and 4). */
   dash: 4,
 };
-
-// Dev controls for Anders to tune the arches while aim-fal.76 is open (aim-fal.78). Once he settles, the values
-// become the defaults above and these go.
 
 /** Depth levels a dash is batched into. */
 export const ARCH_LEVELS = 6;
@@ -480,4 +480,124 @@ export function archDashes(p: Point, q: Point, f: ArchFrame, out: (pts: Point[],
 /** Depth share at the middle of a level, for its width and opacity. */
 export function archLevelDepth(level: number): number {
   return (level + 0.5) / ARCH_LEVELS;
+}
+
+// --- Lifted edges -------------------------------------------------------------------------------------------------
+//
+// Blocks edges arch up over the plane (aim-fal.85), the mirror of the related arches: each rises from the rim of one
+// node to a height at its middle that grows with its length, and comes down on the other. The same viewer as for the
+// arches (ARCH.eye above the window middle) sees a point above the plane further from that middle, by the factor
+// eye / (eye − height): the lifted middle bows away from the window middle, moves a little more than the ends when
+// panning, and draws a little wider and stronger. A routed edge lifts along its route. A soft shadow of the line lies on
+// the plane, dropped below it by a share of the height, so the height reads where the line passes over nodes. The
+// lifted edges draw over the nodes and bases; as they lie above every surface edge, they take no part in the crossings.
+
+/** Live: the dev controls below change share, max and shadow while Anders tunes them. */
+export const RISE: { share: number; max: number; grow: number; bright: number; shadow: number; drop: number } = {
+  /** Height at the middle as a share of the length, in layout units, easing towards the limit `max` (as ARCH). */
+  share: 0.12,
+  max: 1500,
+  /** At the highest point: line width grows by this share, opacity by `bright` (up to full). */
+  grow: 0.5,
+  bright: 0.25,
+  /** Opacity of the shadow on the plane at the surface; 0 turns it off. */
+  shadow: 0.5,
+  /** How far below the line its shadow falls, as a share of the height (light from above, a little north). */
+  drop: 0.2,
+};
+
+// Dev controls for Anders to tune the lift while aim-fal.85 is open (aim-fal.78). Once he settles, the values become
+// the defaults above and these go.
+devControl({ kind: "slider", id: "lift.share", job: "aim-fal.85", label: "Lift: share of the length", min: 0, max: 1, step: 0.01, default: RISE.share, set: (v) => (RISE.share = v) });
+devControl({ kind: "slider", id: "lift.max", job: "aim-fal.85", label: "Lift: limit, eased towards (layout units)", min: 0, max: 1500, step: 10, default: RISE.max, set: (v) => (RISE.max = v) });
+devControl({ kind: "slider", id: "lift.shadow", job: "aim-fal.85", label: "Lift: shadow opacity", min: 0, max: 1, step: 0.05, default: RISE.shadow, set: (v) => (RISE.shadow = v) });
+devControl({ kind: "slider", id: "lift.drop", job: "aim-fal.85", label: "Lift: shadow drop per height", min: 0, max: 1, step: 0.05, default: RISE.drop, set: (v) => (RISE.drop = v) });
+
+/** Height levels a piece of a lifted line is batched into. */
+export const RISE_LEVELS = 6;
+
+/** Never higher than this share of the eye: the factor eye / (eye − height) stays at most 1 / (1 − share). */
+const RISE_CAP = 0.6;
+
+/** The height at the middle of a lifted line of length `len` (screen pixels), in screen pixels. */
+export function riseHeight(len: number, f: ArchFrame): number {
+  const h = softDepth(RISE.share * len, RISE.max * f.k);
+  return f.eye > 0 ? Math.min(h, f.eye * RISE_CAP) : h;
+}
+
+/** Screen point (x, y) on the plane lifted by `z` pixels: further from the window middle. */
+function riseProject(x: number, y: number, z: number, f: ArchFrame): Point {
+  const s = f.eye > 0 ? f.eye / (f.eye - z) : 1;
+  return { x: f.cx + (x - f.cx) * s, y: f.cy + (y - f.cy) * s };
+}
+
+/** A polyline on screen lifted into an arch along its arc length: the points of the arch, their height as a share of
+ *  the top (0 at the ends, 1 at the middle), and the shadow on the plane. Sampled at most 4 px apart, corners kept. */
+export function riseLine(line: Point[], f: ArchFrame): { pts: Point[]; u: number[]; shadow: Point[] } | undefined {
+  const at: number[] = [0];
+  for (let i = 1; i < line.length; i++) at.push(at[i - 1]! + Math.hypot(line[i]!.x - line[i - 1]!.x, line[i]!.y - line[i - 1]!.y));
+  const len = at[at.length - 1]!;
+  if (len < 1) return undefined;
+  const top = riseHeight(len, f);
+  const pts: Point[] = [], u: number[] = [], shadow: Point[] = [];
+  const add = (x: number, y: number, m: number) => {
+    const t = m / len;
+    const w = 4 * t * (1 - t);
+    const z = top * w;
+    pts.push(riseProject(x, y, z, f));
+    u.push(w);
+    shadow.push({ x, y: y + z * RISE.drop });
+  };
+  // Fewer samples per leg for a long line (at most about 160 in all), at least 4 per leg.
+  const stepLen = Math.max(4, len / 160);
+  for (let i = 0; i + 1 < line.length; i++) {
+    const p = line[i]!, q = line[i + 1]!;
+    const l = at[i + 1]! - at[i]!;
+    const n = Math.max(1, Math.min(200, Math.ceil(l / stepLen)));
+    for (let j = 0; j < n; j++) add(p.x + ((q.x - p.x) * j) / n, p.y + ((q.y - p.y) * j) / n, at[i]! + (l * j) / n);
+  }
+  const last = line[line.length - 1]!;
+  add(last.x, last.y, len);
+  return { pts, u, shadow };
+}
+
+/** The point at arc length `m` along the polyline `line` lifted as riseLine lifts it (for the knobs at its ends). */
+export function risePointAt(line: Point[], m: number, f: ArchFrame): Point {
+  let len = 0;
+  for (let i = 1; i < line.length; i++) len += Math.hypot(line[i]!.x - line[i - 1]!.x, line[i]!.y - line[i - 1]!.y);
+  let walked = 0;
+  for (let i = 1; i < line.length; i++) {
+    const p = line[i - 1]!, q = line[i]!;
+    const l = Math.hypot(q.x - p.x, q.y - p.y);
+    if (walked + l >= m || i === line.length - 1) {
+      const s = l > 0 ? Math.max(0, Math.min(1, (m - walked) / l)) : 0;
+      const t = len > 0 ? Math.min(1, m / len) : 0;
+      return riseProject(p.x + (q.x - p.x) * s, p.y + (q.y - p.y) * s, riseHeight(len, f) * 4 * t * (1 - t), f);
+    }
+    walked += l;
+  }
+  return line[0]!;
+}
+
+/** Cuts a lifted line into runs by height level (0 at the surface to RISE_LEVELS − 1 at the top), each passed to
+ *  `out`; neighbouring runs share their end point, so the line stays whole. */
+export function riseRuns(pts: Point[], u: number[], out: (run: Point[], level: number) => void): void {
+  const lv = (w: number) => Math.min(RISE_LEVELS - 1, Math.floor(w * RISE_LEVELS));
+  let run: Point[] = [pts[0]!];
+  let level = lv((u[0]! + (u[1] ?? u[0]!)) / 2);
+  for (let i = 1; i < pts.length; i++) {
+    const l = lv((u[i - 1]! + u[i]!) / 2);
+    if (l !== level) {
+      if (run.length > 1) out(run, level);
+      run = [pts[i - 1]!];
+      level = l;
+    }
+    run.push(pts[i]!);
+  }
+  if (run.length > 1) out(run, level);
+}
+
+/** Height share at the middle of a level, for its width, opacity and shadow. */
+export function riseLevelHeight(level: number): number {
+  return (level + 0.5) / RISE_LEVELS;
 }

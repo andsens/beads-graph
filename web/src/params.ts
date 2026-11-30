@@ -19,6 +19,8 @@ export interface ViewParams {
   relatedAll: boolean;
   /** Related edges dip under the plane in an arch (aim-fal.76), a trial: `arch=0` draws them flat on the surface. */
   arch: boolean;
+  /** Blocks edges arch up over the plane (aim-fal.85), a trial: `lift=0` draws them flat on the surface. */
+  lift: boolean;
 }
 
 export function readParams(search: string): ViewParams {
@@ -37,6 +39,7 @@ export function readParams(search: string): ViewParams {
     crossings: q.get("crossings") !== "0",
     relatedAll: q.get("related") !== "selected",
     arch: q.get("arch") !== "0",
+    lift: q.get("lift") !== "0",
   };
 }
 

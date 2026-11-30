@@ -1,7 +1,7 @@
 // Drawing the scene on canvas, and hit-testing against the same geometry.
 import type { Camera } from "./camera";
 import type { Point } from "./layout";
-import { attach, polyline, routeKey, trace, trim, visible as routeVisible } from "./route";
+import { attach, polyline, rounded, routeKey, trace, trim, visible as routeVisible } from "./route";
 import type { ModelNode } from "./model";
 import type { Scene } from "./scene";
 import { palettes, type Palette } from "./theme";
@@ -12,7 +12,7 @@ import type { Note } from "./dev";
 import type { Motion, Rect, Sprites } from "./sprites";
 import { activeRank } from "./active-labels";
 import { boxAt, boxFont, boxIsBig, boxPath, boxTextShows, isBox, lineHeight, rimAlong, type Box } from "./boxes";
-import { ARCH, ARCH_LEVELS, archAt, archDashes, archDepth, archLevelDepth, CrossingIndex, drawShadow, type ArchFrame, type Lift, type Shape, type Stroke, type WorldEdge } from "./depth";
+import { ARCH, ARCH_LEVELS, archAt, archDashes, archDepth, archLevelDepth, CrossingIndex, drawShadow, RISE, RISE_LEVELS, riseHeight, riseLevelHeight, riseLine, risePointAt, riseRuns, type ArchFrame, type Lift, type Shape, type Stroke, type WorldEdge } from "./depth";
 
 export interface RenderState {
   selected?: string;
@@ -46,6 +46,8 @@ export interface RenderState {
   relatedAll?: boolean;
   /** Related edges dip under the plane in an arch (aim-fal.76); `?arch=0` draws them flat on the surface. */
   arch?: boolean;
+  /** Blocks edges arch up over the plane (aim-fal.85); `?lift=0` draws them flat on the surface. */
+  lift?: boolean;
 }
 
 /** Radius in layout units: of a decision, half the diagonal of its diamond over 1.25; of a box, a size for the
@@ -311,6 +313,9 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   archOn = !!st.arch;
   const frame = archFrame(cam);
   const arches = new Map<string, ArchGroup>();
+  // Blocks edges lifted over the plane (aim-fal.85), batched by opacity and emphasis, then by height level.
+  liftOn = !!st.lift;
+  const lifted = new Map<string, LiftGroup>();
   // An edge at a node on a collapsed idea ends at the idea's node instead (aim-fal.55); one inside it isn't drawn, and
   // several between the same two ends are drawn once.
   const folded = new Set<string>();
@@ -343,7 +348,8 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     }
     if (baseTo) pts[0] = baseAnchor(scene, cam, e.to, pts[1]!) ?? pts[0]!;
     if (baseFrom) pts[pts.length - 1] = baseAnchor(scene, cam, e.from, pts[pts.length - 2]!) ?? pts[pts.length - 1]!;
-    if (via ? !routeVisible(pts, width, height, M) : !segVisible(pts[0]!, pts[pts.length - 1]!)) continue;
+    const lift = st.lift && e.type === "blocks";
+    if (lift ? !liftVisible(pts, frame, width, height, M) : via ? !routeVisible(pts, width, height, M) : !segVisible(pts[0]!, pts[pts.length - 1]!)) continue;
     const boxFrom = screenBox(from, cam), boxTo = screenBox(to, cam);
     // A routed edge ends on a box side where its end segment comes in square to it (aim-fal.25); there it needs no
     // cut at the outline.
@@ -376,6 +382,10 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const line = trim(pts, ra, rb + 2);
     if (!line) continue;
     const lineWidth = look ? look.width : hot ? HOT_WIDTH : 1;
+    if (lift) {
+      gatherLift(lifted, frame, line, hot, al, lineWidth, look?.arrow);
+      continue;
+    }
     const key = `${blocks ? 1 : 0}|${hot ? 1 : 0}|${al}`;
     let g = groups.get(key);
     if (!g) groups.set(key, (g = { blocks, hot, alpha: al, width: lineWidth, lines: [], arrows: [] }));
@@ -401,7 +411,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   }
   // Where edges cross, the lower breaks around the upper; an edge breaks around a box it runs through (aim-fal.58).
   const all = [...spokeGroups.flatMap((g) => g.strokes), ...[...groups.values()].flatMap((g) => g.lines)];
-  const cut = st.crossings ? crossingsFor(scene, !!st.arch).cut(all, (id) => screenShape(model.nodes.get(id), S(id), cam, scene)) : undefined;
+  const cut = st.crossings ? crossingsFor(scene, !!st.arch, !!st.lift).cut(all, (id) => screenShape(model.nodes.get(id), S(id), cam, scene)) : undefined;
   const traceAll = (strokes: Stroke[]) => {
     for (const s of strokes) for (const piece of cut?.get(s) ?? [s.line]) trace(ctx, piece);
   };
@@ -411,6 +421,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   const topIcons = scene.bases.length ? drawBases(ctx, scene, cam, pal, st, mix) : [];
   if (SECTION_FRAMES && scene.sections.length) drawSections(ctx, scene, cam, pal, scr);
   drawArches(ctx, pal, arches, false);
+  drawLiftShadows(ctx, pal, lifted);
   ctx.setLineDash([]);
   for (const g of spokeGroups) {
     if (!g.strokes.length) continue;
@@ -544,6 +555,8 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     ctx.drawImage(t.img, t.x, t.y, t.s, t.s);
   }
   ctx.globalAlpha = 1;
+  // The lifted blocks edges over everything on the plane (aim-fal.85): nodes, bases, icons; under labels and knobs.
+  drawLifted(ctx, pal, lifted);
 
   drawLabels(ctx, scene, cam, pal, st, scr);
   drawEdgeEnds(ctx, scene, cam, pal, st);
@@ -674,14 +687,149 @@ function drawArches(ctx: CanvasRenderingContext2D, pal: Palette, arches: Map<str
   ctx.lineWidth = 1;
 }
 
+/** Blocks edges as lifted arches (aim-fal.85) this frame: set by render, read by edgeEnds for the knobs. */
+let liftOn = false;
+
+/** Lifted edges with one opacity and emphasis: runs of the line and of its shadow by height level, and arrow heads. */
+interface LiftGroup {
+  hot: boolean;
+  alpha: number;
+  width: number;
+  runs: Point[][][];
+  shadows: Point[][][];
+  arrows: number[];
+}
+
+/** Whether a polyline on screen, lifted, may show: its bounds, and those of its points pushed out from the window
+ *  middle as far as its middle lifts, against the window grown by `margin`. */
+function liftVisible(pts: Point[], f: ArchFrame, width: number, height: number, margin: number): boolean {
+  let len = 0;
+  for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
+  const h = riseHeight(len, f);
+  const s = f.eye > 0 ? f.eye / (f.eye - h) : 1;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of pts) {
+    for (const [x, y] of [[p.x, p.y], [f.cx + (p.x - f.cx) * s, f.cy + (p.y - f.cy) * s]] as const) {
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y + h * RISE.drop);
+    }
+  }
+  return !(x1 < -margin || y1 < -margin || x0 > width + margin || y0 > height + margin);
+}
+
+/** A blocks edge (its trimmed line on screen, from the blocker to the dependent) lifted into `lifted`, with its arrow
+ *  head along the end of the curve. */
+function gatherLift(lifted: Map<string, LiftGroup>, frame: ArchFrame, line: Point[], hot: boolean, al: number, width: number, arrow: [number, number] | undefined): void {
+  // Corners rounded on the plane first, as a flat route draws them.
+  const r = riseLine(rounded(line), frame);
+  if (!r) return;
+  const key = `${hot ? 1 : 0}|${al}`;
+  let g = lifted.get(key);
+  if (!g) {
+    const levels = () => Array.from({ length: RISE_LEVELS }, () => [] as Point[][]);
+    lifted.set(key, (g = { hot, alpha: al, width, runs: levels(), shadows: levels(), arrows: [] }));
+  }
+  const group = g;
+  riseRuns(r.pts, r.u, (run, level) => group.runs[level]!.push(run));
+  if (RISE.shadow > 0) riseRuns(r.shadow, r.u, (run, level) => group.shadows[level]!.push(run));
+  if (!arrow) return;
+  // Along the curve: from the point an arrow length back from the end, so the head follows the bend.
+  const [l, w] = arrow;
+  const end = r.pts[r.pts.length - 1]!;
+  let back = r.pts[r.pts.length - 2]!;
+  for (let i = r.pts.length - 2; i >= 0; i--) {
+    back = r.pts[i]!;
+    if (Math.hypot(end.x - back.x, end.y - back.y) >= l) break;
+  }
+  const dx = end.x - back.x, dy = end.y - back.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 0.5) return;
+  const ux = dx / len, uy = dy / len;
+  g.arrows.push(end.x, end.y, end.x - ux * l - uy * w, end.y - uy * l + ux * w, end.x - ux * l + uy * w, end.y - uy * l - ux * w);
+}
+
+/** Traces runs of polylines into the current path. */
+function traceRuns(ctx: CanvasRenderingContext2D, runs: Point[][]): void {
+  for (const d of runs) {
+    ctx.moveTo(d[0]!.x, d[0]!.y);
+    for (let i = 1; i < d.length; i++) ctx.lineTo(d[i]!.x, d[i]!.y);
+  }
+}
+
+/** The shadows of the lifted edges on the plane: wider and fainter the higher the line above them. */
+function drawLiftShadows(ctx: CanvasRenderingContext2D, pal: Palette, lifted: Map<string, LiftGroup>): void {
+  if (!lifted.size || RISE.shadow <= 0) return;
+  const dark = pal === palettes.dark;
+  ctx.setLineDash([]);
+  ctx.strokeStyle = "#000";
+  // Butt ends, so the runs of neighbouring levels meet without overlapping (round ends left darker dots there).
+  ctx.lineJoin = "round";
+  for (const g of lifted.values()) {
+    for (let level = 0; level < RISE_LEVELS; level++) {
+      const runs = g.shadows[level]!;
+      if (!runs.length) continue;
+      const u = riseLevelHeight(level);
+      ctx.globalAlpha = g.alpha * RISE.shadow * (dark ? 0.7 : 0.22) * (1 - 0.6 * u);
+      ctx.lineWidth = g.width * (1.5 + 3 * u);
+      ctx.beginPath();
+      traceRuns(ctx, runs);
+      ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = 1;
+  ctx.lineJoin = "miter";
+}
+
+/** The lifted edges: each height level a little wider and stronger than the one below, then the arrow heads. */
+function drawLifted(ctx: CanvasRenderingContext2D, pal: Palette, lifted: Map<string, LiftGroup>): void {
+  if (!lifted.size) return;
+  ctx.setLineDash([]);
+  ctx.lineJoin = "round";
+  for (const g of lifted.values()) {
+    const color = g.hot ? pal.edgeBlocks : pal.edgeBlocksRest;
+    ctx.strokeStyle = color;
+    for (let level = 0; level < RISE_LEVELS; level++) {
+      const runs = g.runs[level]!;
+      if (!runs.length) continue;
+      const u = riseLevelHeight(level);
+      ctx.globalAlpha = Math.min(1, g.alpha * (1 + RISE.bright * u));
+      ctx.lineWidth = g.width * (1 + RISE.grow * u);
+      // Opaque, round ends hide the seams where two levels meet; see-through, they would overlap darker there.
+      ctx.lineCap = ctx.globalAlpha > 0.999 ? "round" : "butt";
+      ctx.beginPath();
+      traceRuns(ctx, runs);
+      ctx.stroke();
+    }
+    if (g.arrows.length) {
+      ctx.globalAlpha = g.alpha;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      for (let k = 0; k < g.arrows.length; k += 6) {
+        ctx.moveTo(g.arrows[k]!, g.arrows[k + 1]!);
+        ctx.lineTo(g.arrows[k + 2]!, g.arrows[k + 3]!);
+        ctx.lineTo(g.arrows[k + 4]!, g.arrows[k + 5]!);
+        ctx.closePath();
+      }
+      ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = 1;
+  ctx.lineCap = "butt";
+  ctx.lineJoin = "miter";
+}
+
 const crossings = new CrossingIndex();
 
 /** The crossing index for the layout drawn now, built again when the graph or the layout changed. While nodes
  *  move (a reflow) the last one stays: every candidate is checked on screen again, so a stale index can only miss a
  *  gap, never cut a wrong one. */
-function crossingsFor(scene: Scene, arch: boolean): CrossingIndex {
+function crossingsFor(scene: Scene, arch: boolean, lift: boolean): CrossingIndex {
   const model = scene.model!;
-  if (crossings.model === model && crossings.arch === arch && (crossings.version === scene.version || scene.busy)) return crossings;
+  if (crossings.model === model && crossings.arch === arch && crossings.lift === lift && (crossings.version === scene.version || scene.busy)) return crossings;
   const shapes = new Map<string, Shape>();
   for (const [id, m] of model.nodes) {
     const p = scene.pos.get(id);
@@ -725,12 +873,15 @@ function crossingsFor(scene: Scene, arch: boolean): CrossingIndex {
     if (!from || !to || onOwnBase(scene, e.from, to) || onOwnBase(scene, e.to, from)) continue;
     // Arches lie under every surface edge and box (aim-fal.76): no gaps for them, none in them.
     if (arch && e.type !== "blocks") continue;
+    // Lifted edges lie over every surface edge and box (aim-fal.85): no gaps for them, none in them.
+    if (lift && e.type === "blocks") continue;
     add(`${e.type}|${routeKey(e.from, e.to)}`, e.from, e.to);
   }
   crossings.build(edges, shapes);
   crossings.model = model;
   crossings.version = scene.version;
   crossings.arch = arch;
+  crossings.lift = lift;
   return crossings;
 }
 
@@ -1967,7 +2118,7 @@ export function edgeEnds(scene: Scene, cam: Camera, id: string): EdgeEnd[] {
   if ((box ? box.hh : r) < KNOB_MIN_SIZE) return [];
   // Edges as drawn: parent links (none for satellites or faded nodes) and the graph edges; the related ones show at a
   // focused node, which is where knobs are. Each as [far node, route key, whether the route runs from this node].
-  const list: [string, string, boolean, boolean?][] = [];
+  const list: [string, string, boolean, boolean?, boolean?][] = [];
   if (m.parent && !m.satelliteOf && !scene.baseIds.has(m.parent)) list.push([m.parent, routeKey(id, m.parent), true]);
   for (const c of m.children) {
     const cm = model.nodes.get(c);
@@ -1979,20 +2130,31 @@ export function edgeEnds(scene: Scene, cam: Camera, id: string): EdgeEnd[] {
     if (!e) continue;
     // A related edge drawn as an arch (aim-fal.76) leaves along the arch, not along a route.
     const arch = archOn && e.type !== "blocks";
-    if (e.from === id && !onOwnBase(scene, e.to, m)) list.push([e.to, routeKey(e.from, e.to), true, arch]);
-    else if (e.to === id && !onOwnBase(scene, e.from, m)) list.push([e.from, routeKey(e.from, e.to), false, arch]);
+    // A lifted blocks edge (aim-fal.85) leaves along its curve.
+    const lift = liftOn && e.type === "blocks";
+    if (e.from === id && !onOwnBase(scene, e.to, m)) list.push([e.to, routeKey(e.from, e.to), true, arch, lift]);
+    else if (e.to === id && !onOwnBase(scene, e.from, m)) list.push([e.from, routeKey(e.from, e.to), false, arch, lift]);
   }
   const c = cam.toScreen(p);
   const out: EdgeEnd[] = [];
   const seen = new Set<string>();
   const frame = archFrame(cam);
-  for (const [far, key, fromHere, arch] of list) {
+  for (const [far, key, fromHere, arch, lift] of list) {
     const fp = scene.pos.get(far);
     if (seen.has(far) || far === id || !fp || !model.nodes.has(far)) continue;
     seen.add(far);
     const via = arch ? undefined : scene.routes.get(key)?.map((q) => cam.toScreen(q));
     const fs = cam.toScreen(fp);
-    const next = via?.length ? (fromHere ? via[0]! : via[via.length - 1]!) : arch ? archAt(c, fs, archDepth(c, fs, frame), 0.08, frame) : fs;
+    let next = via?.length ? (fromHere ? via[0]! : via[via.length - 1]!) : arch ? archAt(c, fs, archDepth(c, fs, frame), 0.08, frame) : fs;
+    if (lift) {
+      // A short way along the lifted curve, within its first leg: the knob sits on the chord to there.
+      const line = [c, ...(via ? (fromHere ? via : [...via].reverse()) : []), fs];
+      let total = 0;
+      for (let i = 1; i < line.length; i++) total += Math.hypot(line[i]!.x - line[i - 1]!.x, line[i]!.y - line[i - 1]!.y);
+      const leg = Math.hypot(line[1]!.x - c.x, line[1]!.y - c.y);
+      // Far enough out to clear the outline of a large box and the knob past it, never past the first leg or the top.
+      next = risePointAt(line, Math.min(leg, total / 2, Math.max(0.08 * total, 120)), frame);
+    }
     // Where the edge meets the outline: a box side for a routed edge coming in square, else cut along its first leg.
     let start = c;
     if (via?.length) start = attach(c, box, next).at;

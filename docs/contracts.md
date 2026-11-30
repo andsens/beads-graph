@@ -346,6 +346,7 @@ show the open notes as pins. Without `--dev` neither endpoint exists (404), and 
 | `elevation` | `0` turns off the shadows under nodes, deeper under those with a running or waiting session (a trial, aim-fal.57) | on |
 | `crossings` | `0` turns off the gaps where an edge passes under another edge or under a box (a trial, aim-fal.58) | on |
 | `arch` | `0` draws related edges flat on the surface instead of as arches that dip under the plane (a trial, aim-fal.76) | on |
+| `lift` | `0` draws blocks edges flat on the surface, with crossing gaps, instead of as arches that rise over the plane (a trial, aim-fal.85) | on |
 
 The view's URL is its deep link: the view keeps `scope`, `repo`, `id` and `focus` in its own address
 (`history.replaceState`) as you navigate, so a copied URL opens the same view on the same node. A host turns that into
