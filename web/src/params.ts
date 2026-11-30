@@ -17,6 +17,8 @@ export interface ViewParams {
   /** Related edges drawn at rest too, not only at the selected or hovered node (Anders, 2026-11-30: "Try it with all
    *  on."); `related=selected` brings back the aim-fal.22 behaviour. */
   relatedAll: boolean;
+  /** Related edges dip under the plane in an arch (aim-fal.76), a trial: `arch=0` draws them flat on the surface. */
+  arch: boolean;
 }
 
 export function readParams(search: string): ViewParams {
@@ -34,6 +36,7 @@ export function readParams(search: string): ViewParams {
     elevation: q.get("elevation") !== "0",
     crossings: q.get("crossings") !== "0",
     relatedAll: q.get("related") !== "selected",
+    arch: q.get("arch") !== "0",
   };
 }
 

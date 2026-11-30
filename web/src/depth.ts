@@ -133,6 +133,8 @@ export class CrossingIndex {
   /** What it was built from. */
   version = -1;
   model?: object;
+  /** Whether related edges were left out, as arches (aim-fal.76). */
+  arch = false;
   /** Time the last build took, in ms (for measuring). */
   buildMs = 0;
 
@@ -364,4 +366,102 @@ function pieces(line: Point[], at: number[], gaps: [number, number][]): Point[][
     from = Math.max(from, g1);
   }
   return out;
+}
+
+// --- Arches -------------------------------------------------------------------------------------------------------
+//
+// Related edges dip under the plane in an arch (aim-fal.76): each runs from the rim of one node down to a depth that
+// grows with its length and back up to the other. Seen from the viewer, who looks down on the plane from above and a
+// little in front, a point below the plane shows lower on screen (as a shadow falls below its node, aim-fal.57) and a
+// little nearer the middle of the window (perspective: the deep part moves less when panning). Deeper, the dashes
+// get shorter and thinner and fade into the background. The deep middle is drawn under the bases, the whole arch under
+// the nodes; as it lies under every surface edge, it takes no part in the crossings.
+
+export const ARCH = {
+  /** Depth at the middle as a share of the chord, in layout units, at most `max`. */
+  share: 0.28,
+  max: 90,
+  /** How far down on screen a point at depth z shows, per unit of depth. */
+  drop: 0.7,
+  /** Height of the eye above the plane, in CSS pixels: a point at depth z px is drawn nearer the window middle by the
+   *  factor eye / (eye + z). 0 turns the perspective off. */
+  eye: 1400,
+  /** At the deepest point: line width and dash length shrink by this share, and the opacity by `fade`. */
+  shrink: 0.4,
+  fade: 0.55,
+  /** Deeper than this share of its own deepest point, a dash goes under the bases. */
+  under: 0.3,
+  /** Dash and gap at the surface, in CSS pixels (as the related edges on the surface: 4 and 4). */
+  dash: 4,
+} as const;
+
+/** Depth levels a dash is batched into. */
+export const ARCH_LEVELS = 6;
+
+export interface ArchFrame {
+  /** Middle of the window, the vanishing point. */
+  cx: number;
+  cy: number;
+  /** Camera zoom: screen pixels per layout unit. */
+  k: number;
+  eye: number;
+}
+
+/** The point at `t` (0 to 1) of the arch from p to q (on screen, `zmax` its depth at the middle in screen pixels),
+ *  and its depth there as a share of zmax. */
+export function archAt(p: Point, q: Point, zmax: number, t: number, f: ArchFrame): { x: number; y: number; u: number } {
+  const u = 4 * t * (1 - t);
+  const z = zmax * u;
+  const s = f.eye > 0 ? f.eye / (f.eye + z) : 1;
+  const x = p.x + (q.x - p.x) * t, y = p.y + (q.y - p.y) * t;
+  return { x: f.cx + (x - f.cx) * s, y: f.cy + (y - f.cy) * s + z * ARCH.drop, u };
+}
+
+/** The depth at the middle of the arch from p to q, in screen pixels. */
+export function archDepth(p: Point, q: Point, f: ArchFrame): number {
+  return Math.min(ARCH.share * Math.hypot(q.x - p.x, q.y - p.y), ARCH.max * f.k);
+}
+
+/** Cuts the arch from p to q into dashes, each passed to `out` with its depth level (0 at the surface to
+ *  ARCH_LEVELS - 1 at the deepest) and whether it lies under the bases. A dash is a short polyline on screen. */
+export function archDashes(p: Point, q: Point, f: ArchFrame, out: (pts: Point[], level: number, under: boolean) => void): void {
+  const zmax = archDepth(p, q, f);
+  const chord = Math.hypot(q.x - p.x, q.y - p.y);
+  if (chord < 1) return;
+  // Sampled finely enough that a dash is a few points along the curve; arc length at each sample.
+  const n = Math.max(8, Math.min(240, Math.ceil(chord / 3)));
+  const pts: { x: number; y: number; u: number }[] = [];
+  const at: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    const c = archAt(p, q, zmax, i / n, f);
+    at.push(i ? at[i - 1]! + Math.hypot(c.x - pts[i - 1]!.x, c.y - pts[i - 1]!.y) : 0);
+    pts.push(c);
+  }
+  const len = at[n]!;
+  let i = 0;
+  const pointAt = (m: number): { x: number; y: number; u: number } => {
+    while (i < n - 1 && at[i + 1]! < m) i++;
+    const a = pts[i]!, b = pts[i + 1]!;
+    const l = at[i + 1]! - at[i]! || 1;
+    const t = Math.max(0, Math.min(1, (m - at[i]!) / l));
+    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, u: a.u + (b.u - a.u) * t };
+  };
+  for (let m = 0; m < len; ) {
+    const start = pointAt(m);
+    const scale = 1 - ARCH.shrink * start.u;
+    const dash = ARCH.dash * scale;
+    const end = Math.min(len, m + dash);
+    const line: Point[] = [{ x: start.x, y: start.y }];
+    for (let j = i + 1; j <= n && at[j]! < end; j++) line.push({ x: pts[j]!.x, y: pts[j]!.y });
+    const e = pointAt(end);
+    line.push({ x: e.x, y: e.y });
+    const u = (start.u + e.u) / 2;
+    out(line, Math.min(ARCH_LEVELS - 1, Math.floor(u * ARCH_LEVELS)), u > ARCH.under);
+    m += 2 * dash;
+  }
+}
+
+/** Depth share at the middle of a level, for its width and opacity. */
+export function archLevelDepth(level: number): number {
+  return (level + 0.5) / ARCH_LEVELS;
 }

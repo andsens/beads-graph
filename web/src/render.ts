@@ -11,7 +11,7 @@ import type { Attention } from "./attention";
 import type { Note } from "./dev";
 import type { Motion, Rect, Sprites } from "./sprites";
 import { boxAt, boxFont, boxIsBig, boxPath, isBox, lineHeight, rimAlong, type Box } from "./boxes";
-import { CrossingIndex, drawShadow, type Lift, type Shape, type Stroke, type WorldEdge } from "./depth";
+import { ARCH, ARCH_LEVELS, archAt, archDashes, archDepth, archLevelDepth, CrossingIndex, drawShadow, type ArchFrame, type Lift, type Shape, type Stroke, type WorldEdge } from "./depth";
 
 export interface RenderState {
   selected?: string;
@@ -43,6 +43,8 @@ export interface RenderState {
   crossings?: boolean;
   /** Related edges at rest too (`?related=selected` for only at the focused node). */
   relatedAll?: boolean;
+  /** Related edges dip under the plane in an arch (aim-fal.76); `?arch=0` draws them flat on the surface. */
+  arch?: boolean;
 }
 
 /** Radius in layout units: of a decision, half the diagonal of its diamond over 1.25; of a box, a size for the
@@ -263,10 +265,6 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     blobs.show(scene, cam, pal, pal === palettes.dark, states, mix, !!st.moving);
   } else blobs.hide();
 
-  baseTitles = [];
-  const topIcons = scene.bases.length ? drawBases(ctx, scene, cam, pal, st, mix) : [];
-  if (SECTION_FRAMES && scene.sections.length) drawSections(ctx, scene, cam, pal, scr);
-
   // Tree spokes: parent to child, faint, one path; those with an end outside the scope dim, in a second one. Spokes
   // at the hovered or selected node are emphasised (aim-fal.37): the solid edge colour, thicker, in passes of their own.
   // Gathered first and stroked after the graph edges are gathered too, so either can break where it passes under the
@@ -308,6 +306,10 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   // Those at the hovered or selected node are emphasised (aim-fal.37): fully opaque (within their fade or dimming)
   // and thicker. Batched into one path per style and opacity.
   const groups = new Map<string, { blocks: boolean; hot: boolean; alpha: number; width: number; lines: Stroke[]; arrows: number[] }>();
+  // Related edges as arches (aim-fal.76), batched by opacity and emphasis, then by depth level and layer.
+  archOn = !!st.arch;
+  const frame = archFrame(cam);
+  const arches = new Map<string, ArchGroup>();
   // An edge at a node on a collapsed idea ends at the idea's node instead (aim-fal.55); one inside it isn't drawn, and
   // several between the same two ends are drawn once.
   const folded = new Set<string>();
@@ -334,6 +336,10 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const baseTo = scene.baseIds.has(e.to), baseFrom = scene.baseIds.has(e.from);
     // A root whose base hasn't come yet (page load) has nothing to end on: its edges come with the base.
     if ((baseTo && !scene.baseOf(e.to)) || (baseFrom && !scene.baseOf(e.from))) continue;
+    if (st.arch && e.type !== "blocks") {
+      gatherArch(arches, frame, e, from, to, a, b, baseTo, baseFrom, alpha, st, scene, cam, width, height, M);
+      continue;
+    }
     if (baseTo) pts[0] = baseAnchor(scene, cam, e.to, pts[1]!) ?? pts[0]!;
     if (baseFrom) pts[pts.length - 1] = baseAnchor(scene, cam, e.from, pts[pts.length - 2]!) ?? pts[pts.length - 1]!;
     if (via ? !routeVisible(pts, width, height, M) : !segVisible(pts[0]!, pts[pts.length - 1]!)) continue;
@@ -394,10 +400,16 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   }
   // Where edges cross, the lower breaks around the upper; an edge breaks around a box it runs through (aim-fal.58).
   const all = [...spokeGroups.flatMap((g) => g.strokes), ...[...groups.values()].flatMap((g) => g.lines)];
-  const cut = st.crossings ? crossingsFor(scene).cut(all, (id) => screenShape(model.nodes.get(id), S(id), cam, scene)) : undefined;
+  const cut = st.crossings ? crossingsFor(scene, !!st.arch).cut(all, (id) => screenShape(model.nodes.get(id), S(id), cam, scene)) : undefined;
   const traceAll = (strokes: Stroke[]) => {
     for (const s of strokes) for (const piece of cut?.get(s) ?? [s.line]) trace(ctx, piece);
   };
+  // The deep middle of the arches under the bases, then the bases; the rest of the arches under the surface edges.
+  drawArches(ctx, pal, arches, true);
+  baseTitles = [];
+  const topIcons = scene.bases.length ? drawBases(ctx, scene, cam, pal, st, mix) : [];
+  if (SECTION_FRAMES && scene.sections.length) drawSections(ctx, scene, cam, pal, scr);
+  drawArches(ctx, pal, arches, false);
   ctx.setLineDash([]);
   for (const g of spokeGroups) {
     if (!g.strokes.length) continue;
@@ -566,14 +578,104 @@ function screenShape(m: ModelNode | undefined, c: Point | undefined, cam: Camera
   return { c, hw: d, hh: d, diamond: true };
 }
 
+/** Related edges as arches (aim-fal.76) this frame: set by render, read by edgeEnds for the knobs. */
+let archOn = false;
+
+/** Arches with one opacity and emphasis: dashes by depth level, under the bases and above them. */
+interface ArchGroup {
+  alpha: number;
+  width: number;
+  under: Point[][][];
+  over: Point[][][];
+}
+
+function archFrame(cam: Camera): ArchFrame {
+  return { cx: cam.width / 2, cy: cam.height / 2, k: cam.k, eye: ARCH.eye };
+}
+
+/** A related edge from screen point `a` (at `to`) to `b` (at `from`) as an arch, its dashes into `arches`. */
+function gatherArch(
+  arches: Map<string, ArchGroup>,
+  frame: ArchFrame,
+  e: { from: string; to: string },
+  from: ModelNode,
+  to: ModelNode,
+  a: Point,
+  b: Point,
+  baseTo: boolean,
+  baseFrom: boolean,
+  alpha: (id: string) => number,
+  st: RenderState,
+  scene: Scene,
+  cam: Camera,
+  width: number,
+  height: number,
+  margin: number,
+): void {
+  // Straight from end to end: the arch goes under whatever a route on the surface would go round.
+  let p = a, q = b;
+  if (baseTo) p = baseAnchor(scene, cam, e.to, q) ?? p;
+  if (baseFrom) q = baseAnchor(scene, cam, e.from, p) ?? q;
+  const len = Math.hypot(q.x - p.x, q.y - p.y);
+  if (len < 1) return;
+  const ux = (q.x - p.x) / len, uy = (q.y - p.y) / len;
+  const boxTo = screenBox(to, cam), boxFrom = screenBox(from, cam);
+  const ra = baseTo ? 0 : boxTo ? rimAlong(boxTo, ux, uy) : screenRadius(to, cam);
+  const rb = baseFrom ? 0 : boxFrom ? rimAlong(boxFrom, -ux, -uy) : screenRadius(from, cam);
+  const line = trim([p, q], ra, rb + 2);
+  if (!line) return;
+  const [s, t] = line as [Point, Point];
+  // Off screen: the arch hangs below its chord by at most its depth times the drop.
+  const sag = archDepth(s, t, frame) * ARCH.drop;
+  if (Math.max(s.x, t.x) < -margin || Math.min(s.x, t.x) > width + margin || Math.max(s.y, t.y) + sag < -margin || Math.min(s.y, t.y) > height + margin) return;
+  const quiet = from.visual === "done" && to.visual === "done";
+  const hot = isFocused(st, e.from) || isFocused(st, e.to);
+  // A little stronger at the surface than a flat related edge (0.6), as it fades towards its deepest point.
+  const al = Math.round(Math.min(alpha(e.from), alpha(e.to)) * (hot ? 1 : quiet ? 0.6 : 0.8) * 20) / 20;
+  if (al <= 0) return;
+  const key = `${hot ? 1 : 0}|${al}`;
+  let g = arches.get(key);
+  if (!g) {
+    const levels = () => Array.from({ length: ARCH_LEVELS }, () => [] as Point[][]);
+    arches.set(key, (g = { alpha: al, width: hot ? HOT_WIDTH : 1, under: levels(), over: levels() }));
+  }
+  const group = g;
+  archDashes(s, t, frame, (pts, level, under) => (under ? group.under : group.over)[level]!.push(pts));
+}
+
+/** The arch dashes under the bases (`under`) or above them: each depth level thinner and fainter than the one above. */
+function drawArches(ctx: CanvasRenderingContext2D, pal: Palette, arches: Map<string, ArchGroup>, under: boolean): void {
+  if (!arches.size) return;
+  ctx.setLineDash([]);
+  ctx.strokeStyle = pal.edgeRelated;
+  for (const g of arches.values()) {
+    const levels = under ? g.under : g.over;
+    for (let level = 0; level < ARCH_LEVELS; level++) {
+      const dashes = levels[level]!;
+      if (!dashes.length) continue;
+      const u = archLevelDepth(level);
+      ctx.globalAlpha = g.alpha * (1 - ARCH.fade * u);
+      ctx.lineWidth = g.width * (1 - ARCH.shrink * u);
+      ctx.beginPath();
+      for (const d of dashes) {
+        ctx.moveTo(d[0]!.x, d[0]!.y);
+        for (let i = 1; i < d.length; i++) ctx.lineTo(d[i]!.x, d[i]!.y);
+      }
+      ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = 1;
+}
+
 const crossings = new CrossingIndex();
 
 /** The crossing index for the layout drawn now, built again when the graph or the layout changed. While nodes
  *  move (a reflow) the last one stays: every candidate is checked on screen again, so a stale index can only miss a
  *  gap, never cut a wrong one. */
-function crossingsFor(scene: Scene): CrossingIndex {
+function crossingsFor(scene: Scene, arch: boolean): CrossingIndex {
   const model = scene.model!;
-  if (crossings.model === model && (crossings.version === scene.version || scene.busy)) return crossings;
+  if (crossings.model === model && crossings.arch === arch && (crossings.version === scene.version || scene.busy)) return crossings;
   const shapes = new Map<string, Shape>();
   for (const [id, m] of model.nodes) {
     const p = scene.pos.get(id);
@@ -615,11 +717,14 @@ function crossingsFor(scene: Scene): CrossingIndex {
     }
     const from = model.nodes.get(e.from), to = model.nodes.get(e.to);
     if (!from || !to || onOwnBase(scene, e.from, to) || onOwnBase(scene, e.to, from)) continue;
+    // Arches lie under every surface edge and box (aim-fal.76): no gaps for them, none in them.
+    if (arch && e.type !== "blocks") continue;
     add(`${e.type}|${routeKey(e.from, e.to)}`, e.from, e.to);
   }
   crossings.build(edges, shapes);
   crossings.model = model;
   crossings.version = scene.version;
+  crossings.arch = arch;
   return crossings;
 }
 
@@ -1735,7 +1840,7 @@ export function edgeEnds(scene: Scene, cam: Camera, id: string): EdgeEnd[] {
   if ((box ? box.hh : r) < KNOB_MIN_SIZE) return [];
   // Edges as drawn: parent links (none for satellites or faded nodes) and the graph edges; the related ones show at a
   // focused node, which is where knobs are. Each as [far node, route key, whether the route runs from this node].
-  const list: [string, string, boolean][] = [];
+  const list: [string, string, boolean, boolean?][] = [];
   if (m.parent && !m.satelliteOf && !scene.baseIds.has(m.parent)) list.push([m.parent, routeKey(id, m.parent), true]);
   for (const c of m.children) {
     const cm = model.nodes.get(c);
@@ -1745,18 +1850,22 @@ export function edgeEnds(scene: Scene, cam: Camera, id: string): EdgeEnd[] {
     if (edge.type === "parent-child") continue;
     const e = foldEdge(model, edge);
     if (!e) continue;
-    if (e.from === id && !onOwnBase(scene, e.to, m)) list.push([e.to, routeKey(e.from, e.to), true]);
-    else if (e.to === id && !onOwnBase(scene, e.from, m)) list.push([e.from, routeKey(e.from, e.to), false]);
+    // A related edge drawn as an arch (aim-fal.76) leaves along the arch, not along a route.
+    const arch = archOn && e.type !== "blocks";
+    if (e.from === id && !onOwnBase(scene, e.to, m)) list.push([e.to, routeKey(e.from, e.to), true, arch]);
+    else if (e.to === id && !onOwnBase(scene, e.from, m)) list.push([e.from, routeKey(e.from, e.to), false, arch]);
   }
   const c = cam.toScreen(p);
   const out: EdgeEnd[] = [];
   const seen = new Set<string>();
-  for (const [far, key, fromHere] of list) {
+  const frame = archFrame(cam);
+  for (const [far, key, fromHere, arch] of list) {
     const fp = scene.pos.get(far);
     if (seen.has(far) || far === id || !fp || !model.nodes.has(far)) continue;
     seen.add(far);
-    const via = scene.routes.get(key)?.map((q) => cam.toScreen(q));
-    const next = via?.length ? (fromHere ? via[0]! : via[via.length - 1]!) : cam.toScreen(fp);
+    const via = arch ? undefined : scene.routes.get(key)?.map((q) => cam.toScreen(q));
+    const fs = cam.toScreen(fp);
+    const next = via?.length ? (fromHere ? via[0]! : via[via.length - 1]!) : arch ? archAt(c, fs, archDepth(c, fs, frame), 0.08, frame) : fs;
     // Where the edge meets the outline: a box side for a routed edge coming in square, else cut along its first leg.
     let start = c;
     if (via?.length) start = attach(c, box, next).at;
