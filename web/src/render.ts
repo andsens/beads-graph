@@ -201,12 +201,23 @@ const DIM = 0.28;
 /** Edges at the hovered or selected node (aim-fal.37): line width, and the opacity of emphasised tree spokes. */
 const HOT_WIDTH = 2.2;
 const HOT_SPOKE_ALPHA = 0.75;
-/** A blocks edge at rest (aim-fal.38): a little over a parent link's 1px, under the hovered HOT_WIDTH + 0.4. */
-const REST_BLOCKS_WIDTH = 1.3;
-/** Arrowheads in screen px, [length, half-width]: at rest big enough to tell the direction at zoom 0.8, where boxes
- *  in a chain stand about 20 px apart; bigger on a hovered or selected node's edges. */
-const REST_ARROW: [number, number] = [9, 4.5];
-const HOT_ARROW: [number, number] = [11, 5.5];
+/** How a blocks edge draws at zoom `k` (aim-fal.38): line width and arrowhead [length, half-width] in screen px, and
+ *  a factor on its opacity at rest. Anchored at zoom 0.8 (1.3px, an 8 px head); zoomed in, line and head grow with
+ *  the zoom, by less than it and up to a cap, so the arrow gains heft without outgrowing the boxes. Zoomed out, the
+ *  line thins towards a hairline and fades, and the head shrinks with the nodes (at most about half the width of a box
+ *  shrunk without its title) and goes once it would be under ARROW_MIN, about where boxes are 10 px wide: an arrow
+ *  never shows above the nodes it joins. A hovered or selected node's edges stay a step above. */
+export function blocksLook(k: number, hot: boolean): { width: number; arrow: [number, number] | undefined; fade: number } {
+  const s = k / 0.8;
+  const rest = Math.min(3.2, Math.max(0.5, 1.3 * s ** 0.7));
+  const len = Math.min(15, 8 * s ** 0.6, 10.8 * k) * (hot ? 1.25 : 1);
+  return {
+    width: hot ? rest + 1.3 : rest,
+    arrow: len >= ARROW_MIN ? [len, len / 2] : undefined,
+    fade: hot ? 1 : Math.min(1, Math.max(0.3, k / 0.6)),
+  };
+}
+const ARROW_MIN = 4.5;
 
 /** The scene: everything that stands still. Drawn only when something changed (camera, graph, positions,
  *  selection, sessions, theme); moving rings go on sprites (renderMoving), frames and pulses on the overlay
@@ -296,7 +307,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   // the selected or hovered node (aim-fal.22: they carry the least structure and made most of the clutter).
   // Those at the hovered or selected node are emphasised (aim-fal.37): fully opaque (within their fade or dimming)
   // and thicker. Batched into one path per style and opacity.
-  const groups = new Map<string, { blocks: boolean; hot: boolean; alpha: number; lines: Stroke[]; arrows: number[] }>();
+  const groups = new Map<string, { blocks: boolean; hot: boolean; alpha: number; width: number; lines: Stroke[]; arrows: number[] }>();
   // An edge at a node on a collapsed idea ends at the idea's node instead (aim-fal.55); one inside it isn't drawn, and
   // several between the same two ends are drawn once.
   const folded = new Set<string>();
@@ -339,9 +350,10 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const quiet = from.visual === "done" && to.visual === "done";
     const blocks = e.type === "blocks";
     const hot = isFocused(st, e.from) || isFocused(st, e.to);
+    const look = blocks ? blocksLook(cam.k, hot) : undefined;
     // At rest a blocks edge draws in its own colour, between the faint parent links and the hovered emphasis, so a
     // chain and its direction read on a tinted base (aim-fal.38).
-    const al = Math.round(Math.min(alpha(e.from), alpha(e.to)) * (hot ? 1 : quiet ? 0.5 : blocks ? 1 : 0.6) * 20) / 20;
+    const al = Math.round(Math.min(alpha(e.from), alpha(e.to)) * (hot ? 1 : quiet ? 0.5 : blocks ? 1 : 0.6) * (look?.fade ?? 1) * 20) / 20;
     if (al <= 0) continue;
     // Each end meets its node's outline (box or diamond) along its own segment: towards the first or last bend, or
     // the other node when straight.
@@ -356,26 +368,27 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const rb = sideB ? 0 : boxFrom ? rimAlong(boxFrom, bx, by) : screenRadius(from, cam);
     const line = trim(pts, ra, rb + 2);
     if (!line) continue;
+    const lineWidth = look ? look.width : hot ? HOT_WIDTH : 1;
     const key = `${blocks ? 1 : 0}|${hot ? 1 : 0}|${al}`;
     let g = groups.get(key);
-    if (!g) groups.set(key, (g = { blocks, hot, alpha: al, lines: [], arrows: [] }));
+    if (!g) groups.set(key, (g = { blocks, hot, alpha: al, width: lineWidth, lines: [], arrows: [] }));
     const dimmed = !!(from.dim || to.dim);
     g.lines.push({
       key: `${e.type}|${routeKey(e.from, e.to)}`,
       line,
       rank: edgeRank(hot, dimmed, blocks ? 3 : 1),
-      width: hot ? (blocks ? HOT_WIDTH + 0.4 : HOT_WIDTH) : blocks ? REST_BLOCKS_WIDTH : 1,
+      width: lineWidth,
       a: e.to,
       b: e.from,
-      keepEnd: blocks ? (hot ? HOT_ARROW : REST_ARROW)[0] + 2 : 0,
+      keepEnd: look?.arrow ? look.arrow[0] + 2 : 0,
     });
     const end = line[line.length - 1]!, prev = line[line.length - 2]!;
     const dx = end.x - prev.x, dy = end.y - prev.y;
     const len = Math.hypot(dx, dy);
     // As before for a straight edge (centres more than 14 apart); a routed one gets its arrow whatever its last leg.
-    if (blocks && len > 0.5 && (via || Math.hypot(b.x - a.x, b.y - a.y) > 14)) {
+    if (look?.arrow && len > 0.5 && (via || Math.hypot(b.x - a.x, b.y - a.y) > 14)) {
       const ux = dx / len, uy = dy / len, ex = end.x, ey = end.y;
-      const [l, w] = hot ? HOT_ARROW : REST_ARROW;
+      const [l, w] = look.arrow;
       g.arrows.push(ex, ey, ex - ux * l - uy * w, ey - uy * l + ux * w, ex - ux * l + uy * w, ey - uy * l - ux * w);
     }
   }
@@ -401,7 +414,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     ctx.globalAlpha = g.alpha;
     const quietBlocks = g.blocks && !g.hot;
     ctx.strokeStyle = quietBlocks ? pal.edgeBlocksRest : g.blocks ? pal.edgeBlocks : pal.edgeRelated;
-    ctx.lineWidth = g.hot ? (g.blocks ? HOT_WIDTH + 0.4 : HOT_WIDTH) : quietBlocks ? REST_BLOCKS_WIDTH : 1;
+    ctx.lineWidth = g.width;
     ctx.setLineDash(g.blocks ? [] : [4, 4]);
     ctx.beginPath();
     traceAll(g.lines);
