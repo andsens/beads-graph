@@ -226,6 +226,10 @@ moves with its project, and is where new children land, but is not drawn. The vi
 nodes in the base colour chosen with the icon (below), faint (fill 10 % in light, 13 % in dark, border 35 % and 40 %),
 or a neutral fill without one, with the project icon large and translucent over it (20 %; where it reaches past the
 outline it isn't cut off but shows dimmer, at 0.4 of that: Anders, 2026-11-30) and the root's title on its top edge.
+The title reads in full (Anders, 2026-11-30: "Sometimes the ellipsis feel a bit overzealous"): past a narrow base,
+centred over it, up to 240 px on one line, else on two lines (the second on the edge, the first above it), each up to
+240 px; where that would run into the title of another base, slid aside by up to a third of its width, else wrapped
+onto two lines within its own base. Only what still doesn't fit is cut with "…".
 Zoomed out, over the band where the status rings give way to colour blobs (zoom 1.19 to 0.38), the icon moves from
 under the edges and nodes to over them, evenly at 45 % with the dimming past the outline gone, so the blobs and their
 pulses still show through it.

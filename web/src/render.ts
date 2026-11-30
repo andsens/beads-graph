@@ -823,6 +823,143 @@ interface OverIcon {
 const BASE_DOT = 3.5;
 const BASE_DOT_GAP = 5;
 
+/** A base title waiting to be laid out: its base on screen (x0 to x1, the top-most point), the room its own top edge
+ *  gives, and the session dot before it. */
+interface PendingTitle {
+  id: string;
+  m: ModelNode;
+  x0: number;
+  x1: number;
+  top: Point;
+  room: number;
+  ring: Ring | undefined;
+  strength: number;
+  dot: number;
+}
+
+/** A base title laid out: its lines, the last on the top edge and the one before it above, and its box on screen. */
+interface PlacedTitle extends PendingTitle {
+  lines: string[];
+  cx: number;
+  box: { x0: number; y0: number; x1: number; y1: number };
+}
+
+/** How wide a base title may run on one line, past its base, in CSS pixels; a longer one goes onto two lines, each at
+ *  most this wide (Anders, on aim-fal.46: "Sometimes the ellipsis feel a bit overzealous"). Only a title that doesn't
+ *  fit two such lines is cut. */
+const BASE_TITLE_MAX = 240;
+/** The line height of a base title on two lines, and the gap a title keeps from the next, in CSS pixels. */
+const BASE_TITLE_LINE = 14;
+const BASE_TITLE_GAP = 6;
+
+/** `text` cut with an ellipsis to at most `max` pixels wide at the base font; the text itself where it fits. */
+function cutTo(ctx: CanvasRenderingContext2D, text: string, max: number): string {
+  if (textWidth(ctx, BASE_FONT, text) <= max) return text;
+  let chars = Array.from(text);
+  while (chars.length > 1 && textWidth(ctx, BASE_FONT, chars.join("") + "…") > max) chars = chars.slice(0, -1);
+  return chars.join("").trimEnd() + "…";
+}
+
+/** The ways to set a base title, best first: on one line as wide as it is; on two lines split where the wider is
+ *  narrowest; on two lines within its own base, the second cut where it runs out. Each line at most `max` wide; the
+ *  last line holds the session dot as well, `dot` wide. */
+function titleShapes(ctx: CanvasRenderingContext2D, text: string, room: number, dot: number): string[][] {
+  const w = (s: string) => textWidth(ctx, BASE_FONT, s);
+  const shapes: string[][] = [];
+  const max = Math.max(room, BASE_TITLE_MAX);
+  if (w(text) + dot <= room) return [[text]];
+  if (w(text) + dot <= max) shapes.push([text]);
+  const words = text.split(/\s+/).filter(Boolean);
+  // Two lines, split between words where the wider line is narrowest.
+  let best: string[] | undefined, bestW = Infinity;
+  for (let i = 1; i < words.length; i++) {
+    const a = words.slice(0, i).join(" "), b = words.slice(i).join(" ");
+    const m = Math.max(w(a), w(b) + dot);
+    if (m < bestW) [best, bestW] = [[a, b], m];
+  }
+  if (best && bestW <= max) shapes.push(best);
+  else if (best) shapes.push([cutTo(ctx, best[0]!, max), cutTo(ctx, best[1]!, max - dot)]);
+  // Within its own base: the first line filled word by word, the rest on the second, cut where it runs out.
+  let first = "", i = 0;
+  while (i < words.length && w(first ? `${first} ${words[i]}` : words[i]!) <= room) first = first ? `${first} ${words[i++]}` : words[i++]!;
+  if (!first) shapes.push([cutTo(ctx, text, room - dot)]);
+  else if (i === words.length) shapes.push([first]);
+  else shapes.push([first, cutTo(ctx, words.slice(i).join(" "), room - dot)]);
+  return shapes;
+}
+
+/** Lays out the base titles of a frame: each as wide or on as many lines as it reads in full, where that doesn't run
+ *  into the title of another base; else within its own base, wrapped and cut. Every title first holds its narrowest
+ *  shape, then takes the best that clears the others as they stand. */
+function placeBaseTitles(ctx: CanvasRenderingContext2D, pending: PendingTitle[]): PlacedTitle[] {
+  const widthOf = (t: PendingTitle, lines: string[]) =>
+    Math.max(textWidth(ctx, BASE_FONT, lines[lines.length - 1]!) + t.dot, ...lines.slice(0, -1).map((l) => textWidth(ctx, BASE_FONT, l)));
+  const place = (t: PendingTitle, lines: string[], shift = 0): PlacedTitle => {
+    const w = widthOf(t, lines);
+    // Within the base where it fits there, clear of the ends; centred on the base where it is wider, or moved aside by
+    // `shift` to clear a neighbour.
+    const cx = w <= t.room ? Math.min(Math.max(t.top.x, t.x0 + 12 + w / 2), t.x1 - 12 - w / 2) : (t.x0 + t.x1) / 2 + shift;
+    const y0 = t.top.y - 9 - (lines.length - 1) * BASE_TITLE_LINE;
+    return { ...t, lines, cx, box: { x0: cx - w / 2 - 3, y0, x1: cx + w / 2 + 3, y1: t.top.y + 9 } };
+  };
+  const shapes = pending.map((t) => titleShapes(ctx, t.m.node.title, t.room, t.dot));
+  const placed = pending.map((t, i) => place(t, shapes[i]![shapes[i]!.length - 1]!));
+  const clear = (a: PlacedTitle["box"], j: number) =>
+    placed.every((p, k) => {
+      if (k === j) return true;
+      const b = p.box, g = BASE_TITLE_GAP;
+      return a.x1 + g <= b.x0 || b.x1 + g <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0;
+    });
+  placed.forEach((_, j) => {
+    const t = pending[j]!;
+    for (const lines of shapes[j]!.slice(0, -1)) {
+      // Centred on its base, else slid aside by up to a third of its width, as long as it still spans the base middle.
+      const w = widthOf(t, lines), step = w / 6;
+      const shifts = w > t.room ? [0, step, -step, 2 * step, -2 * step] : [0];
+      const p = shifts.map((d) => place(t, lines, d)).find((q) => clear(q.box, j));
+      if (p) {
+        placed[j] = p;
+        return;
+      }
+    }
+  });
+  return placed;
+}
+
+/** Draws a laid-out base title, cut out of the border, with the session dot before its last line (aim-fal.70), and
+ *  keeps its box for clicks. */
+function drawBaseTitle(ctx: CanvasRenderingContext2D, t: PlacedTitle, pal: Palette): void {
+  const { m, top, dot, lines } = t;
+  ctx.font = BASE_FONT;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  lines.forEach((text, i) => {
+    const y = top.y - (lines.length - 1 - i) * BASE_TITLE_LINE;
+    const last = i === lines.length - 1;
+    const w = textWidth(ctx, BASE_FONT, text) + (last ? dot : 0);
+    if (last && t.ring) {
+      const dx = t.cx - w / 2 + BASE_DOT;
+      ctx.globalAlpha = t.strength;
+      ctx.beginPath();
+      ctx.arc(dx, y, BASE_DOT + 2, 0, Math.PI * 2);
+      ctx.fillStyle = pal.bg;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(dx, y, BASE_DOT, 0, Math.PI * 2);
+      ctx.fillStyle = ringColor(pal, t.ring.state);
+      ctx.fill();
+    }
+    const x = t.cx + (last ? dot / 2 : 0);
+    ctx.globalAlpha = t.strength * (m.faded ? 0.6 : 1);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = pal.bg;
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = m.visual === "done" ? pal.textMuted : pal.text;
+    ctx.fillText(text, x, y);
+  });
+  baseTitles.push({ id: t.id, ...t.box });
+}
+
 /** Project bases (aim-fal.46): each root drawn as a smooth shape under its descendants, in a neutral placeholder
  *  fill (the colour is undecided), with the project icon large and translucent over it (dimmer past the outline)
  *  and the title on the top edge. Drawn first, under edges and nodes; a base takes its root's scope (dim out of the scope, faded as context). The
@@ -837,6 +974,7 @@ function drawBases(
 ): OverIcon[] {
   const model = scene.model!;
   const over: OverIcon[] = [];
+  const titles: PendingTitle[] = [];
   ctx.lineJoin = "round";
   for (const b of scene.bases) {
     const m = model.nodes.get(b.id);
@@ -900,45 +1038,16 @@ function drawBases(
       basePath(ctx, pts);
       ctx.stroke();
     }
-    // The title on the top edge, at the top-most point, cut out of the border; only where the base has room.
+    // The title on the top edge, at the top-most point, cut out of the border; only where the base has room. Laid out
+    // once every base is drawn, so a title can reach past a narrow base without colliding with a neighbour.
     const room = x1 - x0 - 24;
     if (room < 40 || m.dim) continue;
-    let text = m.node.title;
-    if (textWidth(ctx, BASE_FONT, text) > room) {
-      while (text.length > 1 && textWidth(ctx, BASE_FONT, text + "…") > room) text = text.slice(0, -1);
-      text = text.trimEnd() + "…";
-    }
     let top = pts[0]!;
     for (const p of pts) if (p.y < top.y) top = p;
-    // The sessions on the root (aim-fal.70): a dot in the colour of its status ring before the title, cut out of the
-    // border with it; it doesn't move.
     const ring = baseRing(m, st.sessions.get(b.id), st.quiet);
-    const dot = ring ? BASE_DOT * 2 + BASE_DOT_GAP : 0;
-    const w = textWidth(ctx, BASE_FONT, text) + dot;
-    const tx = Math.min(Math.max(top.x, x0 + 12 + w / 2), x1 - 12 - w / 2);
-    if (ring) {
-      const dx = tx - w / 2 + BASE_DOT;
-      ctx.globalAlpha = strength;
-      ctx.beginPath();
-      ctx.arc(dx, top.y, BASE_DOT + 2, 0, Math.PI * 2);
-      ctx.fillStyle = pal.bg;
-      ctx.fill();
-      ctx.beginPath();
-      ctx.arc(dx, top.y, BASE_DOT, 0, Math.PI * 2);
-      ctx.fillStyle = ringColor(pal, ring.state);
-      ctx.fill();
-    }
-    ctx.globalAlpha = strength * (m.faded ? 0.6 : 1);
-    ctx.font = BASE_FONT;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = pal.bg;
-    ctx.strokeText(text, tx + dot / 2, top.y);
-    ctx.fillStyle = m.visual === "done" ? pal.textMuted : pal.text;
-    ctx.fillText(text, tx + dot / 2, top.y);
-    baseTitles.push({ id: b.id, x0: tx - w / 2 - 3, y0: top.y - 9, x1: tx + w / 2 + 3, y1: top.y + 9 });
+    titles.push({ id: b.id, m, x0, x1, top, room, ring, strength, dot: ring ? BASE_DOT * 2 + BASE_DOT_GAP : 0 });
   }
+  for (const t of placeBaseTitles(ctx, titles)) drawBaseTitle(ctx, t, pal);
   ctx.globalAlpha = 1;
   ctx.lineWidth = 1;
   return over;
