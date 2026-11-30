@@ -184,11 +184,23 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
 /* Notes at the top (aim-fal.45): highlights and working placers out of view. */
 /* Upper right (Anders, aim-fal.47), everything aligned to the right edge so the log could later collapse that way;
    left of the side panel while it is open. */
+/* Never under the search box (aim-fal.71): beside it, the log keeps clear of where the focused box ends (280 px);
+   where that leaves it less than 240 px, it moves below the box. With the side panel open and less than 240 px left
+   of the panel, it waits behind the panel and comes back when the panel closes. */
 #notes {
   position: fixed; top: 10px; right: 10px; display: grid; gap: 6px; justify-items: end;
-  z-index: 4; pointer-events: none; max-width: min(480px, calc(100vw - 20px));
+  z-index: 4; pointer-events: none; max-width: min(480px, calc(100vw - 290px));
 }
-body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 20px); max-width: min(480px, calc(100vw - 420px)); }
+body:has(#panel:not([hidden])) #notes { right: 400px; max-width: min(480px, calc(100vw - 680px)); }
+@media (max-width: 529.98px) {
+  #notes { top: 46px; max-width: calc(100vw - 20px); }
+}
+@media (max-width: 919.98px) {
+  body:has(#panel:not([hidden])) #notes { top: 46px; max-width: calc(100vw - 410px); }
+}
+@media (max-width: 649.98px) {
+  body:has(#panel:not([hidden])) #notes { display: none; }
+}
 #notes .note {
   display: flex; align-items: center; gap: 2px; pointer-events: auto; min-width: 0; max-width: 100%;
   background: var(--surface); border: 1px solid var(--attention); border-radius: 8px; box-shadow: var(--shadow);
