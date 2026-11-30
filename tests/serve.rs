@@ -1669,6 +1669,8 @@ async fn mcp_highlight_sends_and_keeps_it() {
     // nobody was active yet: both hold, with all their seconds
     assert_eq!(v["highlights"][0]["seconds"], 30);
     assert_eq!(v["highlights"][0]["held"], true);
+    // and how long ago each came, in whole seconds: just now
+    assert_eq!(v["highlights"][0]["age"], 0, "{v}");
     assert_eq!(v["highlights"][1]["id"], "h2");
 
     // a view reports activity: they count down; the log pointed at: they hold again

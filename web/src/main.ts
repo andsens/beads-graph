@@ -16,7 +16,7 @@ import { askNote, fetchNotes, postNote, type Note } from "./dev";
 import { applyView, ideaView } from "./scope";
 import { palettes } from "./theme";
 import { Attention, parseAttention, parseHighlight } from "./attention";
-import { Notes } from "./notes";
+import { AGE_TICK, Notes } from "./notes";
 import { Search } from "./search";
 import type { Section, Session, ThemeMode } from "./types";
 import { Sprites } from "./sprites";
@@ -295,6 +295,11 @@ function openPanel(id: string): void {
 function updateNotes(): void {
   notes.update(state.attention!.targets(cam, sessions, performance.now()));
 }
+
+// The tag of a highlight tells its age in minutes (aim-fal.71): redraw it now and then, also while it holds.
+window.setInterval(() => {
+  if (state.attention?.highlighting) wakeOverlay();
+}, AGE_TICK);
 
 /** Something on the overlay starts to change by itself: run its frames until it settles again. */
 function wakeOverlay(): void {

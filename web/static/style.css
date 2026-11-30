@@ -168,31 +168,45 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
    left of the side panel while it is open. */
 #notes {
   position: fixed; top: 10px; right: 10px; display: grid; gap: 6px; justify-items: end;
-  z-index: 4; pointer-events: none; max-width: min(420px, calc(100vw - 20px));
+  z-index: 4; pointer-events: none; max-width: min(480px, calc(100vw - 20px));
 }
-body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 20px); max-width: min(420px, calc(100vw - 420px)); }
+body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 20px); max-width: min(480px, calc(100vw - 420px)); }
 #notes .note {
-  display: flex; align-items: center; gap: 2px; pointer-events: auto; max-width: 100%;
+  display: flex; align-items: center; gap: 2px; pointer-events: auto; min-width: 0; max-width: 100%;
   background: var(--surface); border: 1px solid var(--attention); border-radius: 8px; box-shadow: var(--shadow);
   padding: 2px 4px 2px 2px; transition: opacity 400ms ease; animation: note-in 250ms ease-out;
 }
 #notes .note.gone { opacity: 0; pointer-events: none; }
+/* An entry at most as wide as the log (aim-fal.71): who gives way first, then the label, each cut with an ellipsis;
+   the age and "ended" always show. */
 #notes .note .go {
-  background: transparent; color: var(--text); padding: 3px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: flex; align-items: baseline; min-width: 0; overflow: hidden; white-space: nowrap; text-align: left;
+  background: transparent; color: var(--text); padding: 3px 8px;
 }
-#notes .note .go::before { content: "\2197\FE0E"; color: var(--attention); margin-right: 6px; }
+#notes .note .go::before { content: "\2197\FE0E"; color: var(--attention); margin-right: 6px; flex: none; }
+/* Who gives way first: its weight keeps the label's share of the shrinking below a layout unit (1/64 px), else the
+   label would lose its end to the ellipsis for a fraction of a pixel. Once who is down to 3em, the label shrinks. */
+#notes .note .who { flex: 0 100000 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; }
+#notes .note .who:empty { display: none; }
+#notes .note .what { flex: 0 1 auto; min-width: 2em; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+#notes .note .age { flex: none; margin-left: 6px; font-size: 11px; color: var(--muted); }
+#notes .note .age:empty { display: none; }
+#notes .note .age::before { content: "\00B7  "; white-space: pre; }
 #notes .note .close { font-size: 16px; }
-#notes .log, #notes .placers { display: grid; gap: 6px; justify-items: end; max-width: 100%; }
+#notes .log, #notes .placers { display: grid; gap: 6px; justify-items: end; min-width: 0; max-width: 100%; }
 #notes .log[hidden] { display: none; }
+/* Never sideways, and no scrollbar: past 40 % of the window height it scrolls with the wheel (aim-fal.71). */
 #notes .log .entries {
-  display: grid; gap: 6px; justify-items: end; max-width: 100%; max-height: 40vh; overflow-y: auto; padding: 0 0 6px 6px;
+  display: grid; gap: 6px; justify-items: end; min-width: 0; max-width: 100%; max-height: 40vh; padding: 0 0 6px 6px;
+  overflow-x: hidden; overflow-y: auto; scrollbar-width: none;
 }
+#notes .log .entries::-webkit-scrollbar { display: none; }
 #notes .note.ended { border-color: var(--border); }
 #notes .note.ended .go { color: var(--muted); }
 #notes .note.ended .go::before { color: var(--muted); }
-#notes .note.ended .go::after { content: " \00B7  ended"; font-size: 11px; }
+#notes .note.ended .age::after { content: "  \00B7  ended"; white-space: pre; }
 #notes .log .bar { display: flex; align-items: center; gap: 4px; pointer-events: auto; }
-#notes .clear-all { font-size: 12px; padding: 1px 10px; }
+#notes .clear-all { font-size: 12px; padding: 1px 10px; white-space: nowrap; }
 #notes .log .collapse { font-size: 20px; padding: 0 6px; }
 /* Folded to the right (Anders, aim-fal.47): one button with the number of entries opens it again. */
 #notes .log .expand { display: none; }
@@ -203,10 +217,14 @@ body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 2
 }
 #notes .log.folded .expand::before { content: "\2197\FE0E"; color: var(--attention); margin-right: 6px; font-weight: 400; }
 @keyframes note-in { from { opacity: 0; transform: translateY(-6px); } }
+/* No scrollbars (aim-fal.71): it scrolls up and down with the wheel and never sideways; what is too wide wraps, or
+   scrolls inside itself (code blocks, tables). */
 #panel {
-  position: fixed; top: 10px; right: 10px; bottom: 160px; width: min(380px, calc(100vw - 20px)); overflow: auto;
+  position: fixed; top: 10px; right: 10px; bottom: 160px; width: min(380px, calc(100vw - 20px));
+  overflow-x: hidden; overflow-y: auto; scrollbar-width: none;
   background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; box-shadow: var(--shadow);
 }
+#panel::-webkit-scrollbar { display: none; }
 #panel[hidden] { display: none; }
 #panel header { display: flex; justify-content: space-between; align-items: center; }
 #panel .id { font-family: ui-monospace, monospace; color: var(--muted); }
@@ -227,8 +245,13 @@ body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 2
 .chip.v-active { background: var(--active); color: #fff; border-color: transparent; }
 .chip.v-done { background: var(--done); color: var(--bg); border-color: transparent; }
 .chip.v-deferred { border-style: dashed; }
-.sessions ul { display: grid; gap: 8px; margin-bottom: 8px !important; }
-.session { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; }
+/* A session row is never wider than the list (aim-fal.71): a long title or state line wraps, the message box gives way,
+   and its button stays whole. */
+.sessions ul { display: grid; gap: 8px; margin-bottom: 8px !important; grid-template-columns: minmax(0, 1fr); }
+.session { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; min-width: 0; overflow-wrap: anywhere; }
+#panel .session-head { align-items: flex-start; }
+#panel .session-head .dot { margin-top: 5px; }
+#panel .session-title { white-space: normal; }
 .session-head { display: flex; align-items: center; gap: 6px; }
 .session-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-head button { flex: none; }
@@ -238,10 +261,11 @@ body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 2
 .dot.s-failed { background: var(--s-failed); }
 .dot.s-done { background: var(--s-done); }
 .send { display: flex; gap: 6px; margin-top: 6px; align-items: flex-end; min-width: 0; }
-.send textarea { min-width: 0; box-sizing: border-box; resize: vertical; }
+.send textarea, .send input { flex: 1 1 0; width: 0; min-width: 0; box-sizing: border-box; }
+.send textarea { resize: vertical; }
 .send button { flex: none; }
-.send textarea {
-  flex: 1; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+.send textarea, .send input {
+  font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
   padding: 4px 6px; resize: vertical;
 }
 .sw.act-running { border: 2px solid var(--s-running); border-left-color: transparent; border-right-color: transparent; }
@@ -292,6 +316,8 @@ body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 2
 /* No scrollbars on the card: everything wraps to its width, the card grows in height (aim-fal.33). */
 #card * { box-sizing: border-box; max-width: 100%; }
 #card .session-title { white-space: normal; overflow-wrap: anywhere; }
+#card textarea { scrollbar-width: none; }
+#card textarea::-webkit-scrollbar { display: none; }
 #card .session-head { align-items: flex-start; }
 #card .session-head .dot { margin-top: 5px; }
 #card .sessions ul { gap: 6px; grid-template-columns: minmax(0, 1fr); }

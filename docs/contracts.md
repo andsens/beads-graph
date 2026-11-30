@@ -81,7 +81,7 @@ bridge that starts it can read the URL.
 | `GET /api/sections` | `{"sections": [{"id": "<name>", "label": "…", "scheme": "…", "ids": ["<id>", …]}]}`: the sections placers defined (below), in the order they were first set |
 | `GET /api/bases` | `{"bases": [{"id": "<root>", "title": "…", "outline": [[0.0, 0.0], …], "nodes": 12}]}`: the project bases (below) as the layout has them now, in graph order; `outline` a closed polygon in layout units, `nodes` how many placed nodes are on it; `collapsed` (`{"x", "y", "width", "height"}`, left out when not) on a collapsed idea (section 2): where its node goes and its full size |
 | `GET /api/icons` | `{"icons": {"<root>": "<svg …>…</svg>"}, "colors": {"<root>": "#rrggbb"}, "accents": {"<root>": "#rrggbb"}, "missing": ["<root>", …]}`: the stored project icons, the base colours and the accent colours chosen with them (below; icons set before accents have none), and the project roots without an icon, in graph order |
-| `GET /api/highlights` | `{"highlights": [<the data of event: highlight>, …]}`: the highlights still showing, oldest first, each with the `seconds` it has left and `"held": true` while its countdown waits (section 6); kept in memory only, so a view that opens later shows them too |
+| `GET /api/highlights` | `{"highlights": [<the data of event: highlight>, …]}`: the highlights still showing, oldest first, each with the `seconds` it has left, `"held": true` while its countdown waits, and `age`, the whole seconds since it came (section 6); kept in memory only, so a view that opens later shows them too |
 | `POST /api/highlights/countdown` | `{"run": true}`: the user is active on a view, every held highlight counts down from what it has left; `{"run": false}`: the user points at the log, every highlight counting down holds where it is (section 6); `204` |
 | `DELETE /api/highlights` | drops every highlight (the log's `Clear all`, section 6) and sends `event: highlight` with their IDs in `clear` (none when none showed); `204` |
 | `DELETE /api/highlights/{id}` | drops that highlight (an `×` in the log, section 6) and sends `event: highlight` with `clear: [<id>]`; `204`, or `404` when it no longer shows |
@@ -549,7 +549,9 @@ The core sends `event: highlight` to every `/api/events` client, its data line o
 
 The view draws a highlight as a viewfinder frame like the attention frame, opening from a little larger, with the tag
 `<from> is highlighting: <label>`, or `<from> is highlighting` without a label (Anders, aim-fal.47) (`from` defaults to `agent on <node>` for a session on a node, else
-`an agent`), and rings its `ids` briefly. It holds the frame until Anders is active on the graph: the mouse moving over
+`an agent`), followed by `· <age>`, how long ago it came (`just now` in the first minute, then `4m`, `2h`, `3d`;
+the list's `age` for a highlight that came before the view opened; Anders, aim-fal.71: "The age is relevant in the
+highlight. It should always be visible"), and rings its `ids` briefly. It holds the frame until Anders is active on the graph: the mouse moving over
 it, a press on it, the wheel over it, or `+`, `-` or `0`. Only then the countdown of `seconds` starts, and after it the
 frame fades (aim-fal.47, Anders: "no fade out until you move the mouse"). A highlight that comes while he is away is
 still there when they are back, in the view that was open, and after a reload. While the pointer is on the log, the
@@ -569,7 +571,10 @@ activity. An entry's `×` drops the entry and ends its highlight in every view (
 all` empties the log and ends every highlight in every view, also those in view without an entry (`DELETE
 /api/highlights`). `Clear all` shows whenever the log does. Beside it, `›` folds the log to the right into one button
 with the number of entries, which opens it again; the log stays folded, new entries counted, until that button is
-pressed. The log scrolls past 40 % of the window height.
+pressed. The log scrolls past 40 % of the window height, never sideways, and shows no scrollbar (aim-fal.71). Each
+entry ends in `· <age>` as on the frame, and `· ended` once ended; the entries are right-aligned and at most 480 px
+wide, and a longer one cuts `<from>` first, then the label, each with an ellipsis, never the age or `ended`; its
+tooltip has the whole text.
 
 Placer notes, below the log: for the frame of a placer the host lists in `placers` whose last box is wholly out of view
 (`placer working`, or `agent on <node> working`), at most three. A click pans and zooms to the box; the note fades once

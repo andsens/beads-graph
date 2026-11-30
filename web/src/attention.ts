@@ -38,6 +38,8 @@ export type HighlightEvent =
       label?: string;
       from?: string;
       seconds: number;
+      /** How many seconds ago it came: only in `GET /api/highlights`, for a view that opens later. */
+      age?: number;
       clear?: undefined;
     }
   | { clear: string[] };
@@ -52,6 +54,10 @@ export interface Target {
   /** Its box lies wholly out of view, and for a highlight also did when it came: one that came in view never gets an
    *  entry, also when the user pans away from it (Anders, aim-fal.47). */
   out: boolean;
+  /** A highlight: who highlights, its label, and when it came (performance.now()), for the log entry (aim-fal.71). */
+  who?: string;
+  label?: string;
+  came?: number;
 }
 
 interface Highlight {
@@ -64,8 +70,11 @@ interface Highlight {
   from?: string;
   /** How long it holds once its countdown starts, or (paused) what it had left. */
   ms: number;
-  /** When it came, and when it starts to fade: unset until the user is active, and while the countdown is paused. */
+  /** When this view got it, and when it starts to fade: unset until the user is active, and while the countdown is
+   *  paused. */
   start: number;
+  /** When it came to the core, for its age (aim-fal.71): `start`, less the `age` of a highlight from the list. */
+  came: number;
   until?: number;
   /** Its box was in view when the view first looked: no log entry, ever. */
   cameInView?: boolean;
@@ -129,6 +138,7 @@ export function parseHighlight(v: unknown): HighlightEvent | undefined {
     label: text(e.label),
     from: text(e.from),
     seconds: Number.isFinite(e.seconds) && e.seconds > 0 ? e.seconds : 30,
+    age: Number.isFinite(e.age) && e.age! > 0 ? e.age : 0,
   };
 }
 
@@ -185,7 +195,7 @@ export class Attention {
     }
     if (this.highlights.has(e.id)) return;
     const core = { x0: e.box.x0 - PAD, y0: e.box.y0 - PAD, x1: e.box.x1 + PAD, y1: e.box.y1 + PAD };
-    this.highlights.set(e.id, { agent: e.agent, box: this.grown(core, e.ids), core, ids: e.ids, label: e.label, from: e.from, ms: e.seconds * 1000, start: now });
+    this.highlights.set(e.id, { agent: e.agent, box: this.grown(core, e.ids), core, ids: e.ids, label: e.label, from: e.from, ms: e.seconds * 1000, start: now, came: now - (e.age ?? 0) * 1000 });
     for (const id of e.ids) this.rings.set(id, now);
   }
 
@@ -246,7 +256,7 @@ export class Attention {
       if (h.until !== undefined && now >= h.until) continue;
       const off = offscreen(cam, h.box);
       h.cameInView ??= !off;
-      out.push({ key, kind: "highlight", text: highlightText(h, sessions), box: h.box, out: off && !h.cameInView });
+      out.push({ key, kind: "highlight", text: highlightText(h, sessions), box: h.box, out: off && !h.cameInView, who: who(h, sessions), label: h.label, came: h.came });
     }
     for (const [agent, f] of this.frames) {
       if (!this.running.has(agent) || f.ended !== undefined || !offscreen(cam, f.to)) continue;
@@ -294,6 +304,11 @@ export class Attention {
   }
 
   /** Nothing to draw: the overlay needs no frames for this. */
+  /** A highlight shows: its tag tells its age, so the overlay redraws now and then (aim-fal.71). */
+  get highlighting(): boolean {
+    return this.highlights.size > 0;
+  }
+
   get idle(): boolean {
     return this.frames.size === 0 && this.rings.size === 0 && this.highlights.size === 0;
   }
@@ -363,7 +378,8 @@ export class Attention {
         offscreen({ x: cx, y: cy }, strength, key);
         continue;
       }
-      drawFrame(ctx, cx - hw, cy - hh, 2 * hw, 2 * hh, highlightText(h, sessions), pal.attention, pal.bg, strength);
+      // The tag says how long ago it came, too (Anders, aim-fal.71: "The age is relevant in the highlight").
+      drawFrame(ctx, cx - hw, cy - hh, 2 * hw, 2 * hh, `${highlightText(h, sessions)} \u00B7 ${ageText(now - h.came)}`, pal.attention, pal.bg, strength);
     }
     for (const [id, t] of this.rings) {
       const age = (now - t) / RING;
@@ -399,8 +415,20 @@ function offscreen(cam: Camera, b: Box): boolean {
 /** What a highlight says, on its frame and in its log entry (Anders, aim-fal.47): "X is highlighting", with the
  *  agent's text when it gave one ("An area should be possible too"). */
 function highlightText(h: Highlight, sessions: Session[]): string {
-  const who = h.from ?? speaker(h.agent, sessions);
-  return h.label ? `${who} is highlighting: ${h.label}` : `${who} is highlighting`;
+  return h.label ? `${who(h, sessions)} is highlighting: ${h.label}` : `${who(h, sessions)} is highlighting`;
+}
+
+function who(h: Highlight, sessions: Session[]): string {
+  return h.from ?? speaker(h.agent, sessions);
+}
+
+/** How long ago something came, short (aim-fal.71): "just now" for the first minute, then "4m", "2h", "3d". */
+export function ageText(ms: number): string {
+  const m = Math.floor(ms / 60_000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
 }
 
 /** Who highlights, when the agent didn't say: its node's session, else "an agent". */

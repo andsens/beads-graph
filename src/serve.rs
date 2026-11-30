@@ -902,11 +902,12 @@ struct Highlights {
     all: BTreeMap<u64, Highlight>,
 }
 
-/// One highlight: who made it, the data of its `event: highlight` without `seconds`, and its countdown
+/// One highlight: who made it, the data of its `event: highlight` without `seconds`, its countdown, and when it came
 struct Highlight {
     agent: String,
     data: serde_json::Value,
     left: Countdown,
+    came: std::time::Instant,
 }
 
 /// Where the countdown of a highlight is
@@ -1331,6 +1332,7 @@ impl<T> AppState<T> {
                 agent: agent.to_owned(),
                 data: data.clone(),
                 left: Countdown::Held(Duration::from_secs(seconds)),
+                came: now,
             },
         );
         drop(hs);
@@ -1372,8 +1374,8 @@ impl<T> AppState<T> {
         gone
     }
 
-    /// The highlights still showing, oldest first, each with the `seconds` it has left and `held` while its countdown
-    /// waits
+    /// The highlights still showing, oldest first, each with the `seconds` it has left, `held` while its countdown
+    /// waits, and its `age`, the seconds since it came
     fn highlights(&self) -> Vec<serde_json::Value> {
         let mut hs = self.highlights.lock().expect("highlights lock");
         let now = std::time::Instant::now();
@@ -1387,6 +1389,7 @@ impl<T> AppState<T> {
                     Countdown::Until(t) => (t - now, false),
                 };
                 v["seconds"] = serde_json::json!(left.as_secs_f64().ceil() as u64);
+                v["age"] = serde_json::json!(now.duration_since(h.came).as_secs());
                 if held {
                     v["held"] = serde_json::json!(true);
                 }

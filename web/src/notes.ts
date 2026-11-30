@@ -11,9 +11,14 @@
 // countdowns pause: those of the highlights, and the clear of the ended entries (Anders: "Mousing over the log should
 // pause the countdown").
 //
+// An entry reads "<who> is highlighting: <label> · <age>", and "· ended" after it ran out (aim-fal.71). The entries are
+// right-aligned and at most as wide as the log; a longer one cuts who first, then the label, each with an ellipsis,
+// and never the age or "ended" (Anders: "The age is relevant in the highlight. It should always be visible"). Its
+// tooltip has the whole text. The log never scrolls sideways.
+//
 // A placer note: a click pans and zooms to the frame, then the note fades, as it does when the frame comes into view or
 // the placer finishes. After its "x" a placer gets a note again only once it runs again.
-import type { Target } from "./attention";
+import { ageText, type Target } from "./attention";
 
 /** At most this many placer notes at once, the newest last. */
 const MAX_PLACERS = 3;
@@ -23,10 +28,18 @@ const FADE_MS = 400;
 const AFTER_MOVE = 600;
 /** Ended entries clear this long after an interaction with the graph (Anders, aim-fal.47). */
 const CLEAR_AFTER = 10_000;
+/** How often the ages in the log, and on the frames, are brought up to date. */
+export const AGE_TICK = 15_000;
 
 interface Shown {
   el: HTMLElement;
-  text: HTMLElement;
+  /** The button that goes there, and in it the text: who and label, or the placer's text. */
+  go: HTMLElement;
+  who: HTMLElement;
+  what: HTMLElement;
+  /** A log entry: how long ago its highlight came. */
+  age: HTMLElement;
+  goTitle: string;
   target: Target;
   /** A log entry whose highlight ran out or was replaced. */
   ended?: boolean;
@@ -66,6 +79,8 @@ export class Notes {
   /** When the pending clear happens; while the pointer is over the log, how long it had left instead. */
   private dueAt = 0;
   private dueLeft: number | undefined;
+  /** Brings the ages up to date while the log has entries. */
+  private ticker: number | undefined;
 
   constructor(
     root: HTMLElement,
@@ -127,7 +142,7 @@ export class Notes {
       const s = this.logged.get(t.key);
       if (s) {
         s.target = t;
-        if (s.text.textContent !== t.text) s.text.textContent = t.text;
+        this.fill(s);
       } else if (t.out) this.logEntry(t);
     }
     for (const s of this.logged.values()) if (!s.ended && !live.has(s.target.key)) this.markEnded(s);
@@ -139,7 +154,7 @@ export class Notes {
       const s = this.placers.get(t.key);
       if (s) {
         s.target = t;
-        if (s.text.textContent !== t.text) s.text.textContent = t.text;
+        this.fill(s);
       } else this.placerNote(t);
     }
   }
@@ -174,7 +189,7 @@ export class Notes {
 
   private logEntry(t: Target): void {
     const s = this.note(t, "Show the highlight", "Drop the highlight");
-    s.text.addEventListener("click", () => {
+    s.go.addEventListener("click", () => {
       this.host.go(s.target);
       // Back to waiting: nothing clears until the next interaction with the graph.
       window.clearTimeout(this.timer);
@@ -192,7 +207,8 @@ export class Notes {
   private markEnded(s: Shown): void {
     s.ended = true;
     s.el.classList.add("ended");
-    s.text.title = "Show where the highlight was";
+    s.goTitle = "Show where the highlight was";
+    this.fill(s);
   }
 
   /** Drops an entry, and with `end` its highlight, in every view. */
@@ -213,7 +229,7 @@ export class Notes {
 
   private placerNote(t: Target): void {
     const s = this.note(t, "Show where the placer works", "Dismiss");
-    s.text.addEventListener("click", () => {
+    s.go.addEventListener("click", () => {
       s.going = true;
       this.host.go(s.target);
       window.setTimeout(() => {
@@ -232,22 +248,53 @@ export class Notes {
     const el = document.createElement("div");
     el.className = `note ${t.kind}`;
     el.setAttribute("role", "status");
-    const text = document.createElement("button");
-    text.className = "go";
-    text.textContent = t.text;
-    text.title = goTitle;
+    const go = document.createElement("button");
+    go.className = "go";
+    const span = (cls: string) => {
+      const e = document.createElement("span");
+      e.className = cls;
+      return e;
+    };
+    const who = span("who"), what = span("what"), age = span("age");
+    go.append(who, what, age);
     const close = document.createElement("button");
     close.className = "icon close";
     close.textContent = "×";
     close.title = closeTitle;
     close.setAttribute("aria-label", closeTitle);
-    el.append(text, close);
-    return { el, text, target: t };
+    el.append(go, close);
+    const s: Shown = { el, go, who, what, age, goTitle, target: t };
+    this.fill(s);
+    return s;
+  }
+
+  /** Writes a note's text from its target: for a highlight who, " is highlighting: <label>" and the age apart, so
+   *  only the first two are cut; the whole text in the tooltip. */
+  private fill(s: Shown): void {
+    const t = s.target;
+    const set = (e: HTMLElement, v: string) => {
+      if (e.textContent !== v) e.textContent = v;
+    };
+    const highlight = t.kind === "highlight" && t.who !== undefined;
+    set(s.who, highlight ? t.who! : "");
+    set(s.what, highlight ? (t.label ? ` is highlighting: ${t.label}` : " is highlighting") : t.text);
+    const age = t.came === undefined ? "" : ageText(performance.now() - t.came);
+    set(s.age, age);
+    const title = `${t.text}${age ? ` \u00B7 ${age}` : ""}${s.ended ? " \u00B7 ended" : ""}\n${s.goTitle}`;
+    if (s.go.title !== title) s.go.title = title;
   }
 
   /** The log shows while it has entries, fading ones too; folded, as the number of entries. */
   private sync(): void {
     this.log.hidden = this.entries.childElementCount === 0;
+    if (this.logged.size && this.ticker === undefined) {
+      this.ticker = window.setInterval(() => {
+        for (const s of this.logged.values()) this.fill(s);
+      }, AGE_TICK);
+    } else if (!this.logged.size && this.ticker !== undefined) {
+      window.clearInterval(this.ticker);
+      this.ticker = undefined;
+    }
     const n = this.logged.size;
     this.expand.textContent = String(n);
     this.expand.setAttribute("aria-label", `Open the log of highlights, ${n} ${n === 1 ? "entry" : "entries"}`);

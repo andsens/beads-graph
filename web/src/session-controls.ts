@@ -222,8 +222,11 @@ export class SessionControls {
       }
       let form: HTMLElement | null = null;
       if (this.host.can("send-message") && showForm) {
+        // On the card, a placeholder that fits its two short lines (aim-fal.71).
         const placeholder = blocked
-          ? "The node is blocked: a message goes to the issue as a comment (Ctrl+Enter)"
+          ? details
+            ? "The node is blocked: a message goes to the issue as a comment (Ctrl+Enter)"
+            : "Blocked: filed as a comment (Ctrl+Enter)"
           : "Message to this session (Ctrl+Enter sends)";
         const ta = el("textarea", { rows: "2", placeholder, "data-session": s.id });
         ta.value = this.drafts.get(s.id) ?? "";
@@ -360,8 +363,12 @@ export class SessionControls {
     if (!project || !this.host.can("change-icon")) return null;
     const last = this.iconNotices.get(id);
     const notice = last ? el("p", { class: `notice small${last.ok ? "" : " failed"}` }, last.text) : null;
-    const placeholder = compact ? "How the icon should look (Enter)" : "How the icon should look: an agent redraws it following this (Enter)";
-    const ta = el("textarea", { rows: compact ? "1" : "2", placeholder, "data-session": `icon\u0000${id}`, "aria-label": "Change icon" });
+    // On the card one line that takes the row's free width, with a placeholder that fits it (Anders, on aim-fal.71:
+    // "How the icon should what?").
+    const props = { "data-session": `icon\u0000${id}`, "aria-label": "Change icon" };
+    const ta: HTMLInputElement | HTMLTextAreaElement = compact
+      ? el("input", { ...props, type: "text", placeholder: "Describe the new icon" })
+      : el("textarea", { ...props, rows: "2", placeholder: "How the icon should look: an agent redraws it following this (Enter)" });
     ta.value = this.iconDrafts.get(id) ?? "";
     ta.addEventListener("input", () => this.iconDrafts.set(id, ta.value));
     const busy = this.iconSending.has(id);
@@ -378,7 +385,7 @@ export class SessionControls {
       this.changed(id);
     };
     send.addEventListener("click", submit);
-    ta.addEventListener("keydown", (e) => {
+    (ta as HTMLElement).addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
         submit();
