@@ -1,9 +1,11 @@
 // Work nodes as boxes with the title inside (aim-fal.25): tasks, features and epics are drawn as rounded rectangles
-// of a fixed width per type, the title wrapped onto up to three lines inside; decisions are diamonds. Zoomed out, a
-// box keeps its title, small and no longer readable, for one zoom step past readable size, then drops it and shrinks. The core wraps titles with the
-// same width table and the same rule (src/boxes.rs), so its overlap checks and placement see the boxes drawn here.
+// of a fixed width per type, the title wrapped onto up to three lines inside; decisions are diamonds. A box keeps its
+// true size at every zoom (Anders on aim-fal.25, 2026-11-30); only its content simplifies: zoomed out it keeps its
+// title, small and no longer readable, for one zoom step past readable size, then drops it, and further out it is drawn
+// as a plain filled rectangle (render.ts). The core wraps titles with the same width table and the same rule
+// (src/boxes.rs), so its overlap checks and placement see the boxes drawn here.
 import type { ModelNode } from "./model";
-import metrics from "./box-metrics.json";
+import metrics from "./box-metrics.json" with { type: "json" };
 
 /** Box widths in layout units, by type; a sun (the top of a tree with children) is wider. */
 const WIDTH = { task: 60, feature: 70, epic: 82 } as const;
@@ -16,12 +18,10 @@ const PAD_Y = 3.5;
 const MAX_LINES = 3;
 /** A done box is drawn this much smaller. */
 const DONE_SCALE = 0.9;
-/** Below this screen size of the title font, a box drops its text and shrinks. Text is readable down to about 6 px;
+/** Below this screen size of the title font, a box drops its text. Text is readable down to about 6 px;
  *  for one zoom step past that (the zoom keys and buttons go by 0.8) the real title stays, drawn small, so the box
  *  still reads as text. */
 const TEXT_MIN_PX = 6 * 0.8;
-/** How far a box without text shrinks, from its full size. */
-const SHRINK = 0.4;
 
 export interface Box {
   /** Half width and half height on screen, in CSS pixels. */
@@ -123,27 +123,37 @@ export function boxIsBig(m: ModelNode): boolean {
   return !m.faded && m.sun;
 }
 
-/** Whether a box holds its title at zoom `k`; below this step boxes shrink. */
+/** Whether a box holds its title at zoom `k`; below this step boxes are empty. */
 export function boxTextShows(k: number): boolean {
   return FONT * k >= TEXT_MIN_PX;
 }
 
-/** A box on screen at zoom `k`: its full size with the title while the text is at least TEXT_MIN_PX, else shrunk. */
+/** Below this half height on screen of a box of one line, every box is drawn plain: a filled rectangle at its true
+ *  size, batched by colour (render.ts). By zoom, so all boxes turn plain at once, whatever their lines or state. */
+const PLAIN_PX = 2.6;
+const ONE_LINE_HALF = PAD_Y + LINE / 2;
+
+/** Whether boxes are drawn as plain filled rectangles at zoom `k`. */
+export function boxPlain(k: number): boolean {
+  return ONE_LINE_HALF * k < PLAIN_PX;
+}
+
+/** A box on screen at zoom `k`: its true size at every zoom, with the title while the text is at least TEXT_MIN_PX. */
 export function boxAt(m: ModelNode, k: number): Box {
   if (m.collapsed) {
     const { w, h } = m.collapsed;
     const lines = wrap(m.node.title, COLLAPSED_TEXT, true);
     // Its icon shows at every zoom, so the node stays recognisable; the title only where it reads.
-    if (FONT * k >= TEXT_MIN_PX) return { hw: (w / 2) * k, hh: (h / 2) * k, lines, fontPx: FONT * k, maxW: COLLAPSED_TEXT * k, icon: COLLAPSED_ICON * k };
-    return { hw: Math.max(3, (w / 2) * k * SHRINK), hh: Math.max(2, (h / 2) * k * SHRINK), icon: COLLAPSED_ICON * k * SHRINK };
+    const b: Box = { hw: (w / 2) * k, hh: (h / 2) * k, icon: COLLAPSED_ICON * k };
+    return boxTextShows(k) ? { ...b, lines, fontPx: FONT * k, maxW: COLLAPSED_TEXT * k } : b;
   }
   const w = width(m);
   const inner = w - 2 * PAD_X;
   const lines = wrap(m.node.title, inner, m.sun);
   const h = 2 * PAD_Y + Math.max(1, lines.length) * LINE;
   const done = m.visual === "done" ? DONE_SCALE : 1;
-  if (FONT * k >= TEXT_MIN_PX) return { hw: (w / 2) * k * done, hh: (h / 2) * k * done, lines, fontPx: FONT * k * done, maxW: inner * k * done };
-  return { hw: Math.max(2, (w / 2) * k * SHRINK), hh: Math.max(1.5, (h / 2) * k * SHRINK) };
+  const b: Box = { hw: (w / 2) * k * done, hh: (h / 2) * k * done };
+  return boxTextShows(k) ? { ...b, lines, fontPx: FONT * k * done, maxW: inner * k * done } : b;
 }
 
 /** Line height of the title inside, in pixels at font size `px`. */

@@ -11,7 +11,7 @@ import type { Attention } from "./attention";
 import type { Note } from "./dev";
 import type { Motion, Rect, Sprites } from "./sprites";
 import { activeRank } from "./active-labels";
-import { boxAt, boxFont, boxIsBig, boxPath, boxTextShows, isBox, lineHeight, rimAlong, type Box } from "./boxes";
+import { boxAt, boxFont, boxIsBig, boxPath, boxPlain, boxTextShows, isBox, lineHeight, rimAlong, type Box } from "./boxes";
 import { ARCH, ARCH_LEVELS, archAt, archDashes, archDepth, archLevelDepth, CrossingIndex, drawShadow, RISE, RISE_LEVELS, riseHeight, riseLevelHeight, riseLine, risePointAt, riseRuns, type ArchFrame, type Lift, type Shape, type Stroke, type WorldEdge } from "./depth";
 
 export interface RenderState {
@@ -197,7 +197,8 @@ function baseAnchor(scene: Scene, cam: Camera, id: string, toward: Point): Point
 }
 
 
-/** Below this screen radius a node is drawn as a plain square, batched by colour (level of detail). */
+/** Below this screen radius a diamond is drawn plain, filled, batched by colour (level of detail); boxes turn plain by
+ *  zoom (boxPlain). */
 const TINY = 2.6;
 const FADED = 0.3;
 /** Outside the scope (aim-fal.28): there for orientation, out of the way, still visible (Anders, on aim-fal.36: at
@@ -209,13 +210,13 @@ const HOT_SPOKE_ALPHA = 0.75;
 /** How a blocks edge draws at zoom `k` (aim-fal.38): line width and arrowhead [length, half-width] in screen px, and
  *  a factor on its opacity at rest. Anchored at zoom 0.8 (1.3px, an 8 px head); zoomed in, line and head grow with
  *  the zoom, by less than it and up to a cap, so the arrow gains heft without outgrowing the boxes. Zoomed out, the
- *  line thins towards a hairline and fades, and the head shrinks with the nodes (at most about half the width of a box
- *  shrunk without its title) and goes once it would be under ARROW_MIN, about where boxes are 10 px wide: an arrow
- *  never shows above the nodes it joins. A hovered or selected node's edges stay a step above. */
+ *  line thins towards a hairline and fades, and the head shrinks with the zoom (at most a quarter of the width of a
+ *  task box) and goes once it would be under ARROW_MIN, about zoom 0.3, where task boxes are 18 px wide and turn into
+ *  plain rectangles: an arrow never shows above the nodes it joins. A hovered or selected node's edges stay a step above. */
 export function blocksLook(k: number, hot: boolean): { width: number; arrow: [number, number] | undefined; fade: number } {
   const s = k / 0.8;
   const rest = Math.min(3.2, Math.max(0.5, 1.3 * s ** 0.7));
-  const len = Math.min(15, 8 * s ** 0.6, 10.8 * k) * (hot ? 1.25 : 1);
+  const len = Math.min(15, 8 * s ** 0.6, 15 * k) * (hot ? 1.25 : 1);
   return {
     width: hot ? rest + 1.3 : rest,
     arrow: len >= ARROW_MIN ? [len, len / 2] : undefined,
@@ -475,7 +476,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     }
   }
 
-  // Nodes. Tiny ones (zoomed out) as squares batched by colour; the rest drawn in full.
+  // Nodes. Tiny ones (zoomed out) as plain shapes at their true size, batched by colour; the rest drawn in full.
   const tiny = new Map<string, number[]>();
   // Rings that stand still, round a box or a diamond: stroked one by one.
   const shapeRings: { c: Point; r: number; box?: Box; color: string; a: number }[] = [];
@@ -490,14 +491,14 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const r = screenRadius(m, cam);
     const box = screenBox(m, cam);
     const sess = st.sessions.get(id);
-    const plain = !m.collapsed && (box ? box.hh < TINY : r < TINY) && !sess?.length && !m.openDecision && st.selected !== id && st.hovered !== id;
+    const plain = !m.collapsed && (box ? boxPlain(cam.k) : r < TINY) && !sess?.length && !m.openDecision && st.selected !== id && st.hovered !== id;
     // A ring that stands still goes with the scene, batched by colour; the moving ones are on the overlay.
     const ring = nodeRing(m, sess, st.quiet);
     if (ring && !ring.moving && ringMix > 0.01) {
       shapeRings.push({ c, r, box, color: ringColor(pal, ring.state), a: alpha(id) * ringMix });
     }
     if (plain) {
-      // Tiny nodes keep their kind's shape (small boxes, diamonds for decisions), batched by shape and colour.
+      // Tiny nodes keep their kind's shape and size (filled boxes, diamonds for decisions), batched by shape and colour.
       const [color, a] = tinyStyle(m, pal);
       const key = `${box ? "b" : "d"}|${color}|${Math.round(a * alpha(id) * 20) / 20}`;
       let l = tiny.get(key);
@@ -1998,7 +1999,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
     if (m.dim && m.node.id !== st.selected) continue;
     const c = scr.get(id)!;
     if (c.x < -200 || c.y < -50 || c.x > cam.width + 200 || c.y > cam.height + 50) continue;
-    // A box with its title inside needs no label but its ID when focused; a shrunk one is labelled as a round node.
+    // A box with its title inside needs no label but its ID when focused; an empty one may get its label below.
     if (screenBox(m, cam)?.lines && !isFocused(st, id)) continue;
     const pri = labelPriority(m, st);
     const r = nodeRadius(m) * cam.k;
@@ -2030,7 +2031,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
 
   function drawLabel({ m, pri, focus, c }: (typeof candidates)[number]): void {
     const nb = screenBox(m, cam);
-    // A box with its title inside shows only its ID below; a shrunk one its label below as a round node does.
+    // A box with its title inside shows only its ID below; an empty one its label below its true-size box.
     const r = nb ? nb.hh : screenRadius(m, cam);
     const big = pri === 1;
     const font = `${big ? "600 13px" : m.satelliteOf ? "10.5px" : "11.5px"} system-ui, sans-serif`;
