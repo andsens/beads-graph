@@ -254,7 +254,8 @@ body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 2
 .node-link { font-family: ui-monospace, monospace; color: var(--accent); text-decoration: none; }
 .node-link:hover { text-decoration: underline; }
 /* A project icon beside a node (aim-fal.48): the search rows, the side panel's parent line. */
-.picon { display: inline-block; width: 16px; height: 16px; flex: none; object-fit: contain; }
+.picon { display: inline-block; width: 24px; height: 24px; flex: none; object-fit: contain; }
+#search-results .picon { width: 26px; height: 26px; }
 #panel .parent { display: flex; align-items: center; gap: 6px; min-width: 0; }
 #panel .parent .ptitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); min-width: 0; }
 .muted { color: var(--muted); }
