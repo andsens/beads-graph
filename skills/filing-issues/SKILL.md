@@ -35,6 +35,9 @@ side panel. The summary should tell a reader who sees only the card what the
 issue is about and why it exists. Background, quotes, links and acceptance
 details go below the blank line.
 
+Put the user's own words in as a markdown quote: a line with who said it and
+the date, then their words with `> ` at the start of every line.
+
 ## Decisions
 
 An issue of type `decision` gets the decision itself as its title: "Layout is
