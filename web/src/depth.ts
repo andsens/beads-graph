@@ -385,7 +385,7 @@ export const ARCH = {
   drop: 0.7,
   /** Height of the eye above the plane, in CSS pixels: a point at depth z px is drawn nearer the window middle by the
    *  factor eye / (eye + z). 0 turns the perspective off. */
-  eye: 1400,
+  eye: 450, // Anders: "But no parallax on them?" — 1400 moved the deep part only ~6 %
   /** At the deepest point: line width and dash length shrink by this share, and the opacity by `fade`. */
   shrink: 0.4,
   fade: 0.55,
