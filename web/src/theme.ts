@@ -8,6 +8,9 @@ export interface Palette {
   textMuted: string;
   edgeTree: string;
   edgeBlocks: string;
+  /** A blocks edge and its arrow at rest (aim-fal.38): clearly above the faint parent links, below the hovered or
+   *  selected emphasis in edgeBlocks; readable on a tinted project base. */
+  edgeBlocksRest: string;
   edgeRelated: string;
   done: string;
   active: string;
@@ -44,6 +47,7 @@ export const palettes: Record<ThemeMode, Palette> = {
     textMuted: "#6b7280",
     edgeTree: "rgba(60,64,72,0.20)",
     edgeBlocks: "#4b5563",
+    edgeBlocksRest: "rgba(55,65,81,0.7)",
     edgeRelated: "#9ca3af",
     done: "#a3a9b3",
     active: "#7c3aed",
@@ -72,6 +76,7 @@ export const palettes: Record<ThemeMode, Palette> = {
     textMuted: "#9ca3af",
     edgeTree: "rgba(220,225,235,0.16)",
     edgeBlocks: "#cbd5e1",
+    edgeBlocksRest: "rgba(203,213,225,0.72)",
     edgeRelated: "#6b7280",
     done: "#4b5563",
     active: "#a78bfa",
