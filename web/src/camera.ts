@@ -93,13 +93,16 @@ export class Camera {
     // The path works in view widths (world units across the screen), so the zoom out scales with the screen too.
     const w = Math.min(this.width, this.height);
     const path = flyPath([this.x, this.y, w / this.k], [x, y, w / k]);
-    this.anim = { path, start: performance.now(), dur: flyDuration(path.S), done };
+    // The clock starts with the first frame that draws the flight, not now: a frame that comes late (the first one
+    // after a page load, a view not yet on screen) would otherwise skip most of it (aim-fal.70).
+    this.anim = { path, start: NaN, dur: flyDuration(path.S), done };
   }
 
   /** Advances an animated move; true while one runs. */
   step(now: number): boolean {
     const a = this.anim;
     if (!a) return false;
+    if (Number.isNaN(a.start)) a.start = now;
     const t = Math.min(1, (now - a.start) / a.dur);
     const [x, y, w] = a.path.at(easeInOutSine(t));
     this.x = x;

@@ -18,7 +18,12 @@ export class Scene {
   sections: Section[] = [];
   /** The project bases (aim-fal.46), from the core; their roots are drawn as the base, not as a box. */
   bases: Base[] = [];
+  /** The roots drawn as their base now, not as a box: those with a base that isn't collapsed. Every check of "is this
+   *  root drawn as a node" goes by this set (aim-fal.70). Until the first bases come, every project root (a top node
+   *  some node names as its parent, as the core decides it) is in it, and draws as nothing until its base comes. */
   baseIds = new Set<string>();
+  /** The first answer of GET /api/bases has come (setBases). */
+  basesKnown = false;
   /** The project icons, decoded, by root ID. */
   icons = new Map<string, HTMLImageElement>();
   /** The base colours chosen with the icons, `#rrggbb`, by root ID. */
@@ -39,7 +44,42 @@ export class Scene {
 
   setBases(list: Base[]): void {
     this.bases = list;
+    this.basesKnown = true;
     this.applyFolds();
+  }
+
+  /** The base of a root drawn as its base, if its outline has come. */
+  baseOf(id: string): Base | undefined {
+    return this.baseIds.has(id) ? this.bases.find((b) => b.id === id) : undefined;
+  }
+
+  /** The bounds of a root drawn as its base, in layout units: its outline's, or until the bases come, those of the
+   *  boxes of its tree where they are headed. None for any other node. */
+  baseBounds(id: string): { x0: number; y0: number; x1: number; y1: number } | undefined {
+    if (!this.baseIds.has(id)) return undefined;
+    const b = this.bases.find((x) => x.id === id);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const add = (x: number, y: number, hw = 0, hh = 0) => {
+      x0 = Math.min(x0, x - hw);
+      y0 = Math.min(y0, y - hh);
+      x1 = Math.max(x1, x + hw);
+      y1 = Math.max(y1, y + hh);
+    };
+    if (b) for (const [x, y] of b.outline) add(x, y);
+    else if (this.model) {
+      const visit = (n: string) => {
+        const m = this.model!.nodes.get(n);
+        if (!m) return;
+        if (n !== id) {
+          const p = this.target(n);
+          add(p.x, p.y, 40, 20);
+        }
+        m.children.forEach(visit);
+        m.satellites.forEach(visit);
+      };
+      visit(id);
+    }
+    return Number.isFinite(x0) ? { x0, y0, x1, y1 } : undefined;
   }
 
   /** The collapsed node of a base: the core's for an idea it collapsed; for one collapsed by hand the same thing
@@ -88,6 +128,8 @@ export class Scene {
     for (const id of [...this.opened]) if (!collapsed.has(id) && !this.manual.has(id)) this.opened.delete(id);
     for (const id of [...this.held]) if (!collapsed.has(id)) this.held.delete(id);
     for (const id of [...this.manual]) if (!present.has(id)) this.manual.delete(id);
+    // Before the first bases: every project root is drawn as its base, which isn't there yet; never as a box.
+    if (!this.basesKnown && model) for (const m of model.nodes.values()) if (!m.parent && m.named) baseIds.add(m.node.id);
     this.baseIds = baseIds;
     this.folds = folds;
     if (!model) return;

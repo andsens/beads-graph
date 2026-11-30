@@ -57,6 +57,8 @@ export interface Target {
 interface Highlight {
   agent: string;
   box: Box;
+  /** The box the core sent, padded; `box` is this grown round the bases of the roots it names (aim-fal.70). */
+  core: Box;
   ids: string[];
   label?: string;
   from?: string;
@@ -141,6 +143,29 @@ export class Attention {
    *  countdown"). */
   private paused = false;
 
+  /** The bounds of the base of a root drawn as its base, in layout units; none for any other node. Set by the view. */
+  baseBounds: (id: string) => Box | undefined = () => undefined;
+
+  /** A highlight's box grown round the bases of the roots it names: a highlight on a root drawn as its base frames the
+   *  base, not the spot of the root inside it (aim-fal.70). */
+  private grown(core: Box, ids: string[]): Box {
+    const b = { ...core };
+    for (const id of ids) {
+      const r = this.baseBounds(id);
+      if (!r) continue;
+      b.x0 = Math.min(b.x0, r.x0 - PAD);
+      b.y0 = Math.min(b.y0, r.y0 - PAD);
+      b.x1 = Math.max(b.x1, r.x1 + PAD);
+      b.y1 = Math.max(b.y1, r.y1 + PAD);
+    }
+    return b;
+  }
+
+  /** The bases changed (they came, or a project collapsed or expanded): the highlights frame them again. */
+  rebox(): void {
+    for (const h of this.highlights.values()) h.box = this.grown(h.core, h.ids);
+  }
+
   add(e: AttentionEvent, now: number): void {
     const to = { x0: e.box.x0 - PAD, y0: e.box.y0 - PAD, x1: e.box.x1 + PAD, y1: e.box.y1 + PAD };
     const f = this.frames.get(e.agent);
@@ -159,8 +184,8 @@ export class Attention {
       return;
     }
     if (this.highlights.has(e.id)) return;
-    const box = { x0: e.box.x0 - PAD, y0: e.box.y0 - PAD, x1: e.box.x1 + PAD, y1: e.box.y1 + PAD };
-    this.highlights.set(e.id, { agent: e.agent, box, ids: e.ids, label: e.label, from: e.from, ms: e.seconds * 1000, start: now });
+    const core = { x0: e.box.x0 - PAD, y0: e.box.y0 - PAD, x1: e.box.x1 + PAD, y1: e.box.y1 + PAD };
+    this.highlights.set(e.id, { agent: e.agent, box: this.grown(core, e.ids), core, ids: e.ids, label: e.label, from: e.from, ms: e.seconds * 1000, start: now });
     for (const id of e.ids) this.rings.set(id, now);
   }
 
@@ -351,7 +376,8 @@ export class Attention {
       }
       animating = true;
       const c = cam.toScreen(p);
-      if (c.x < -40 || c.y < -40 || c.x > cam.width + 40 || c.y > cam.height + 40) continue;
+      // A root drawn as its base: the ring goes round the base, which may show while the root's spot is out of view.
+      if (!scene.baseIds.has(at) && (c.x < -40 || c.y < -40 || c.x > cam.width + 40 || c.y > cam.height + 40)) continue;
       ctx.save();
       ctx.strokeStyle = pal.attention;
       ctx.globalAlpha = 0.9 * (1 - age);

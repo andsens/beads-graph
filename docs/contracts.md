@@ -308,9 +308,11 @@ its own deep link (Paseo: a plugin screen opened with the same parameters).
 
 A reload or a remount puts back what the view showed (Anders, on aim-fal.50): the camera, the selection, and its card
 or side panel only if one was open. The view keeps that per view in `sessionStorage`, with the `focus` the URL had then
-and the one the page loaded with. A `focus` in the URL that is neither of those is a deep link (a chat link, a typed
-URL): the camera starts four times farther out round the node, zooms in to it and opens the node, as every fly-to
-does. Without that state (a new tab), `focus` likewise zooms in to its node and opens it; else the view goes to its
+and the one the page loaded with. A `focus` in the URL of a page that wasn't reloaded (a new frame: the Paseo screen
+opened on a node from a "Show on graph" pill or a chat link, also again on the node it showed last; aim-fal.70), or
+one that is neither of those, is a deep link: the camera starts four times farther out round the node, zooms in to it
+and opens the node, as every fly-to does. A remount without a `focus` (a panel) puts back what was there. A project
+root drawn as its base is flown to as its base: framed whole, its card opening beside the base title. Without that state (a new tab), `focus` likewise zooms in to its node and opens it; else the view goes to its
 stored camera.
 
 ## 4. View ↔ host messages

@@ -59,7 +59,12 @@ with a sine at both ends. Loading a view and the minimap still jump. A move to a
 pick does: selected, with its side panel open, and a pulse when the camera gets there, grown out of the selection
 outline in its shape, in the colour and style of the border of the node: its status ring where it has one (dashed
 while running), else its own border (dashed when deferred). A deep link on page load has nowhere to fly from: the camera starts four times
-farther out round the node (`FLY_APPROACH`) and zooms in. The band on the canvas edge
+farther out round the node (`FLY_APPROACH`) and zooms in; a flight's clock starts with its first frame, so a late first
+frame doesn't skip it. A project root drawn as its base (aim-fal.70) is never treated as a box: a fly to it frames the
+base and opens the root's card beside the base title (before the bases come, it waits for them), the pulse, a highlight
+ring and the selection go round the base outline, a highlight naming it frames the whole base, and its sessions show as
+a dot in the colour of their ring before the base title, which doesn't move. Until the first bases come, every project
+root is drawn as nothing rather than as a box. The band on the canvas edge
 towards a node with a moving ring out of view takes clicks 22 px deep (`BAND_HIT`); under the pointer it gets
 brighter and 2.2 times as deep, and a click flies to its node.
 

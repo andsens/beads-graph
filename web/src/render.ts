@@ -315,6 +315,8 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const pts = polyline(a, via?.map((p) => cam.toScreen(p)).reverse(), b);
     // An end at a project root ends on the rim of its base, at the point nearest the other end (aim-fal.46).
     const baseTo = scene.baseIds.has(e.to), baseFrom = scene.baseIds.has(e.from);
+    // A root whose base hasn't come yet (page load) has nothing to end on: its edges come with the base.
+    if ((baseTo && !scene.baseOf(e.to)) || (baseFrom && !scene.baseOf(e.from))) continue;
     if (baseTo) pts[0] = baseAnchor(scene, cam, e.to, pts[1]!) ?? pts[0]!;
     if (baseFrom) pts[pts.length - 1] = baseAnchor(scene, cam, e.from, pts[pts.length - 2]!) ?? pts[pts.length - 1]!;
     if (via ? !routeVisible(pts, width, height, M) : !segVisible(pts[0]!, pts[pts.length - 1]!)) continue;
@@ -630,6 +632,49 @@ function basePath(ctx: CanvasRenderingContext2D, pts: Point[]): void {
   ctx.closePath();
 }
 
+/** Starts a path along the outline of the base of root `id` on screen, grown by `grow` pixels outwards from the
+ *  middle of its bounds: what a highlight ring, the arrival pulse and the selection draw on a root drawn as its base
+ *  (aim-fal.70). False when the root isn't drawn as a base or its outline hasn't come. */
+export function baseOutlinePath(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, id: string, grow = 0): boolean {
+  const b = scene.baseOf(id);
+  if (!b || b.outline.length < 3) return false;
+  const pts = b.outline.map(([x, y]) => cam.toScreen({ x, y }));
+  if (grow) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of pts) {
+      x0 = Math.min(x0, p.x);
+      y0 = Math.min(y0, p.y);
+      x1 = Math.max(x1, p.x);
+      y1 = Math.max(y1, p.y);
+    }
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const sx = 1 + grow / Math.max(1, (x1 - x0) / 2), sy = 1 + grow / Math.max(1, (y1 - y0) / 2);
+    for (const p of pts) {
+      p.x = cx + (p.x - cx) * sx;
+      p.y = cy + (p.y - cy) * sy;
+    }
+  }
+  basePath(ctx, pts);
+  return true;
+}
+
+/** The top-most point of the outline of the base of root `id`, in layout units, where its title sits; none when the
+ *  root isn't drawn as a base or its outline hasn't come. */
+function baseTop(scene: Scene, id: string): Point | undefined {
+  const b = scene.baseOf(id);
+  if (!b?.outline.length) return undefined;
+  let top = b.outline[0]!;
+  for (const p of b.outline) if (p[1] < top[1]) top = p;
+  return { x: top[0], y: top[1] };
+}
+
+/** The status of the sessions on a root drawn as its base (aim-fal.70): shown as a dot before its title, never as a
+ *  ring round a box. None without sessions or an open decision; a closed root's own status isn't news. */
+function baseRing(m: ModelNode, list: Session[] | undefined, quiet?: (key: string) => boolean): Ring | undefined {
+  if (!list?.length && !m.openDecision) return undefined;
+  return nodeRing(m, list, quiet);
+}
+
 /** A project icon to draw over the nodes, zoomed out: where on screen, its size, and how strong. */
 interface OverIcon {
   img: CanvasImageSource;
@@ -638,6 +683,11 @@ interface OverIcon {
   s: number;
   a: number;
 }
+
+/** The dot before a base title that shows the sessions on its root (aim-fal.70): its radius, and the gap to the text,
+ *  in CSS pixels. */
+const BASE_DOT = 3.5;
+const BASE_DOT_GAP = 5;
 
 /** Project bases (aim-fal.46): each root drawn as a smooth shape under its descendants, in a neutral placeholder
  *  fill (the colour is undecided), with the project icon large and translucent over it (dimmer past the outline)
@@ -726,17 +776,33 @@ function drawBases(
     }
     let top = pts[0]!;
     for (const p of pts) if (p.y < top.y) top = p;
-    const w = textWidth(ctx, BASE_FONT, text);
+    // The sessions on the root (aim-fal.70): a dot in the colour of its status ring before the title, cut out of the
+    // border with it; it doesn't move.
+    const ring = baseRing(m, st.sessions.get(b.id), st.quiet);
+    const dot = ring ? BASE_DOT * 2 + BASE_DOT_GAP : 0;
+    const w = textWidth(ctx, BASE_FONT, text) + dot;
     const tx = Math.min(Math.max(top.x, x0 + 12 + w / 2), x1 - 12 - w / 2);
+    if (ring) {
+      const dx = tx - w / 2 + BASE_DOT;
+      ctx.globalAlpha = strength;
+      ctx.beginPath();
+      ctx.arc(dx, top.y, BASE_DOT + 2, 0, Math.PI * 2);
+      ctx.fillStyle = pal.bg;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(dx, top.y, BASE_DOT, 0, Math.PI * 2);
+      ctx.fillStyle = ringColor(pal, ring.state);
+      ctx.fill();
+    }
     ctx.globalAlpha = strength * (m.faded ? 0.6 : 1);
     ctx.font = BASE_FONT;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.lineWidth = 4;
     ctx.strokeStyle = pal.bg;
-    ctx.strokeText(text, tx, top.y);
+    ctx.strokeText(text, tx + dot / 2, top.y);
     ctx.fillStyle = m.visual === "done" ? pal.textMuted : pal.text;
-    ctx.fillText(text, tx, top.y);
+    ctx.fillText(text, tx + dot / 2, top.y);
     baseTitles.push({ id: b.id, x0: tx - w / 2 - 3, y0: top.y - 9, x1: tx + w / 2 + 3, y1: top.y + 9 });
   }
   ctx.globalAlpha = 1;
@@ -852,8 +918,8 @@ export function renderMoving(sprites: Sprites, scene: Scene, cam: Camera, pal: P
     const m = model.nodes.get(id);
     const ring = m && nodeRing(m, st.sessions.get(id), st.quiet);
     const p = scene.pos.get(id);
-    // Rings that stand still are on the scene.
-    if (!ring?.moving || !m || m.dim || m.foldedInto || !p) continue;
+    // Rings that stand still are on the scene; a root drawn as its base shows its sessions on its title instead.
+    if (!ring?.moving || !m || m.dim || m.foldedInto || !p || scene.baseIds.has(id)) continue;
     const c = cam.toScreen(p);
     const r = screenRadius(m, cam);
     const box = screenBox(m, cam);
@@ -884,6 +950,8 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
     const outline = (id: string, c: Point, grow: number) => {
       const m = model.nodes.get(id);
       if (!m) return false;
+      // A root drawn as its base: the ring goes round the base (aim-fal.70); none before its outline comes.
+      if (scene.baseIds.has(id)) return baseOutlinePath(ctx, scene, cam, id, grow);
       outlinePath(ctx, c, screenRadius(m, cam), screenBox(m, cam), grow);
       return true;
     };
@@ -905,7 +973,16 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
     const p = scene.pos.get(st.pulse.id);
     const m = model.nodes.get(st.pulse.id);
     if (t < 1) fast = true;
-    if (t >= 0 && t < 1 && p && m) {
+    if (t >= 0 && t < 1 && p && m && scene.baseIds.has(st.pulse.id)) {
+      // A root drawn as its base (aim-fal.70): the pulse grows out of the base outline, in the selection colour, or
+      // its session's where it has one (the dot before its title).
+      const ring = baseRing(m, st.sessions.get(st.pulse.id), st.quiet);
+      ctx.strokeStyle = ring ? ringColor(pal, ring.state) : pal.selection;
+      ctx.globalAlpha = 1 - t;
+      ctx.lineWidth = 3;
+      if (baseOutlinePath(ctx, scene, cam, st.pulse.id, 2 + t * 40)) ctx.stroke();
+      ctx.globalAlpha = 1;
+    } else if (t >= 0 && t < 1 && p && m) {
       const c = cam.toScreen(p);
       // In the colour and style of the border of the node (Anders, on aim-fal.50: "unless there's an active outline,
       // the highlighter should use the border color and style of the node. So purple or blue, or dashed white"):
@@ -1089,8 +1166,12 @@ function edgePulses(scene: Scene, cam: Camera, st: RenderState): EdgePulse[] {
     const p = scene.pos.get(id);
     // Every moving ring out of view pulses in the band, in its colour (Anders, on aim-fal.36); a still one is no news.
     if (!m || m.dim || m.foldedInto || !ring?.moving || !p) continue;
-    const s = cam.toScreen(p);
-    const margin = (screenBox(m, cam)?.hw ?? screenRadius(m, cam)) + 8;
+    // A root drawn as its base: the band points at the title on its top edge, where its sessions show.
+    const base = scene.baseIds.has(id);
+    const top = base ? baseTop(scene, id) : undefined;
+    if (base && !top) continue;
+    const s = cam.toScreen(top ?? p);
+    const margin = base ? 8 : (screenBox(m, cam)?.hw ?? screenRadius(m, cam)) + 8;
     if (s.x >= -margin && s.x <= w + margin && s.y >= -margin && s.y <= h + margin) continue;
     out.push({ id, u: perimeterAt(w, h, s), half: ring.state !== "running" ? 120 : 90, state: ring.state });
   }

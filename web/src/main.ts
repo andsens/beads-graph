@@ -39,6 +39,8 @@ const state: RenderState = {
   crossings: params.crossings,
   relatedAll: params.relatedAll,
 };
+// A highlight on a project root frames its base (aim-fal.70).
+state.attention!.baseBounds = (id) => scene.baseBounds(id);
 let sessions: Session[] = [];
 let dirty = true;
 let frameRequested = false;
@@ -136,6 +138,7 @@ const card = new Card(document.getElementById("card")!, controls, {
   // Collapse and expand stay in this view, like an idea opened for now (aim-fal.55).
   collapse(id, collapse) {
     if (!scene.setCollapsed(id, collapse)) return;
+    state.attention!.rebox();
     refreshPanel();
     invalidate();
   },
@@ -198,6 +201,37 @@ function flyTo(id: string, approach = false): void {
   if (!m) return;
   // An open card would ride along with its node; it closes. A side panel already open stays on its node till then.
   if (!panelOpen) select(undefined);
+  // A project root drawn as its base (aim-fal.70): the camera frames the base, and on arrival the root's card opens
+  // beside the base title, as a click on the title opens it, and the base outline pulses. Before the bases come
+  // (a deep link on page load) it waits for them, from the start of its zoom in round the root's tree.
+  const bb = scene.baseBounds(id);
+  if (bb && !scene.basesKnown) {
+    if (approach) {
+      const k = cam.fitZoom(bb.x0, bb.y0, bb.x1, bb.y1, cam.whole, 60, FLY_MAX_K);
+      cam.moveTo((bb.x0 + bb.x1) / 2, (bb.y0 + bb.y1) / 2, clampZoom(k / FLY_APPROACH), true);
+    }
+    flyAfterBases = id;
+    invalidate();
+    return;
+  }
+  flyAfterBases = undefined;
+  if (bb) {
+    const view = cam.whole;
+    const k = cam.fitZoom(bb.x0, bb.y0, bb.x1, bb.y1, view, 60, FLY_MAX_K);
+    const cx = (bb.x0 + bb.x1) / 2, cy = (bb.y0 + bb.y1) / 2;
+    if (approach) cam.moveTo(cx, cy, clampZoom(k / FLY_APPROACH), { view, instant: true });
+    cam.moveTo(cx, cy, k, {
+      view,
+      done() {
+        if (!scene.model?.nodes.has(id)) return;
+        openCard(id);
+        state.pulse = { id, start: performance.now() };
+        invalidate();
+      },
+    });
+    invalidate();
+    return;
+  }
   // A node folded into a collapsed idea: the idea opens, as on a click on its node (aim-fal.55).
   if (m.foldedInto) scene.setOpened(m.foldedInto, true);
   const p = scene.target(id);
@@ -221,6 +255,9 @@ function flyTo(id: string, approach = false): void {
   });
   invalidate();
 }
+
+/** A fly to a project root that waits for the bases (page load), so it frames the base and not a guess at it. */
+let flyAfterBases: string | undefined;
 
 /** The zoom a fly-to to a node keeps when it can: at least FLY_MIN_K, but never so close that the node takes more than
  *  FLY_NODE_SHARE of the width or height left beside the side panel, nor closer than FLY_MAX_K. */
@@ -423,6 +460,8 @@ async function applyBases(): Promise<void> {
   const list = await fetchBases();
   if (seq !== basesSeq) return;
   scene.setBases(list);
+  state.attention!.rebox();
+  if (flyAfterBases) flyTo(flyAfterBases);
   // An idea that just collapsed round the selected node stays open on it until something outside is selected.
   const folded = state.selected ? scene.model?.nodes.get(state.selected)?.foldedInto : undefined;
   if (folded) scene.setOpened(folded, true);
@@ -1126,7 +1165,12 @@ function readViewState(): ViewState | undefined {
     if (!raw) return undefined;
     const v = JSON.parse(raw) as ViewState;
     if (![v.x, v.y, v.k].every(Number.isFinite)) return undefined;
-    const link = params.focus !== undefined && params.focus !== v.focus && params.focus !== v.loaded;
+    // A focus in the URL of a page that wasn't reloaded is a deep link (aim-fal.70): the graph screen opened on a node
+    // from a "Show on graph" pill or a chat link, also again on the node it showed last, flies there and zooms in. A
+    // reload (or back and forward) puts back what was there, as does a focus this view wrote or loaded with.
+    const nav = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type;
+    const fresh = nav === "navigate";
+    const link = params.focus !== undefined && (fresh || (params.focus !== v.focus && params.focus !== v.loaded));
     return link ? undefined : v;
   } catch {
     return undefined;
