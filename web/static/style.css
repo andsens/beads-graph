@@ -439,12 +439,24 @@ button[disabled] { opacity: 0.5; cursor: default; filter: none; }
 }
 #panel .state-row button { padding-top: 2px; padding-bottom: 2px; }
 #panel .state p { margin: 4px 0 0; }
-/* Dev mode: the arch sliders (aim-fal.76), upper left below the search box. */
-#arch-sliders {
-  position: fixed; top: 46px; left: 10px; z-index: 4; display: grid; gap: 4px; width: 240px; padding: 6px 8px;
+/* Dev mode: the dev controls box (aim-fal.78), upper left below the search box, whose results open over it.
+   Collapsed to its head until opened. */
+#dev-controls {
+  position: fixed; top: 46px; left: 10px; z-index: 4; width: 250px; max-height: calc(100vh - 110px); overflow-y: auto;
   background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); font-size: 12px; color: var(--muted);
 }
-#arch-sliders label { display: grid; }
-#arch-sliders input { width: 100%; margin: 0; }
-#arch-sliders div { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-#arch-sliders code { color: var(--text); font-size: 11px; }
+#dev-controls:not(.open) { width: max-content; }
+#dev-controls[hidden] { display: none; }
+#dev-controls .head { display: block; width: 100%; padding: 4px 8px; background: transparent; color: var(--text); border: 0; text-align: left; font-size: 12px; }
+#dev-controls .body { display: grid; gap: 6px; padding: 0 8px 8px; }
+#dev-controls .job { color: var(--text); font-weight: 600; border-top: 1px solid var(--border); padding-top: 4px; }
+#dev-controls .control label { display: grid; gap: 1px; }
+#dev-controls .control.toggle label { grid-template-columns: auto 1fr; align-items: center; gap: 6px; }
+#dev-controls .top { display: flex; align-items: center; gap: 6px; }
+#dev-controls .top span { flex: 1; }
+#dev-controls code { color: var(--text); font-size: 11px; }
+#dev-controls input[type="range"] { width: 100%; margin: 0; }
+#dev-controls input[type="number"] { width: 100%; }
+#dev-controls .reset { font-size: 14px; padding: 0 2px; }
+#dev-controls .reset:disabled { opacity: 0.3; cursor: default; }
+#dev-controls .foot { display: flex; justify-content: flex-end; }

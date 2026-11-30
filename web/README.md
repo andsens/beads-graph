@@ -42,6 +42,25 @@ the minimap (a frame of about 300 px), the bar sits above the minimap and gets t
 they are, so their handlers and hidden state stay. The legend, the Rearrange menu and the "…" menu open above the bar
 (`--zoombar-top`) and stay inside the window.
 
+## Dev controls (aim-fal.78)
+
+In dev mode a box in the upper left, under the search box, holds controls a job put there for Anders to tune its
+parameters live. It starts collapsed to its head and remembers whether it was open. A job adds a control with one call
+to `devControl` from `src/dev-controls.ts`, next to the constant it tunes:
+
+```ts
+devControl({ kind: "slider", id: "arch.eye", job: "aim-fal.76", label: "Parallax: eye (lower = stronger)",
+  min: 100, max: 2000, step: 10, default: ARCH.eye, set: (v) => (ARCH.eye = v) });
+```
+
+`kind` is `slider`, `number` (both with `min`, `max`, `step`) or `toggle` (a boolean `default`). `set` applies a value
+live; the view redraws after it. Each value persists in localStorage under its `id`; each control has a reset (↺) to
+the default, and Copy values puts every value shown on the clipboard, one line per control (`aim-fal.76 arch.eye =
+300`), to paste to the orchestrator. A control shows only while its `job` is in the graph and not closed: once the
+issue is closed it disappears and the code's default applies again, whatever is stored. Before the job is closed, it
+writes the settled values into the code as the defaults and removes its `devControl` calls: the box is for trying
+values, not a place for settings.
+
 ## Issue text as markdown (aim-fal.63)
 
 Descriptions, notes, acceptance criteria and comments render as markdown in the side panel; the card shows the first
@@ -122,8 +141,7 @@ Depth that carries meaning, two trials (`src/depth.ts`); each has a switch in th
   opacity against 0.6 for a flat related edge. The part deeper than 0.3 of the middle depth is drawn under the
   bases, the whole arch under the nodes and under every surface edge, so arches take no part in the crossings.
   Knobs on related edges leave along the arch. The dashes are batched into one path per opacity and depth level
-  (six levels); nothing is drawn at rest. In dev mode, sliders in the upper left (`src/arch-sliders.ts`) set the eye,
-  share, limit and drop live, kept in localStorage, with their values printed for Anders to report.
+  (six levels); nothing is drawn at rest. While aim-fal.76 is open, the eye, share, limit and drop are dev controls (below).
 
 Edge ends (aim-fal.51): at the hovered or selected node, each of its edges (parent links, blocks, and the related ones
 that show there) gets a knob, a dot of radius 3.5 px in the edge colour with a rim of the background, 14 px out along

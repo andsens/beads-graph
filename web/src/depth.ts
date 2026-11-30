@@ -10,6 +10,7 @@
 // and the node boxes); each frame only checks those candidates on screen and cuts the gaps.
 import type { Point } from "./layout";
 import type { Box } from "./boxes";
+import { devControl } from "./dev-controls";
 
 // --- Elevation ------------------------------------------------------------------------------------------------
 
@@ -378,7 +379,7 @@ function pieces(line: Point[], at: number[], gaps: [number, number][]): Point[][
 // get shorter and thinner and fade into the background. The deep middle is drawn under the bases, the whole arch under
 // the nodes; as it lies under every surface edge, it takes no part in the crossings.
 
-/** Live: the dev sliders (arch-sliders.ts) change share, max, drop and eye while Anders tunes them. */
+/** Live: the dev controls below change share, max, drop and eye while Anders tunes them. */
 export const ARCH: {
   share: number; max: number; drop: number; eye: number; shrink: number; fade: number; under: number; dash: number;
 } = {
@@ -402,6 +403,13 @@ export const ARCH: {
   /** Dash and gap at the surface, in CSS pixels (as the related edges on the surface: 4 and 4). */
   dash: 4,
 };
+
+// Dev controls for Anders to tune the arches while aim-fal.76 is open (aim-fal.78). Once he settles, the values
+// become the defaults above and these go.
+devControl({ kind: "slider", id: "arch.eye", job: "aim-fal.76", label: "Parallax: eye (lower = stronger)", min: 100, max: 2000, step: 10, default: ARCH.eye, set: (v) => (ARCH.eye = v) });
+devControl({ kind: "slider", id: "arch.share", job: "aim-fal.76", label: "Depth: share of the chord", min: 0, max: 1, step: 0.01, default: ARCH.share, set: (v) => (ARCH.share = v) });
+devControl({ kind: "slider", id: "arch.max", job: "aim-fal.76", label: "Depth: limit, eased towards (layout units)", min: 0, max: 1500, step: 10, default: ARCH.max, set: (v) => (ARCH.max = v) });
+devControl({ kind: "slider", id: "arch.drop", job: "aim-fal.76", label: "Drop on screen per depth", min: 0, max: 2, step: 0.05, default: ARCH.drop, set: (v) => (ARCH.drop = v) });
 
 /** Depth levels a dash is batched into. */
 export const ARCH_LEVELS = 6;

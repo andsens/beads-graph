@@ -13,7 +13,7 @@ import { Scene } from "./scene";
 import { SessionControls } from "./session-controls";
 import { BackgroundGrid } from "./background";
 import { askNote, fetchNotes, postNote, type Note } from "./dev";
-import { archSliders } from "./arch-sliders";
+import { mountDevControls, updateDevControls } from "./dev-controls";
 import { applyView, ideaView } from "./scope";
 import { palettes } from "./theme";
 import { Attention, parseAttention, parseHighlight, parseLocks } from "./attention";
@@ -609,6 +609,7 @@ async function load(first: boolean): Promise<void> {
       applyView(model, new Set(repoPart.nodes.map((n) => n.id)));
     }
     scene.setModel(model, false);
+    updateDevControls(devMode, new Map(graph.nodes.map((n) => [n.id, n.status])));
     scheduleBases(0);
     const shown = (id: string | undefined) => (id && model.nodes.has(id) ? id : undefined);
     const back = initial ? readViewState() : undefined;
@@ -992,6 +993,8 @@ everything.addEventListener("click", () => void setView({ scope: "everything" })
 let devMode = false;
 let markerOn = false;
 const markerButton = document.getElementById("marker")!;
+// The dev controls box (aim-fal.78): hidden until dev mode and an open job with controls.
+mountDevControls(document.body, () => invalidate());
 
 function setMarker(on: boolean): void {
   markerOn = on;
@@ -1031,7 +1034,7 @@ async function loadDev(): Promise<void> {
   devMode = notes !== undefined;
   markerButton.hidden = !devMode;
   if (!devMode) setMarker(false);
-  if (devMode && !document.getElementById("arch-sliders")) document.body.append(archSliders(invalidate));
+  updateDevControls(devMode, undefined);
   state.notes = anchorNotes(notes ?? []);
   invalidate();
 }
