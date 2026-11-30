@@ -386,6 +386,11 @@ describe("Allow restructure (aim-fal.72)", () => {
       expect(prompt).toContain(`layout_read with {"subtree": "aim-fal"}`);
       expect(prompt).toContain("`br dep add <issue> <depends-on> --type blocks|related`");
       expect(prompt).toContain("`br dep remove");
+      expect(prompt).toContain("First step, before you add anything: review the existing edges of aim-fal and its descendants and remove those that don't hold");
+      expect(prompt).toContain("A→C that A→B→C already implies");
+      expect(prompt).toContain("an edge to a \"moved to\" note where a direct edge to its target exists");
+      expect(prompt).toMatch(/Each removal goes in the report with its reason and the command that undoes it/);
+      expect(prompt.indexOf("First step")).toBeLessThan(prompt.indexOf("You may add and remove"));
       expect(prompt).toContain("`br create --type epic`");
       expect(prompt).toContain("`br update <id> --parent <epic>`");
       expect(prompt).toContain("`--actor claude` on every command that writes");
