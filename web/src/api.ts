@@ -10,15 +10,16 @@ export async function fetchGraphText(repo?: string): Promise<string> {
   return res.text();
 }
 
+/** The stored layout. Throws when the core can't give it (an error, no answer, or not a layout): the caller keeps
+ *  what it has and draws no stand-in positions of its own (aim-fal.68). */
 export async function fetchLayout(): Promise<Layout> {
-  try {
-    const res = await fetch("api/layout");
-    if (!res.ok) return { positions: {}, routes: {} };
-    const body = (await res.json()) as Layout;
-    return { positions: body.positions ?? {}, routes: body.routes ?? {} };
-  } catch {
-    return { positions: {}, routes: {} };
+  const res = await fetch("api/layout");
+  if (!res.ok) throw new Error(`GET api/layout: ${res.status}`);
+  const body = (await res.json()) as Partial<Layout> | null;
+  if (!body || typeof body !== "object" || (body.positions !== undefined && typeof body.positions !== "object")) {
+    throw new Error("GET api/layout: not a layout");
   }
+  return { positions: body.positions ?? {}, routes: body.routes ?? {} };
 }
 
 /** The sections placers defined (aim-fal.44); none when the core can't say. */

@@ -380,8 +380,15 @@ function fitAll(instant = false): void {
 /** An `event: layout`: apply the change. */
 async function applyLayout(e: LayoutEvent | undefined): Promise<void> {
   if (!e) {
-    // Missed changes: take the layout whole.
-    const layout = await fetchLayout();
+    // Missed changes: take the layout whole. One the core can't give, or an empty one while this view has positions
+    // (a broken file, aim-fal.68), changes nothing: the last good positions stay.
+    let layout;
+    try {
+      layout = await fetchLayout();
+    } catch {
+      return;
+    }
+    if (!Object.keys(layout.positions).length && scene.stored.size) return;
     e = { replace: true, positions: layout.positions, routes: layout.routes ?? {} };
   }
   // A replace replaces both; otherwise each part changes only when the event names it.
@@ -521,7 +528,7 @@ async function load(first: boolean): Promise<void> {
     const [text, repoText, layout, stored] = await Promise.all([
       fetchGraphText(),
       params.scope === "repo" ? fetchGraphText(params.repo) : Promise.resolve(undefined),
-      initial ? fetchLayout() : Promise.resolve(undefined),
+      initial ? fetchLayout().catch((e: unknown) => (e instanceof Error ? e : new Error(String(e)))) : Promise.resolve(undefined),
       first ? fetchCamera(viewKey()) : Promise.resolve(undefined),
     ]);
     // An event that changed nothing this view shows (another part of the store, a no-op write): no work at all.
@@ -529,8 +536,17 @@ async function load(first: boolean): Promise<void> {
     if (!first && key === lastGraphKey) return;
     lastGraphKey = key;
     const graph = JSON.parse(text) as Graph;
+    // No graph drawn before its layout is there (aim-fal.68): without it every node would fall back to a spot of its
+    // own, one big pile. A quiet note says so, and the load tries again shortly.
+    const missing =
+      layout instanceof Error ? layout.message : layout && graph.nodes.length && !Object.keys(layout.positions).length ? "the layout is empty" : undefined;
+    if (missing) {
+      lastGraphKey = "";
+      waitForLayout(missing);
+      return;
+    }
     const repoPart = repoText === undefined ? undefined : (JSON.parse(repoText) as Graph);
-    if (layout) scene.loadStored(layout);
+    if (layout && !(layout instanceof Error)) scene.loadStored(layout);
     const model = buildModel(graph, params.me);
     if (params.scope === "idea") {
       const v = ideaView(model, params.id!);
@@ -584,10 +600,23 @@ function scopeState(): void {
   document.getElementById("everything")!.hidden = params.scope === "everything";
 }
 
-function showError(msg: string | undefined): void {
+function showError(msg: string | undefined, quiet = false): void {
   const box = document.getElementById("error")!;
   box.hidden = !msg;
   box.textContent = msg ?? "";
+  box.classList.toggle("quiet", quiet);
+}
+
+/** The first load found no layout to draw (aim-fal.68): say so quietly and load again in a moment. */
+const LAYOUT_RETRY_MS = 2000;
+let layoutRetry: number | undefined;
+function waitForLayout(why: string): void {
+  showError(`Waiting for the layout (${why})…`, true);
+  window.clearTimeout(layoutRetry);
+  layoutRetry = window.setTimeout(() => {
+    layoutRetry = undefined;
+    void load(true);
+  }, LAYOUT_RETRY_MS);
 }
 
 

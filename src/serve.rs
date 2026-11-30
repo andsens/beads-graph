@@ -244,6 +244,12 @@ pub struct LayoutStore {
     /// The modification time of each graph file as the core last wrote or saw it, so [`changed`](Self::changed)
     /// tells a change from outside (a commit pulled from another machine) from the core's own writes
     seen: std::sync::Mutex<BTreeMap<GraphFile, Option<std::time::SystemTime>>>,
+    /// The last content of each file (graph files and cameras) that parsed, as read or written (aim-fal.68): what
+    /// the core serves and builds on while the file on disk is empty or broken
+    good: std::sync::Mutex<BTreeMap<PathBuf, Vec<u8>>>,
+    /// The file and modification time of the last broken read reported, so a broken file is logged once and not on
+    /// every request
+    reported: std::sync::Mutex<BTreeMap<PathBuf, Option<std::time::SystemTime>>>,
 }
 
 /// One of the graph files in the repository
@@ -288,6 +294,8 @@ impl LayoutStore {
             lock: Mutex::new(()),
             workspace: None,
             seen: std::sync::Mutex::default(),
+            good: std::sync::Mutex::default(),
+            reported: std::sync::Mutex::default(),
         };
         store.note_files();
         store
@@ -298,7 +306,13 @@ impl LayoutStore {
     /// canonical path of `beads_dir` with `%` and `/` percent-encoded, `<name>.cameras.json`. Moves the graph files
     /// of before aim-fal.62 over once (see [`migrate`](Self::migrate)).
     pub fn for_workspace(beads_dir: &Path) -> Result<Self> {
-        let state = state_home()?.join("beads-graph");
+        Ok(Self::open(beads_dir, &state_home()?.join("beads-graph")))
+    }
+
+    /// [`for_workspace`](Self::for_workspace) with the state directory given (`$XDG_STATE_HOME/beads-graph` there).
+    /// Also repairs a graph file that is empty or broken at the start from the newest good copy (see
+    /// [`recover`](Self::recover)).
+    pub fn open(beads_dir: &Path, state: &Path) -> Self {
         let canonical = beads_dir
             .canonicalize()
             .unwrap_or_else(|_| beads_dir.to_path_buf());
@@ -312,8 +326,73 @@ impl LayoutStore {
             ..Self::new(beads_dir.join("graph"))
         };
         store.migrate(&state.join(&name));
+        store.recover(&state.join(&name));
         store.note_files();
-        Ok(store)
+        store
+    }
+
+    /// Repairs each graph file that exists but is empty or doesn't parse (a crash before its data reached the disk,
+    /// aim-fal.68) from the newest good copy: the newest version committed to git that parses, else the backup of
+    /// before aim-fal.62 (`<old>.json`, …). Says so on stderr either way. A file with no good copy anywhere stays as
+    /// it is: reading it fails, and nothing writes over it but a whole new layout (`PUT /api/layout`).
+    fn recover(&self, old: &Path) {
+        // temporary files a crash left behind (see `write_temp`); a minute old, so not another core's write
+        for entry in std::fs::read_dir(&self.dir).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let stale = entry
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > Duration::from_secs(60)));
+            if name.starts_with('.') && name.ends_with(".tmp") && stale {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+        for file in GraphFile::ALL {
+            let path = self.file(file);
+            let Ok(bytes) = std::fs::read(&path) else {
+                continue;
+            };
+            if serde_json::from_slice::<serde_json::Value>(&bytes).is_ok() {
+                continue;
+            }
+            eprintln!(
+                "beads-graph: WARNING: {} is broken at the start ({} bytes); looking for a good copy",
+                path.display(),
+                bytes.len()
+            );
+            let mut from = old.as_os_str().to_owned();
+            from.push(file.old_suffix());
+            let backup = PathBuf::from(from);
+            let found = git_versions(&self.dir, file.name())
+                .chain(
+                    std::fs::read(&backup)
+                        .ok()
+                        .map(|b| (format!("the old backup {}", backup.display()), b)),
+                )
+                .find_map(|(source, bytes)| {
+                    let v = serde_json::from_slice::<serde_json::Value>(&bytes).ok()?;
+                    Some((source, stable_json(&v).ok()?))
+                });
+            match found {
+                Some((source, bytes)) => match write_atomic_sync(&path, &bytes) {
+                    Ok(()) => {
+                        eprintln!(
+                            "beads-graph: WARNING: restored {} from {source}; changes made since are lost",
+                            path.display()
+                        );
+                        self.good.lock().unwrap().insert(path, bytes);
+                    }
+                    Err(e) => eprintln!(
+                        "beads-graph: ERROR: restoring {} from {source}: {e:#}",
+                        path.display()
+                    ),
+                },
+                None => eprintln!(
+                    "beads-graph: ERROR: {} is broken and no good copy was found (git, old backup); left as it is",
+                    path.display()
+                ),
+            }
+        }
     }
 
     /// Copies each graph file from where the core kept it before aim-fal.62 (`<old>.json`, `<old>.icons.json`, …)
@@ -369,21 +448,64 @@ impl LayoutStore {
 
     /// Reads a graph file; a missing one is the default
     async fn read<V: Default + serde::de::DeserializeOwned>(&self, file: GraphFile) -> Result<V> {
-        let path = self.file(file);
-        match tokio::fs::read(&path).await {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .with_context(|| format!("reading {}", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(V::default()),
-            Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+        self.read_guarded(&self.file(file)).await
+    }
+
+    /// Reads `path`, a missing file as the default (aim-fal.68). A file that is empty or doesn't parse, or one gone
+    /// after the core had it, never replaces what the core had: the last content that parsed stands in, and the
+    /// broken file is reported loudly once. Only with nothing good to stand in is it an error.
+    async fn read_guarded<V: Default + serde::de::DeserializeOwned>(
+        &self,
+        path: &Path,
+    ) -> Result<V> {
+        let problem = match tokio::fs::read(path).await {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(v) => {
+                    self.good.lock().unwrap().insert(path.to_path_buf(), bytes);
+                    return Ok(v);
+                }
+                Err(e) if bytes.is_empty() => anyhow::anyhow!("the file is empty ({e})"),
+                Err(e) => anyhow::Error::from(e),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if !self.good.lock().unwrap().contains_key(path) {
+                    return Ok(V::default());
+                }
+                anyhow::anyhow!("the file is gone")
+            }
+            Err(e) => anyhow::Error::from(e),
+        };
+        let good = self.good.lock().unwrap().get(path).cloned();
+        let standin = good.and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        let mtime = mtime(path);
+        if self
+            .reported
+            .lock()
+            .unwrap()
+            .insert(path.to_path_buf(), mtime)
+            != Some(mtime)
+        {
+            eprintln!(
+                "beads-graph: WARNING: reading {}: {problem:#}; {}",
+                path.display(),
+                if standin.is_some() {
+                    "serving the last good copy from memory, the file stays as it is until the next change"
+                } else {
+                    "no good copy in memory"
+                }
+            );
         }
+        standin.ok_or_else(|| problem.context(format!("reading {}", path.display())))
     }
 
     /// Writes a graph file stably and atomically, and notes its new modification time as the core's own
     async fn write(&self, file: GraphFile, value: &impl Serialize) -> Result<()> {
         let path = self.file(file);
-        write_atomic(&path, &stable_json(value)?).await?;
+        let bytes = stable_json(value)?;
+        write_atomic(&path, &bytes).await?;
         let mtime = mtime(&path);
         self.seen.lock().unwrap().insert(file, mtime);
+        self.good.lock().unwrap().insert(path, bytes);
         Ok(())
     }
 
@@ -396,14 +518,31 @@ impl LayoutStore {
     }
 
     /// The graph files that changed since the store was made or the last call, by other hands than the core's (a
-    /// commit pulled into the repository, an edit)
+    /// commit pulled into the repository, an edit). A changed file that is empty or doesn't parse (half written)
+    /// doesn't count until a read of it parses (aim-fal.68): asked again, it is looked at again.
     pub fn changed(&self) -> Vec<GraphFile> {
         let mut seen = self.seen.lock().unwrap();
         GraphFile::ALL
             .into_iter()
             .filter(|&file| {
-                let now = mtime(&self.file(file));
-                seen.insert(file, now) != Some(now)
+                let path = self.file(file);
+                let now = mtime(&path);
+                if seen.get(&file) == Some(&now) {
+                    return false;
+                }
+                let whole = match std::fs::read(&path) {
+                    Ok(bytes) => serde_json::from_slice::<serde_json::Value>(&bytes).is_ok(),
+                    Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+                };
+                if whole {
+                    seen.insert(file, now);
+                } else if self.reported.lock().unwrap().insert(path.clone(), now) != Some(now) {
+                    eprintln!(
+                        "beads-graph: WARNING: {} changed outside the core and is empty or broken; waiting for it to parse",
+                        path.display()
+                    );
+                }
+                whole
             })
             .collect()
     }
@@ -540,14 +679,10 @@ impl LayoutStore {
             .await
     }
 
+    /// The cameras; a broken file stands in with the last good copy, and with none (broken at the start) is no cameras:
+    /// views start at their default camera, which is all a camera is worth (aim-fal.68)
     async fn read_cameras(&self) -> Result<BTreeMap<String, Camera>> {
-        let path = &self.cameras;
-        match tokio::fs::read(path).await {
-            Ok(bytes) => serde_json::from_slice(&bytes)
-                .with_context(|| format!("reading {}", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
-            Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
-        }
+        Ok(self.read_guarded(&self.cameras).await.unwrap_or_default())
     }
 
     /// Where `view` was left; none stored yet is `None`
@@ -561,7 +696,13 @@ impl LayoutStore {
         let _guard = self.lock.lock().await;
         let mut cameras = self.read_cameras().await?;
         cameras.insert(view.to_string(), camera);
-        write_atomic(&self.cameras, &serde_json::to_vec(&cameras)?).await
+        let bytes = serde_json::to_vec(&cameras)?;
+        write_atomic(&self.cameras, &bytes).await?;
+        self.good
+            .lock()
+            .unwrap()
+            .insert(self.cameras.clone(), bytes);
+        Ok(())
     }
 }
 
@@ -642,21 +783,90 @@ pub fn stable_json(value: &impl Serialize) -> Result<Vec<u8>> {
     Ok(out.into_bytes())
 }
 
-/// Writes to a temporary file beside `path` and renames it over `path`, so a reader never sees half a file
+/// Writes to a temporary file beside `path` and renames it over `path`, so a reader never sees half a file, and a
+/// crash at any point leaves either the old file or the new one, whole (aim-fal.68)
 async fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let (path, bytes) = (path.to_path_buf(), bytes.to_vec());
     tokio::task::spawn_blocking(move || write_atomic_sync(&path, &bytes)).await?
 }
 
-fn write_atomic_sync(path: &Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_atomic_sync(path: &Path, bytes: &[u8]) -> Result<()> {
+    let tmp = write_temp(path, bytes)?;
+    let renamed =
+        std::fs::rename(&tmp, path).with_context(|| format!("writing {}", path.display()));
+    if renamed.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    renamed?;
+    // the rename itself reaches the disk only with the directory
+    let dir = path.parent().context("graph file path has no directory")?;
+    std::fs::File::open(dir)
+        .and_then(|d| d.sync_all())
+        .with_context(|| format!("syncing {}", dir.display()))
+}
+
+/// The first half of [`write_atomic_sync`]: `bytes` in a new temporary file beside `path`, on the disk (synced) before
+/// it answers its name. The name is `.<file>.<pid>.<n>.tmp`, apart for every write, so two writers (two cores on one
+/// store) never write into each other's file. Public for the test of a crash between the write and the rename.
+pub fn write_temp(path: &Path, bytes: &[u8]) -> Result<PathBuf> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
     let dir = path.parent().context("graph file path has no directory")?;
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
-    std::fs::rename(&tmp, path).with_context(|| format!("writing {}", path.display()))?;
-    Ok(())
+    let name = path
+        .file_name()
+        .context("graph file path has no name")?
+        .to_string_lossy();
+    let tmp = dir.join(format!(
+        ".{name}.{}.{}.tmp",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ));
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .and_then(|mut f| {
+            f.write_all(bytes)?;
+            f.sync_all()
+        })
+        .with_context(|| format!("writing {}", tmp.display()));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written.map(|()| tmp)
+}
+
+/// The versions of the file `name` in `dir` that git has, newest first, each with where it came from: up to the
+/// last 20 commits that changed it, in the repository `dir` is in, each read when asked for. None without git or a
+/// repository.
+fn git_versions(dir: &Path, name: &str) -> impl Iterator<Item = (String, Vec<u8>)> {
+    let dir = dir.to_path_buf();
+    let git = move |args: &[&str]| {
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| o.stdout)
+    };
+    let log = git(&["log", "-n", "20", "--format=%h %cI", "--", name]).unwrap_or_default();
+    let name = name.to_string();
+    String::from_utf8_lossy(&log)
+        .lines()
+        .map(str::to_string)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .filter_map(move |line| {
+            let (hash, date) = line.split_once(' ')?;
+            let bytes = git(&["show", &format!("{hash}:./{name}")])?;
+            Some((format!("git commit {hash} ({date})"), bytes))
+        })
 }
 
 fn state_home() -> Result<PathBuf> {

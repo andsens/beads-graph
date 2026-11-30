@@ -161,6 +161,7 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
   position: fixed; top: 10px; left: 50%; transform: translateX(-50%); background: var(--s-failed); color: #fff;
   padding: 6px 12px; border-radius: 6px; box-shadow: var(--shadow);
 }
+#error.quiet { background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
 #error[hidden] { display: none; }
 /* Notes at the top (aim-fal.45): highlights and working placers out of view. */
 /* Upper right (Anders, aim-fal.47), everything aligned to the right edge so the log could later collapse that way;

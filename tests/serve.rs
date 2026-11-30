@@ -2004,3 +2004,195 @@ data: {{"id":"{a}"}}"#
     assert_eq!(icons["colors"][&a], "#2a9d8f");
     assert!(icons["accents"].get(&a).is_none(), "{icons}");
 }
+
+/// The layout as positions only, for comparing stores
+async fn positions_of(s: &LayoutStore) -> serde_json::Value {
+    serde_json::to_value(s.load().await.unwrap()).unwrap()["positions"].clone()
+}
+
+fn git(dir: &std::path::Path, args: &[&str]) {
+    let ok = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap()
+        .success();
+    assert!(ok, "git {args:?}");
+}
+
+/// A crash after the new content went to its temporary file and before the rename leaves the old file whole, and the
+/// next start reads it (aim-fal.68)
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crash_between_write_and_rename_keeps_the_old_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = LayoutStore::new(dir.path().to_path_buf());
+    let layout = serde_json::json!({"positions": {"t-1": {"x": 1.0, "y": 2.0, "pinned": true}}});
+    s.store(&serde_json::from_value(layout.clone()).unwrap())
+        .await
+        .unwrap();
+    let before = std::fs::read(s.path()).unwrap();
+
+    // the crash: the temporary file written (here half of it), the rename never done
+    let tmp = beads_graph::serve::write_temp(&s.path(), &before[..before.len() / 2]).unwrap();
+    assert_ne!(tmp, s.path());
+    assert_eq!(
+        tmp.parent(),
+        s.path().parent(),
+        "beside the file, for a rename on one file system"
+    );
+    assert_eq!(std::fs::read(s.path()).unwrap(), before);
+
+    let again = LayoutStore::new(dir.path().to_path_buf());
+    assert_eq!(positions_of(&again).await, layout["positions"]);
+    // and the next write goes through beside the leftover
+    again
+        .patch(
+            &serde_json::from_value(
+                serde_json::json!({"positions": {"t-2": {"x": 3.0, "y": 4.0, "pinned": true}}}),
+            )
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        positions_of(&LayoutStore::new(dir.path().to_path_buf())).await["t-2"]["x"],
+        3.0
+    );
+}
+
+/// A layout file that is empty at the start (a crash before its data reached the disk) comes back from the newest
+/// version in git that parses, or else from the old backup; the start says so and the core serves it (aim-fal.68)
+#[tokio::test(flavor = "multi_thread")]
+async fn an_empty_file_at_start_keeps_the_layout() {
+    let repo = tempfile::tempdir().unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let beads = repo.path().join(".beads");
+    let graph = beads.join("graph");
+    std::fs::create_dir_all(&graph).unwrap();
+    let good = r#"{"positions":{"t-1":{"x":1.0,"y":2.0,"pinned":true}}}"#;
+    git(repo.path(), &["init", "-q"]);
+    std::fs::write(graph.join("layout.json"), good).unwrap();
+    git(repo.path(), &["add", "-A"]);
+    git(repo.path(), &["commit", "-qm", "good"]);
+    // a broken version committed on top (the commit unit took the empty file): skipped for the good one below
+    std::fs::write(graph.join("layout.json"), "").unwrap();
+    git(repo.path(), &["commit", "-qam", "empty"]);
+
+    let s = LayoutStore::open(&beads, state.path());
+    assert_eq!(positions_of(&s).await["t-1"]["x"], 1.0);
+    assert!(
+        std::fs::read_to_string(graph.join("layout.json"))
+            .unwrap()
+            .contains("\"t-1\""),
+        "the file is repaired"
+    );
+
+    // without git: the backup of before aim-fal.62
+    let plain = tempfile::tempdir().unwrap();
+    let beads = plain.path().join(".beads");
+    std::fs::create_dir_all(beads.join("graph")).unwrap();
+    std::fs::write(beads.join("graph/layout.json"), "").unwrap();
+    let name = beads
+        .canonicalize()
+        .unwrap()
+        .to_string_lossy()
+        .replace('%', "%25")
+        .replace('/', "%2F");
+    std::fs::write(state.path().join(format!("{name}.json")), good).unwrap();
+    let s = LayoutStore::open(&beads, state.path());
+    assert_eq!(positions_of(&s).await["t-1"]["y"], 2.0);
+
+    // no good copy anywhere: the file stays, reading it fails, nothing writes the default over it
+    let bare = tempfile::tempdir().unwrap();
+    let beads = bare.path().join(".beads");
+    std::fs::create_dir_all(beads.join("graph")).unwrap();
+    std::fs::write(beads.join("graph/layout.json"), "{\"positions\":{\"t-").unwrap();
+    let s = LayoutStore::open(&beads, state.path());
+    assert!(s.load().await.is_err());
+    assert!(s.patch(&Default::default()).await.is_err());
+    assert_eq!(
+        std::fs::read_to_string(beads.join("graph/layout.json")).unwrap(),
+        "{\"positions\":{\"t-"
+    );
+}
+
+/// A layout file that turns empty or broken under a running core never replaces what the core had: the API keeps
+/// answering the last good copy (placement too), and the next change writes that copy with the change (aim-fal.68)
+#[tokio::test(flavor = "multi_thread")]
+async fn a_broken_file_while_running_keeps_the_last_good_copy() {
+    let ws = workspace();
+    let app = app(&ws);
+    let layout = serde_json::json!({"positions": {"t-1": {"x": 1.0, "y": 2.0, "pinned": true}}});
+    put_json(&app, "/api/layout", &layout.to_string()).await;
+    let path = ws.dir.path().join("state/layout.json");
+    for broken in ["", "{\"positions\":{\"t-1\":{\"x\":1"] {
+        std::fs::write(&path, broken).unwrap();
+        let (status, body) = get(&app, "/api/layout").await;
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+            layout
+        );
+        let (status, body) = get(&app, "/api/placement").await;
+        assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            broken,
+            "the read writes nothing"
+        );
+    }
+    assert_eq!(
+        patch_json(
+            &app,
+            "/api/layout",
+            serde_json::json!({"positions": {"t-2": {"x": 5.0, "y": 6.0, "pinned": true}}})
+        )
+        .await,
+        StatusCode::NO_CONTENT
+    );
+    let on_disk: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(on_disk["positions"]["t-1"]["x"], 1.0);
+    assert_eq!(on_disk["positions"]["t-2"]["x"], 5.0);
+}
+
+/// The poll for changes from outside doesn't take a file that is empty or half written: it waits until the file
+/// parses, then reports it once (aim-fal.68)
+#[tokio::test(flavor = "multi_thread")]
+async fn the_poll_skips_an_empty_file() {
+    use beads_graph::serve::GraphFile;
+    let dir = tempfile::tempdir().unwrap();
+    let s = LayoutStore::new(dir.path().to_path_buf());
+    let layout = serde_json::json!({"positions": {"t-1": {"x": 1.0, "y": 2.0, "pinned": true}}});
+    s.store(&serde_json::from_value(layout.clone()).unwrap())
+        .await
+        .unwrap();
+    assert!(s.changed().is_empty(), "the core's own write is no change");
+
+    std::fs::write(s.path(), "").unwrap();
+    assert!(s.changed().is_empty(), "an empty file is no change");
+    assert!(s.changed().is_empty(), "nor on the next look");
+    assert_eq!(positions_of(&s).await, layout["positions"]);
+    std::fs::write(s.path(), r#"{"positions":{"t-1":{"x":1"#).unwrap();
+    assert!(s.changed().is_empty(), "a half-written file is no change");
+
+    std::fs::write(
+        s.path(),
+        r#"{"positions":{"t-1":{"x":9.0,"y":2.0,"pinned":true}}}"#,
+    )
+    .unwrap();
+    assert_eq!(s.changed(), vec![GraphFile::Layout]);
+    assert!(s.changed().is_empty(), "reported once");
+    assert_eq!(positions_of(&s).await["t-1"]["x"], 9.0);
+}

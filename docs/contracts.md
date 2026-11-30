@@ -101,11 +101,18 @@ The graph files (aim-fal.62, Anders, 2026-11-30: "Go for it"): what describes th
 beside the br store, in `.beads/graph/`, so it travels with the issues between machines and users: `layout.json`
 (positions and routes), `icons.json` (section 2, project icons), `placement.json` (the placement mode) and
 `sections.json`. They sit where the store sits, with no absolute path in them. The core writes them atomically (a temporary
-`<file>.tmp` beside, renamed over) and stably for git: keys sorted, the top two levels one entry per line (a node's
+`.<file>.<pid>.<n>.tmp` beside, synced to the disk, renamed over, the directory synced: a crash leaves the old file or
+the new one, whole; aim-fal.68) and stably for git: keys sorted, the top two levels one entry per line (a node's
 position, a route, an icon on one line each), deeper levels on the line of their entry, a newline at the end. It reads
 them on every request and looks at them every second for changes it didn't write (a commit from another machine
 pulled into the repository); after one it sends `event: layout`, `event: icons` or `event: sections` with an empty
-data line, and the clients fetch that whole. The cameras stay per machine under `$XDG_STATE_HOME/beads-graph/`
+data line, and the clients fetch that whole; a changed file that is empty or doesn't parse (half written) counts only once
+it parses. A file that is empty or broken never replaces good data (aim-fal.68): while running, the core serves and
+builds on the last copy that parsed and says so on stderr, and the next change writes that copy back with the change;
+at start it restores the file from the newest version in git that parses, else from the old backup below, and says
+so; with neither, reads fail (500) and nothing writes over the file but `PUT /api/layout`. `GET /api/layout` failing
+or empty, the view draws no positions of its own: before its first layout it shows a quiet "Waiting for the layout"
+and tries again every 2 s, after it keeps the positions it has. The cameras stay per machine under `$XDG_STATE_HOME/beads-graph/`
 (default `~/.local/state/beads-graph/`), in `<name>.cameras.json`, `<name>` being the canonical path of the `.beads`
 directory with `%` and `/` percent-encoded. Before aim-fal.62 the graph files were there too (`<name>.json`,
 `<name>.icons.json`, `<name>.placement.json`, `<name>.sections.json`); on start the core copies each into
