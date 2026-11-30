@@ -92,8 +92,13 @@ fn tools() -> Value {
     placement could collide with), and the checks (overlaps, crossings, nodes without a position). Name the nodes by \
     `ids`, by `around` (a node and everything within `depth` edges of it, parent links included), by `subtree` (a \
     node and its descendants), by `repo` (the nodes that belong to a repository, `owner/name`), by `region` (every \
-    placed node inside a rectangle), or a mix. At most 400 nodes at once. Before placing a new node, read around its \
-    parent; before reordering a group, read its subtree.\n\
+    placed node inside a rectangle), or a mix. Before placing a new node, read around its parent; before reordering a \
+    group, read its subtree.\n\
+    \n\
+    Pages. An answer holds at most 150 nodes (`limit`, default 150). When the nodes named are more, it holds a \
+    `page`: `total`, `remaining` and `next`; call again with the same arguments and `offset: next` until no `next` \
+    is left, and read the whole scope that way, even the whole graph (`all`). Each edge and each item of the checks \
+    comes once, on the page of its first node; `bounds` are those of the whole scope, `nearby` is on the first page.\n\
     \n\
     Projects. An issue at the top of a tree with children (an idea) is not drawn as a box: it is the base of its \
     project, a smooth shape under all its descendants, 30 units out from their outlines, following their dents. \
@@ -128,7 +133,7 @@ fn tools() -> Value {
                     "around": {"type": "string", "description": "An issue ID: it and its neighbours"},
                     "subtree": {"type": "string", "description": "An issue ID: it and its descendants (an idea's scope)"},
                     "repo": {"type": "string", "description": "owner/name: the nodes that belong to that repository"},
-                    "all": {"type": "boolean", "description": "Every node in the graph (too many for layout_read; for layout_metrics)"},
+                    "all": {"type": "boolean", "description": "Every node in the graph (page through it with `offset`)"},
                     "depth": {"type": "integer", "minimum": 0, "maximum": 6, "description": "How many edges out from `around` (default 1)"},
                     "region": {
                         "type": "object",
@@ -139,7 +144,9 @@ fn tools() -> Value {
                         "required": ["x0", "y0", "x1", "y1"],
                         "description": "A rectangle in layout units"
                     },
-                    "margin": {"type": "number", "minimum": 0, "description": "How far beyond the nodes' bounds to report `nearby` nodes (default 150)"}
+                    "margin": {"type": "number", "minimum": 0, "description": "How far beyond the nodes' bounds to report `nearby` nodes (default 150)"},
+                    "offset": {"type": "integer", "minimum": 0, "description": "Where the page starts among the nodes named: the `next` of the page before (default 0)"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 150, "description": "How many nodes per page (default and at most 150)"}
                 }
             },
             "annotations": {"readOnlyHint": true, "openWorldHint": false}
@@ -382,7 +389,7 @@ fn tools() -> Value {
                     "around": {"type": "string", "description": "An issue ID: it and its neighbours"},
                     "subtree": {"type": "string", "description": "An issue ID: it and its descendants (an idea's scope)"},
                     "repo": {"type": "string", "description": "owner/name: the nodes that belong to that repository"},
-                    "all": {"type": "boolean", "description": "Every node in the graph (too many for layout_read; for layout_metrics)"},
+                    "all": {"type": "boolean", "description": "Every node in the graph"},
                     "depth": {"type": "integer", "minimum": 0, "maximum": 6, "description": "How many edges out from `around` (default 1)"},
                     "region": {
                         "type": "object",
@@ -413,7 +420,7 @@ fn tools() -> Value {
                     "around": {"type": "string", "description": "An issue ID: it and its neighbours"},
                     "subtree": {"type": "string", "description": "An issue ID: it and its descendants (an idea's scope)"},
                     "repo": {"type": "string", "description": "owner/name: the nodes that belong to that repository"},
-                    "all": {"type": "boolean", "description": "Every node in the graph (too many for layout_read; for layout_metrics)"},
+                    "all": {"type": "boolean", "description": "Every node in the graph (too many here; for layout_metrics)"},
                     "depth": {"type": "integer", "minimum": 0, "maximum": 6, "description": "How many edges out from `around` (default 1)"},
                     "region": {
                         "type": "object",
@@ -711,7 +718,8 @@ where
 }
 
 fn text_result(v: &Value, is_error: bool) -> Value {
-    let text = serde_json::to_string_pretty(v).expect("JSON serialises");
+    // Compact: indentation would cost a third of the answer in tokens (aim-fal.69)
+    let text = serde_json::to_string(v).expect("JSON serialises");
     json!({"content": [{"type": "text", "text": text}], "structuredContent": v, "isError": is_error})
 }
 
@@ -783,6 +791,33 @@ impl From<anyhow::Error> for Failure {
 
 fn args<A: for<'de> Deserialize<'de>>(v: Value) -> Result<A, Failure> {
     serde_json::from_value(v).map_err(|e| Failure::Tool(format!("arguments: {e}")))
+}
+
+/// How many nodes one `layout_read` answer holds unless asked otherwise, and at most (aim-fal.69). On the whole store
+/// (1412 nodes, 2026-11-30) a node cost 250 characters of compact JSON with its edges on average and the fullest page
+/// 46 kB, some 15k tokens: under the 25k tokens Claude Code takes from a tool by default (MAX_MCP_OUTPUT_TOKENS).
+/// The whole store was 352 kB, too much for one answer however compact, hence pages.
+const READ_PAGE: usize = 150;
+
+/// Takes `offset` and `limit` out of `layout_read`'s arguments, checked, so the rest parse as [`ReadArgs`]
+fn page_args(raw: &mut Value) -> Result<(usize, usize), Failure> {
+    let mut take = |key: &str, min: u64, max: u64, default: u64| -> Result<usize, Failure> {
+        match raw.as_object_mut().and_then(|o| o.remove(key)) {
+            None | Some(Value::Null) => Ok(default as usize),
+            Some(v) => v
+                .as_u64()
+                .filter(|n| (min..=max).contains(n))
+                .map(|n| n as usize)
+                .ok_or_else(|| {
+                    Failure::Tool(format!(
+                        "{key}: a whole number from {min} to {max} (is {v})"
+                    ))
+                }),
+        }
+    };
+    let offset = take("offset", 0, u32::MAX as u64, 0)?;
+    let limit = take("limit", 1, READ_PAGE as u64, READ_PAGE as u64)?;
+    Ok((offset, limit))
 }
 
 #[derive(Deserialize)]
@@ -1249,15 +1284,25 @@ where
     let shape = Shape::new(&graph);
     match name {
         "layout_read" => {
+            let mut raw = raw;
+            let (offset, limit) = page_args(&mut raw)?;
             let (ids, region, margin, layout) =
-                selection(s, &shape, args(raw)?, placement::MAX_NODES).await?;
-            let report = placement::read(&shape, &layout, &ids, margin);
-            look(s, &shape, agent, name, region, &ids, &layout, false);
+                selection(s, &shape, args(raw)?, usize::MAX).await?;
+            let report = placement::read_page(&shape, &layout, &ids, margin, offset, limit);
+            let page = &ids[offset.min(ids.len())..(offset.saturating_add(limit)).min(ids.len())];
+            look(s, &shape, agent, name, region, page, &layout, false);
             let mut v = serde_json::to_value(report).expect("report serialises");
+            if offset > 0 || page.len() < ids.len() {
+                let next = offset + page.len();
+                v["page"] = json!({"offset": offset, "total": ids.len(), "remaining": ids.len().saturating_sub(next)});
+                if next < ids.len() {
+                    v["page"]["next"] = json!(next);
+                }
+            }
             if !SECTIONS {
                 return Ok(Answer::Json(v));
             }
-            let named: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
+            let named: std::collections::HashSet<&str> = page.iter().map(String::as_str).collect();
             let sections: Vec<crate::serve::Section> = s
                 .layout
                 .sections()

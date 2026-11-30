@@ -963,6 +963,133 @@ async fn mcp_places_moves_and_reads() {
     assert!(err);
 }
 
+/// layout_read pages a scope of any size (aim-fal.69): together the pages hold every node, edge and check once
+#[tokio::test(flavor = "multi_thread")]
+async fn mcp_reads_in_pages() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let epic = create(t, "plan", |i| i.kind = Some("epic".into()));
+    let kids: Vec<String> = (0..5)
+        .map(|n| create(t, &format!("k{n}"), |i| i.parent = Some(epic.clone())))
+        .collect();
+    t.add_edge(&kids[1], &kids[0], Some("blocks")).unwrap();
+    t.add_edge(&kids[4], &kids[3], Some("blocks")).unwrap();
+    let app = app(&ws);
+    // k0 and k4 overlap; the others sit apart
+    let mut positions = serde_json::Map::new();
+    for (n, id) in kids.iter().enumerate() {
+        let x = if n == 4 { 10.0 } else { n as f64 * 200.0 };
+        positions.insert(id.clone(), serde_json::json!({"x": x, "y": 0}));
+    }
+    let (err, r) = tool(
+        &app,
+        "layout_place",
+        serde_json::json!({"positions": positions}),
+    )
+    .await;
+    assert!(!err, "{r}");
+
+    let (err, whole) = tool(
+        &app,
+        "layout_read",
+        serde_json::json!({"subtree": epic.clone()}),
+    )
+    .await;
+    assert!(!err, "{whole}");
+    assert!(
+        whole.get("page").is_none(),
+        "one page needs no paging: {whole}"
+    );
+    assert_eq!(
+        whole["checks"]["overlaps"].as_array().unwrap().len(),
+        1,
+        "{whole}"
+    );
+
+    let mut nodes = Vec::new();
+    let mut edges = Vec::new();
+    let mut overlaps = 0;
+    let mut offset = serde_json::json!(0);
+    let mut pages = 0;
+    loop {
+        let (err, r) = tool(
+            &app,
+            "layout_read",
+            serde_json::json!({"subtree": epic.clone(), "limit": 2, "offset": offset}),
+        )
+        .await;
+        assert!(!err, "{r}");
+        pages += 1;
+        assert_eq!(r["page"]["total"], 6, "{r}");
+        assert_eq!(r["bounds"], whole["bounds"], "{r}");
+        for n in r["nodes"].as_array().unwrap() {
+            nodes.push(n["id"].as_str().unwrap().to_string());
+        }
+        for e in r["edges"].as_array().unwrap() {
+            edges.push(format!(
+                "{} {}",
+                e["from"].as_str().unwrap(),
+                e["to"].as_str().unwrap()
+            ));
+        }
+        overlaps += r["checks"]["overlaps"].as_array().unwrap().len();
+        match r["page"].get("next") {
+            Some(n) => {
+                assert_eq!(
+                    r["page"]["remaining"].as_u64().unwrap(),
+                    6 - n.as_u64().unwrap()
+                );
+                offset = n.clone();
+            }
+            None => {
+                assert_eq!(r["page"]["remaining"], 0, "{r}");
+                break;
+            }
+        }
+    }
+    assert_eq!(pages, 3);
+    let mut want: Vec<String> = whole["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(nodes, want, "every node once, in order");
+    let mut want_edges: Vec<String> = whole["edges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            format!(
+                "{} {}",
+                e["from"].as_str().unwrap(),
+                e["to"].as_str().unwrap()
+            )
+        })
+        .collect();
+    edges.sort();
+    want_edges.sort();
+    assert_eq!(edges, want_edges, "every edge once");
+    assert_eq!(overlaps, 1, "the overlap once");
+    want.clear();
+
+    let (err, r) = tool(
+        &app,
+        "layout_read",
+        serde_json::json!({"subtree": epic.clone(), "limit": 151}),
+    )
+    .await;
+    assert!(err, "{r}");
+    assert!(r["error"].as_str().unwrap().contains("limit"), "{r}");
+    let (err, r) = tool(
+        &app,
+        "layout_render",
+        serde_json::json!({"subtree": epic.clone(), "offset": 2}),
+    )
+    .await;
+    assert!(err, "render takes no offset: {r}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn mcp_arranges() {
     let ws = workspace();

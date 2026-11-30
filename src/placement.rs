@@ -13,7 +13,7 @@ pub const CLEARANCE: f64 = 20.0;
 pub const SATELLITE_CLEARANCE: f64 = 8.0;
 /// How far around the asked nodes `read` reports other placed nodes, unless asked otherwise
 pub const NEARBY_MARGIN: f64 = 150.0;
-/// The most nodes one `read` reports in full; past that the agent narrows the question
+/// The most nodes one `layout_arrange` or `layout_render` call takes; past that the agent narrows the question
 pub const MAX_NODES: usize = 400;
 /// The same for `metrics`, whose answer stays a few lines however many nodes it covers
 pub const MAX_METRICS_NODES: usize = 5000;
@@ -575,9 +575,37 @@ pub fn select(shape: &Shape, layout: &Layout, q: &Query) -> Result<Vec<String>, 
 
 /// The report on `ids` (from [`select`])
 pub fn read(shape: &Shape, layout: &Layout, ids: &[String], margin: Option<f64>) -> Report {
-    let asked: HashSet<&str> = ids.iter().map(String::as_str).collect();
+    read_page(shape, layout, ids, margin, 0, usize::MAX)
+}
+
+/// One page of the report on `ids` (aim-fal.69): the nodes `ids[offset..offset + limit]` in full, and every edge
+/// and check item of the whole report whose first node in `ids` is on the page, so the pages together hold each of
+/// them once. `outside` lists the far ends (outside `ids`) of the page's edges; `bounds` are those of all of `ids`;
+/// `nearby` comes on the first page only.
+pub fn read_page(
+    shape: &Shape,
+    layout: &Layout,
+    ids: &[String],
+    margin: Option<f64>,
+    offset: usize,
+    limit: usize,
+) -> Report {
+    let index: HashMap<&str, usize> = ids
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(i, id)| (id.as_str(), i))
+        .collect();
+    let start = offset.min(ids.len());
+    let end = start.saturating_add(limit).min(ids.len());
+    let mine = |of: &[&str]| {
+        of.iter()
+            .filter_map(|id| index.get(id))
+            .min()
+            .is_some_and(|i| (start..end).contains(i))
+    };
     let pos = |id: &str| layout.positions.get(id).filter(|p| p.is_valid());
-    let nodes: Vec<NodeReport> = ids
+    let nodes: Vec<NodeReport> = ids[start..end]
         .iter()
         .filter_map(|id| shape.node(id))
         .map(|n| {
@@ -601,12 +629,23 @@ pub fn read(shape: &Shape, layout: &Layout, ids: &[String], margin: Option<f64>)
         .collect();
     let mut edges = Vec::new();
     let mut far = BTreeSet::new();
+    let mut far_all = HashSet::new();
     for e in &shape.graph.edges {
         let (f, t) = (
-            asked.contains(e.from.as_str()),
-            asked.contains(e.to.as_str()),
+            index.contains_key(e.from.as_str()),
+            index.contains_key(e.to.as_str()),
         );
         if !(f || t) || !shape.contains(&e.from) || !shape.contains(&e.to) {
+            continue;
+        }
+        // Far ends of the whole selection's edges: `outside` on their edge's page, never under `nearby`
+        if !f {
+            far_all.insert(e.from.as_str());
+        }
+        if !t {
+            far_all.insert(e.to.as_str());
+        }
+        if !mine(&[&e.from, &e.to]) {
             continue;
         }
         edges.push(EdgeReport {
@@ -638,26 +677,36 @@ pub fn read(shape: &Shape, layout: &Layout, ids: &[String], margin: Option<f64>)
     let outside: Vec<NearbyReport> = far.iter().filter_map(|id| brief(id)).collect();
     let bounds = Region::bounds(ids.iter().filter_map(|id| pos(id)));
     let nearby = match bounds {
-        None => Vec::new(),
-        Some(b) => {
+        Some(b) if start == 0 => {
             let area = b.grow(margin.unwrap_or(NEARBY_MARGIN));
             shape
                 .graph
                 .nodes
                 .iter()
-                .filter(|n| !asked.contains(n.id.as_str()) && !far.contains(n.id.as_str()))
+                .filter(|n| !index.contains_key(n.id.as_str()))
                 .filter(|n| pos(&n.id).is_some_and(|p| area.contains(p)))
+                .filter(|n| !far_all.contains(n.id.as_str()))
                 .filter_map(|n| brief(&n.id))
                 .collect()
         }
+        _ => Vec::new(),
     };
+    let mut checks = checks(shape, layout, ids);
+    if start > 0 || end < ids.len() {
+        checks.overlaps.retain(|o| mine(&[&o.a, &o.b]));
+        checks
+            .crossings
+            .retain(|c| mine(&[&c.a[0], &c.a[1], &c.b[0], &c.b[1]]));
+        checks.unplaced.retain(|id| mine(&[id]));
+        checks.bases.retain(|b| mine(&[&b.id]));
+    }
     Report {
         nodes,
         edges,
         outside,
         nearby,
         bounds,
-        checks: checks(shape, layout, ids),
+        checks,
     }
 }
 
