@@ -386,15 +386,15 @@ export const ARCH: {
   /** Depth at the middle as a share of the chord, in layout units, easing towards the limit `max`: short arches sink by
    *  share × chord, long ones keep sinking deeper, ever more slowly, and never past `max` (Anders: "The long arches
    *  should hang deeper"; a hard cap of 90 sank every edge past ~320 units the same). */
-  share: 0.28,
-  max: 300,
+  share: 0.12, // Anders' settings from the dev controls, 2026-11-30
+  max: 1500,
   /** How far down on screen a point at depth z shows, per unit of depth: an oblique view from the south. 0 since
    *  Anders found the shape inconsistent across the window ("doesn't make sense perspective wise"): mixed with the
    *  perspective an arch sagged far at one pan position and lay flat at another. Kept as a dev slider to compare. */
   drop: 0,
   /** Height of the eye above the plane, in CSS pixels: a point at depth z px is drawn nearer the window middle by the
    *  factor eye / (eye + z). 0 turns the perspective off. */
-  eye: 450, // Anders: "But no parallax on them?" — 1400 moved the deep part only ~6 %
+  eye: 1220, // Anders' settings from the dev controls, 2026-11-30 (450 after "But no parallax on them?", then tuned)
   /** At the deepest point: line width and dash length shrink by this share, and the opacity by `fade`. */
   shrink: 0.4,
   fade: 0.55,
