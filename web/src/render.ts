@@ -469,10 +469,13 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
       continue;
     }
     ctx.globalAlpha = alpha(id);
-    if (m.collapsed && box) drawCollapsed(ctx, scene, m, c, box, pal, st);
-    else drawNode(ctx, m, c, r, pal, box);
-    // The title inside the box, drawn with it so a box on top covers the text below; none out of the scope.
-    if (box?.lines && !m.collapsed && (!m.dim || st.selected === id)) drawBoxTitle(ctx, m, c, box, pal, st);
+    // One node that fails to draw is skipped, not the rest of the frame: the boxes and titles after it, the labels.
+    guarded(ctx, "node", id, () => {
+      if (m.collapsed && box) drawCollapsed(ctx, scene, m, c, box, pal, st);
+      else drawNode(ctx, m, c, r, pal, box);
+      // The title inside the box, drawn with it so a box on top covers the text below; none out of the scope.
+      if (box?.lines && !m.collapsed && (!m.dim || st.selected === id)) drawBoxTitle(ctx, m, c, box, pal, st);
+    });
     if (st.selected === id || st.hovered === id) {
       ctx.strokeStyle = pal.selection;
       ctx.lineWidth = st.selected === id ? 2 : 1;
@@ -1574,6 +1577,26 @@ function textWidth(ctx: CanvasRenderingContext2D, font: string, text: string): n
   return w;
 }
 
+// Draw errors already logged, by what failed and the node: each is logged once, not every frame.
+const drawErrors = new Set<string>();
+
+/** Runs one node's part of a frame; an exception skips that node only and is logged once (one bad node blanked every
+ *  label and title after it). The canvas state comes back as it was before. */
+function guarded(ctx: CanvasRenderingContext2D, what: string, id: string, draw: () => void): void {
+  ctx.save();
+  try {
+    draw();
+  } catch (err) {
+    const key = `${what}|${id}`;
+    if (!drawErrors.has(key)) {
+      drawErrors.add(key);
+      console.error(`beads-graph: drawing the ${what} of ${id} failed; skipped`, err);
+    }
+  } finally {
+    ctx.restore();
+  }
+}
+
 function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState, scr: Map<string, Point>): void {
   const model = scene.model!;
   const candidates: { m: ModelNode; pri: number; focus: boolean; c: Point }[] = [];
@@ -1607,7 +1630,9 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
   ctx.lineWidth = 3;
   ctx.lineJoin = "round";
   ctx.strokeStyle = pal.bg;
-  for (const { m, pri, focus, c } of candidates) {
+  for (const cand of candidates) guarded(ctx, "label", cand.m.node.id, () => drawLabel(cand));
+
+  function drawLabel({ m, pri, focus, c }: (typeof candidates)[number]): void {
     const nb = screenBox(m, cam);
     // A box with its title inside shows only its ID below; a shrunk one its label below as a round node does.
     const r = nb ? nb.hh : screenRadius(m, cam);
@@ -1623,7 +1648,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
     const left = text ? c.x - w / 2 : c.x - sw / 2;
     const box: [number, number, number, number] = [left - 2, c.y + row.top, left + w + sw + 2, c.y + row.bottom];
     const hit = (k: number) => grid.get(k)?.some((q) => box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1]);
-    if (!focus && cells(box, hit)) continue;
+    if (!focus && cells(box, hit)) return;
     cells(box, (k) => {
       const l = grid.get(k);
       if (l) l.push(box);

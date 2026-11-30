@@ -10,6 +10,9 @@ import type { Scene } from "./scene";
 import type { SessionControls } from "./session-controls";
 import type { Session } from "./types";
 
+/** Nodes whose card summary threw, logged once each. */
+const summaryErrors = new Set<string>();
+
 /** Longest summary, as the filing skill (aim-fal.31) writes it. */
 const SUMMARY_MAX = 160;
 /** Gap between the node's rim and the card, and the card and the canvas edge, in CSS pixels. */
@@ -69,10 +72,19 @@ export class Card {
     this.id = id;
     keepFocus(this.root, () => {
       // The summary as inline markdown (aim-fal.63), cut to the same length as the plain text was.
-      const summary = summaryNodes(m.node.description, m.node.title, SUMMARY_MAX, {
-        focus: (target) => this.actions.select(target),
-        titleOf: (target) => model.nodes.get(target)?.node.title,
-      });
+      // A summary that fails to render leaves the card with its buttons, not empty; logged once per node.
+      let summary: Node[] | null = null;
+      try {
+        summary = summaryNodes(m.node.description, m.node.title, SUMMARY_MAX, {
+          focus: (target) => this.actions.select(target),
+          titleOf: (target) => model.nodes.get(target)?.node.title,
+        });
+      } catch (err) {
+        if (!summaryErrors.has(id)) {
+          summaryErrors.add(id);
+          console.error(`beads-graph: the card summary of ${id} failed to render`, err);
+        }
+      }
       const more = el("button", { class: "secondary", title: "The full description, comments and links in the side panel" }, "More");
       more.addEventListener("click", () => this.actions.more(id));
       // A project root (Anders, 2026-11-30): Focus, and right next to it collapse or expand.
