@@ -20,6 +20,7 @@ import { AGE_TICK, Notes } from "./notes";
 import { Search } from "./search";
 import type { Section, Session, ThemeMode } from "./types";
 import { Sprites } from "./sprites";
+import { textInput } from "./text-input";
 
 const params = readParams(location.search);
 /** The focus the page loaded with: a deep link, unless this view wrote it or already went there (viewState). */
@@ -1035,6 +1036,16 @@ async function loadDev(): Promise<void> {
 // the scope in br (aim-fal.72).
 
 const reorderMenu = document.getElementById("reorder-menu") as HTMLFormElement;
+// The steering field (aim-fal.74): Ctrl+Enter starts as Start does, Esc closes the menu as Cancel does.
+const reorderSteering = textInput({
+  multiline: true,
+  rows: 3,
+  placeholder: "Steering for the placer (optional)",
+  allowEmpty: true,
+  submit: () => reorderMenu.requestSubmit(),
+  cancel: () => (reorderMenu.hidden = true),
+});
+document.getElementById("reorder-steering")!.replaceWith(reorderSteering.root);
 
 function reorderScopes(): { scope: string; label: string }[] {
   const out: { scope: string; label: string }[] = [];
@@ -1063,6 +1074,7 @@ function openReorder(): void {
     }),
   );
   reorderMenu.hidden = false;
+  reorderSteering.fit();
 }
 
 document.getElementById("reorder")!.addEventListener("click", () => {
@@ -1074,12 +1086,11 @@ reorderMenu.addEventListener("submit", (e) => {
   e.preventDefault();
   const scope = (reorderMenu.querySelector("input[name=scope]:checked") as HTMLInputElement | null)?.value;
   const level = (reorderMenu.querySelector("input[name=level]:checked") as HTMLInputElement | null)?.value === "areas" ? "areas" : "all";
-  const steering = document.getElementById("reorder-steering") as HTMLTextAreaElement;
   const restructure = document.getElementById("reorder-restructure") as HTMLInputElement;
   reorderMenu.hidden = true;
   if (!scope) return;
-  host.reorder(scope, level, steering.value, restructure.checked);
-  steering.value = "";
+  host.reorder(scope, level, reorderSteering.field.value, restructure.checked);
+  reorderSteering.clear();
   restructure.checked = false;
   // The agent shows up in the host; its placements move the nodes here as they land.
 });

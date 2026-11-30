@@ -3,6 +3,7 @@
 // GET answers the open notes in dev mode and 404 otherwise: the view learns its mode from it and shows the notes
 // as pins, each riding along with its node.
 import type { Point } from "./layout";
+import { textInput } from "./text-input";
 
 export interface Note {
   id: string;
@@ -50,9 +51,11 @@ export function askNote(host: HTMLElement, sx: number, sy: number, label: string
     const head = document.createElement("div");
     head.className = "muted small";
     head.textContent = label;
-    const ta = document.createElement("textarea");
-    ta.rows = 3;
-    ta.placeholder = "What should change here? (Ctrl+Enter sends, Esc cancels)";
+    const done = (v: string | undefined) => {
+      box.remove();
+      resolve(v);
+    };
+    const input = textInput({ multiline: true, rows: 3, placeholder: "What should change here?", submit: (v) => done(v.trim()), cancel: () => done(undefined) });
     const row = document.createElement("div");
     row.className = "note-actions";
     const cancel = document.createElement("button");
@@ -61,26 +64,14 @@ export function askNote(host: HTMLElement, sx: number, sy: number, label: string
     const send = document.createElement("button");
     send.textContent = "Send";
     row.append(cancel, send);
-    box.append(head, ta, row);
+    box.append(head, input.root, row);
     host.append(box);
     // Keep the box on screen.
     const w = 300, h = 150;
     box.style.left = `${Math.max(8, Math.min(sx + 12, innerWidth - w - 8))}px`;
     box.style.top = `${Math.max(8, Math.min(sy + 12, innerHeight - h - 8))}px`;
-    ta.focus();
-    const done = (v: string | undefined) => {
-      box.remove();
-      resolve(v);
-    };
+    input.field.focus();
     cancel.addEventListener("click", () => done(undefined));
-    send.addEventListener("click", () => ta.value.trim() && done(ta.value.trim()));
-    ta.addEventListener("keydown", (e) => {
-      e.stopPropagation();
-      if (e.key === "Escape") done(undefined);
-      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && ta.value.trim()) {
-        e.preventDefault();
-        done(ta.value.trim());
-      }
-    });
+    send.addEventListener("click", input.submit);
   });
 }

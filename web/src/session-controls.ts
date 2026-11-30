@@ -3,6 +3,7 @@
 import { answerDecision, postComment } from "./api";
 import { el } from "./dom";
 import type { Host } from "./host";
+import { textInput } from "./text-input";
 import type { Answer, Prompt, PromptQuestion, Session } from "./types";
 
 /** How long an answer shows as sent before the prompt can be answered again, should the session still ask it (the
@@ -143,6 +144,10 @@ export class SessionControls {
     }
     // The side panel: every question, its options to pick, a typed answer where taken, then send or decline.
     const answerOf = (q: PromptQuestion, i: number) => questionAnswer(q, this.picks.get(`${key}\u0000${i}`) ?? new Set(), this.typed.get(`${key}\u0000${i}`) ?? "");
+    const sendAll = () => {
+      if (!qs.every((q, i) => answerOf(q, i) !== "")) return;
+      send({ behavior: "allow", answers: Object.fromEntries(qs.map((q, i) => [q.question, answerOf(q, i)])) });
+    };
     const blocks = qs.map((q, i) => {
       const qk = `${key}\u0000${i}`;
       const picked = this.picks.get(qk) ?? new Set<string>();
@@ -161,20 +166,29 @@ export class SessionControls {
       });
       let own: HTMLElement | null = null;
       if (q.other) {
-        const ta = el("textarea", { rows: "1", placeholder: q.options.length ? "Or your own answer" : "Your answer", "data-session": qk });
-        ta.value = this.typed.get(qk) ?? "";
-        if (sent) ta.setAttribute("disabled", "");
-        ta.addEventListener("input", () => {
-          const had = !!(this.typed.get(qk) ?? "").trim();
-          this.typed.set(qk, ta.value);
-          // a typed answer replaces the pick of a single choice; re-render only when that changes what shows
-          if (!q.multiSelect && picked.size && !had && ta.value.trim()) {
-            this.picks.delete(qk);
-            this.changed(nodeId);
-          } else if (had !== !!ta.value.trim()) this.changed(nodeId);
-        });
-        ta.addEventListener("keydown", (e) => e.stopPropagation());
-        own = ta;
+        // Multi-line like every answer box, so Ctrl+Enter sends the whole answer (aim-fal.74); Enter makes a new line.
+        let had = !!(this.typed.get(qk) ?? "").trim();
+        own = textInput({
+          multiline: true,
+          rows: 1,
+          placeholder: q.options.length ? "Or your own answer" : "Your answer",
+          drafts: this.typed,
+          draftKey: qk,
+          disabled: sent,
+          submit: sendAll,
+          input: (value) => {
+            const has = !!value.trim();
+            // a typed answer replaces the pick of a single choice; re-render only when that changes what shows
+            if (!q.multiSelect && picked.size && !had && has) {
+              had = has;
+              this.picks.delete(qk);
+              this.changed(nodeId);
+            } else if (had !== has) {
+              had = has;
+              this.changed(nodeId);
+            }
+          },
+        }).root;
       }
       return el(
         "div",
@@ -187,10 +201,7 @@ export class SessionControls {
       );
     });
     const complete = qs.every((q, i) => answerOf(q, i) !== "");
-    const submit = button("Send answer", "", complete ? undefined : "Answer every question first", () => {
-      if (!qs.every((q, i) => answerOf(q, i) !== "")) return;
-      send({ behavior: "allow", answers: Object.fromEntries(qs.map((q, i) => [q.question, answerOf(q, i)])) });
-    });
+    const submit = button("Send answer", "", complete ? undefined : "Answer every question first", sendAll);
     if (!complete) submit.setAttribute("disabled", "");
     const decline = button("Decline", "secondary", "Answer none of it: the session goes on without an answer", () => send({ behavior: "deny" }));
     return el("li", { class: "ask waiting prompt" }, ...blocks, el("div", { class: "choices" }, submit, decline), status);
@@ -223,35 +234,24 @@ export class SessionControls {
       let form: HTMLElement | null = null;
       if (this.host.can("send-message") && showForm) {
         // On the card, a placeholder that fits its two short lines (aim-fal.71).
-        const placeholder = blocked
-          ? details
-            ? "The node is blocked: a message goes to the issue as a comment (Ctrl+Enter)"
-            : "Blocked: filed as a comment (Ctrl+Enter)"
-          : "Message to this session (Ctrl+Enter sends)";
-        const ta = el("textarea", { rows: "2", placeholder, "data-session": s.id });
-        ta.value = this.drafts.get(s.id) ?? "";
-        ta.addEventListener("input", () => this.drafts.set(s.id, ta.value));
-        const send = el("button", {}, blocked ? "File" : "Send");
-        const submit = () => {
-          const text = ta.value.trim();
-          if (!text) return;
-          if (blocked) this.holdBack(nodeId, text);
-          else {
-            this.notices.delete(nodeId);
-            this.host.sendMessage(s.id, text);
-          }
-          ta.value = "";
-          this.drafts.delete(s.id);
-        };
-        send.addEventListener("click", submit);
-        ta.addEventListener("keydown", (e) => {
-          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-            e.preventDefault();
-            submit();
-          }
-          e.stopPropagation();
+        const placeholder = blocked ? (details ? "The node is blocked: a message goes to the issue as a comment" : "Blocked: filed as a comment") : "Message to this session";
+        const box = textInput({
+          multiline: true,
+          placeholder,
+          drafts: this.drafts,
+          draftKey: s.id,
+          button: { label: blocked ? "File" : "Send" },
+          submit: (value) => {
+            const text = value.trim();
+            if (blocked) this.holdBack(nodeId, text);
+            else {
+              this.notices.delete(nodeId);
+              this.host.sendMessage(s.id, text);
+            }
+            box.clear();
+          },
         });
-        form = el("div", { class: "send" }, ta, send);
+        form = box.root;
       }
       const state = SESSION_TEXT[s.state] ?? s.state;
       if (compact) {
@@ -301,49 +301,41 @@ export class SessionControls {
     const text = this.decisionNotices.get(id);
     const notice = text ? el("p", { class: "notice small" }, text) : null;
     if (!open) return notice;
-    const key = `decision\u0000${id}`;
-    const placeholder = compact ? "Your answer, as a comment (Ctrl+Enter)" : "Your answer: it goes on the issue as a comment (Ctrl+Enter)";
-    const ta = el("textarea", { rows: compact ? "2" : "3", placeholder, "data-session": key });
-    ta.value = this.decisionDrafts.get(id) ?? "";
-    ta.addEventListener("input", () => this.decisionDrafts.set(id, ta.value));
     const busy = this.answering.has(id);
-    const send = el("button", { title: "File the answer as a comment and take the open-decision label off" }, busy ? "Answering…" : "Answer");
-    if (busy) {
-      send.setAttribute("disabled", "");
-      ta.setAttribute("disabled", "");
-    }
-    const submit = () => {
-      const text = ta.value;
-      if (!text.trim() || this.answering.has(id)) return;
-      this.answering.add(id);
-      this.decisionNotices.delete(id);
-      this.changed(id);
-      answerDecision(id, text)
-        .then(() => {
-          this.decisionDrafts.delete(id);
-          this.decisionNotices.set(id, "Your answer is on the issue as a comment, and the open-decision label came off.");
-        })
-        .catch((e: unknown) => {
-          this.decisionNotices.set(id, `The answer couldn't be filed: ${e instanceof Error ? e.message : String(e)}`);
-        })
-        .finally(() => {
-          this.answering.delete(id);
-          this.changed(id);
-        });
-    };
-    send.addEventListener("click", submit);
-    ta.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-        e.preventDefault();
-        submit();
-      }
-      e.stopPropagation();
+    const box = textInput({
+      multiline: true,
+      rows: compact ? 2 : 3,
+      placeholder: compact ? "Your answer, as a comment" : "Your answer: it goes on the issue as a comment",
+      drafts: this.decisionDrafts,
+      draftKey: id,
+      focusKey: `decision\u0000${id}`,
+      button: { label: "Answer", title: "File the answer as a comment and take the open-decision label off" },
+      disabled: busy,
+      busyLabel: "Answering…",
+      submit: (text) => {
+        if (this.answering.has(id)) return;
+        this.answering.add(id);
+        this.decisionNotices.delete(id);
+        this.changed(id);
+        answerDecision(id, text)
+          .then(() => {
+            this.decisionDrafts.delete(id);
+            this.decisionNotices.set(id, "Your answer is on the issue as a comment, and the open-decision label came off.");
+          })
+          .catch((e: unknown) => {
+            this.decisionNotices.set(id, `The answer couldn't be filed: ${e instanceof Error ? e.message : String(e)}`);
+          })
+          .finally(() => {
+            this.answering.delete(id);
+            this.changed(id);
+          });
+      },
     });
     return el(
       "section",
       { class: "decision-answer" },
       compact ? null : el("h3", {}, "Your answer"),
-      el("div", { class: "send" }, ta, send),
+      box.root,
       notice,
     );
   }
@@ -364,39 +356,31 @@ export class SessionControls {
     const last = this.iconNotices.get(id);
     const notice = last ? el("p", { class: `notice small${last.ok ? "" : " failed"}` }, last.text) : null;
     // On the card one line that takes the row's free width, with a placeholder that fits it (Anders, on aim-fal.71:
-    // "How the icon should what?").
-    const props = { "data-session": `icon\u0000${id}`, "aria-label": "Change icon" };
-    const ta: HTMLInputElement | HTMLTextAreaElement = compact
-      ? el("input", { ...props, type: "text", placeholder: "Describe the new icon" })
-      : el("textarea", { ...props, rows: "2", placeholder: "How the icon should look: an agent redraws it following this (Enter)" });
-    ta.value = this.iconDrafts.get(id) ?? "";
-    ta.addEventListener("input", () => this.iconDrafts.set(id, ta.value));
+    // "How the icon should what?"); in the side panel a box of several lines.
     const busy = this.iconSending.has(id);
-    const send = el("button", { title: "Start an agent that redraws this project's icon following your text" }, busy ? "Starting…" : "Change icon");
-    if (busy) {
-      send.setAttribute("disabled", "");
-      ta.setAttribute("disabled", "");
-    }
-    const submit = () => {
-      if (!ta.value.trim() || this.iconSending.has(id)) return;
-      if (!this.host.changeIcon(id, ta.value)) return;
-      this.iconSending.add(id);
-      this.iconNotices.delete(id);
-      this.changed(id);
-    };
-    send.addEventListener("click", submit);
-    (ta as HTMLElement).addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        submit();
-      }
-      e.stopPropagation();
+    const box = textInput({
+      multiline: !compact,
+      placeholder: compact ? "New icon" : "How the icon should look: an agent redraws it following this",
+      label: "Change icon",
+      drafts: this.iconDrafts,
+      draftKey: id,
+      focusKey: `icon\u0000${id}`,
+      button: { label: "Change icon", title: "Start an agent that redraws this project's icon following your text" },
+      disabled: busy,
+      busyLabel: "Starting…",
+      submit: (text) => {
+        if (this.iconSending.has(id)) return;
+        if (!this.host.changeIcon(id, text)) return;
+        this.iconSending.add(id);
+        this.iconNotices.delete(id);
+        this.changed(id);
+      },
     });
     return el(
       "section",
       { class: "change-icon" },
       compact ? null : el("h3", {}, "Change icon"),
-      el("div", { class: "send" }, ta, send),
+      box.root,
       notice,
     );
   }

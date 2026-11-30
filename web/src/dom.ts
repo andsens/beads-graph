@@ -11,17 +11,20 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<
   return e;
 }
 
-/** Re-renders `root` with `render` and keeps the focus in the steering field it was in (sessions update while you
- *  type), caret included. */
+/** Re-renders `root` with `render` and keeps the focus in the text box it was in (sessions update while you type),
+ *  caret and selection included. A box is found again by its draft key (`data-draft`, text-input.ts). */
 export function keepFocus(root: HTMLElement, render: () => void): void {
   const active = document.activeElement as HTMLElement | null;
   const inside = !!active && root.contains(active);
-  const session = inside ? active?.dataset.session : undefined;
-  const caret = inside && active instanceof HTMLTextAreaElement ? active.selectionStart : null;
+  const key = inside ? active?.dataset.draft : undefined;
+  const box = active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement ? active : null;
+  const start = inside && box ? box.selectionStart : null;
+  const end = inside && box ? box.selectionEnd : null;
   render();
-  if (!session) return;
-  const ta = root.querySelector<HTMLTextAreaElement>(`textarea[data-session="${CSS.escape(session)}"]`);
-  if (!ta) return;
-  ta.focus();
-  if (caret !== null) ta.setSelectionRange(caret, caret);
+  if (key === undefined) return;
+  // Compared, not matched by a selector: the keys hold NUL separators, which CSS can't express.
+  const field = [...root.querySelectorAll<HTMLTextAreaElement | HTMLInputElement>("[data-draft]")].find((f) => f.dataset.draft === key);
+  if (!field || field.disabled) return;
+  field.focus();
+  if (start !== null && end !== null) field.setSelectionRange(start, end);
 }

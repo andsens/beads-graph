@@ -138,10 +138,6 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
 #reorder-menu .title { font-weight: 600; }
 #reorder-menu label { display: block; cursor: pointer; }
 #reorder-menu .actions { display: flex; gap: 6px; }
-#reorder-menu textarea {
-  font: inherit; color: inherit; background: var(--bg, transparent); border: 1px solid var(--border); border-radius: 6px;
-  padding: 4px 6px; resize: vertical; min-height: 3.5em;
-}
 .sw { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 8px; vertical-align: -1px; }
 .sw.v-ready { background: var(--ready); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ready) 22%, transparent); }
 .sw.v-active { background: var(--active); }
@@ -260,14 +256,6 @@ body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 2
 .dot.s-waiting { background: var(--s-waiting); }
 .dot.s-failed { background: var(--s-failed); }
 .dot.s-done { background: var(--s-done); }
-.send { display: flex; gap: 6px; margin-top: 6px; align-items: flex-end; min-width: 0; }
-.send textarea, .send input { flex: 1 1 0; width: 0; min-width: 0; box-sizing: border-box; }
-.send textarea { resize: vertical; }
-.send button { flex: none; }
-.send textarea, .send input {
-  font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
-  padding: 4px 6px; resize: vertical;
-}
 .sw.act-running { border: 2px solid var(--s-running); border-left-color: transparent; border-right-color: transparent; }
 .sw.act-waiting { border: 2px solid var(--s-waiting); box-shadow: 0 0 0 2px color-mix(in srgb, var(--s-waiting) 35%, transparent); }
 #graph.marking { cursor: crosshair !important; }
@@ -275,10 +263,26 @@ body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 2
   position: fixed; width: 300px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
   padding: 8px; box-shadow: var(--shadow); display: grid; gap: 6px; z-index: 10;
 }
-.note-box textarea {
-  font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
-  padding: 4px 6px; resize: vertical;
+/* One text input for every free-text box (aim-fal.74, text-input.ts): the box, and the submit button beside it that
+   never gets pushed out. A multi-line box grows with its text from --rows to --max-rows lines, then scrolls without
+   a visible scrollbar; no resize handle; long words wrap (aim-fal.71). */
+.text-input { display: flex; gap: 6px; margin-top: 6px; align-items: flex-end; min-width: 0; max-width: 100%; }
+.text-input > .text-field { flex: 1 1 0; width: 0; min-width: 0; }
+.text-input > button { flex: none; }
+.text-field {
+  display: block; width: 100%; max-width: 100%; box-sizing: border-box; margin: 0;
+  font: inherit; line-height: 1.35; color: var(--text); background: var(--bg); border: 1px solid var(--border);
+  border-radius: 6px; padding: 4px 6px; resize: none;
 }
+.text-field.single { text-overflow: ellipsis; }
+.text-field.multi {
+  overflow-x: hidden; overflow-y: auto; scrollbar-width: none; white-space: pre-wrap; overflow-wrap: anywhere;
+  field-sizing: content;
+  min-height: calc(var(--rows, 2) * 1.35em + 10px); max-height: calc(var(--max-rows, 8) * 1.35em + 10px);
+}
+.text-field.multi::-webkit-scrollbar { display: none; }
+.text-field:disabled { opacity: 0.6; }
+.prompt .question > .text-field { margin-top: 2px; }
 .note-actions { display: flex; justify-content: flex-end; gap: 6px; }
 #overlay { position: fixed; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
 /* What keeps moving at rest (aim-fal.56, sprites.ts): one small canvas per moving ring or edge band, moved into place
@@ -316,8 +320,6 @@ body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 2
 /* No scrollbars on the card: everything wraps to its width, the card grows in height (aim-fal.33). */
 #card * { box-sizing: border-box; max-width: 100%; }
 #card .session-title { white-space: normal; overflow-wrap: anywhere; }
-#card textarea { scrollbar-width: none; }
-#card textarea::-webkit-scrollbar { display: none; }
 #card .session-head { align-items: flex-start; }
 #card .session-head .dot { margin-top: 5px; }
 #card .sessions ul { gap: 6px; grid-template-columns: minmax(0, 1fr); }
@@ -379,7 +381,4 @@ body:has(#panel:not([hidden])) #notes { right: calc(min(380px, 100vw - 20px) + 2
 #panel .prompt ul.options { display: grid; gap: 3px; margin: 4px 0 !important; }
 .prompt button.option { text-align: left; padding: 2px 8px; }
 .prompt button.option.on { color: var(--accent-text); background: var(--accent); border: 1px solid var(--accent); }
-.prompt textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; color: var(--text); background: transparent; border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; margin-top: 2px; }
 button[disabled] { opacity: 0.5; cursor: default; filter: none; }
-.decision-answer .send textarea { flex: 1; }
-.change-icon .send textarea { flex: 1; }

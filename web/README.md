@@ -8,7 +8,7 @@ nix shell nixpkgs#nodejs
 npm ci
 npm run build      # static files in dist/ for the core to embed (index.html, style.css, app.js)
 npm run typecheck
-npm test           # the markdown parser (node --test, Node 24 strips the types)
+npm test           # the markdown parser and the key rule of the text boxes (node --test, Node 24 strips the types)
 npm run dev        # http://127.0.0.1:8000/ and the stub host at /dev/host.html
 ```
 
@@ -20,6 +20,18 @@ in-memory graph (`POST /dev/mutate`, dev only) to watch reflows. `PORT` and `HOS
 Like the core's `serve --dev` (contract section 2), the dev server rebuilds on every change under `src/` or
 `static/` and sends `event: reload`; an open view reloads itself and comes back to the same scope and focus (from
 its URL), camera and selection (from sessionStorage), and positions (written before the reload).
+
+## Text boxes (aim-fal.74)
+
+Every free-text box is built by `src/text-input.ts`: the session message box, the decision answer, the answer typed to
+a session question, Change icon (one line on the card, several in the side panel), the Rearrange steering field and the
+dev note box. One key rule: Ctrl+Enter (Cmd+Enter on a Mac) submits a box of several lines, where Enter makes a new
+line; Enter submits a field of one line; Esc cancels where there is a cancel (steering, note). The placeholder ends in
+the key, always written as "(Ctrl+Enter)", "(Enter)" or "(Ctrl+Enter, Esc cancels)". A box of several lines grows with
+its text to 8 lines and then scrolls, with no resize handle and no visible scrollbar, and long words wrap. The submit
+button beside a box never gets pushed out. Drafts stay in maps of `SessionControls` across re-renders, and `keepFocus`
+puts focus, caret and selection back in the box they were in, found by its `data-draft` key. The search field is no
+such box: it is a combobox with keys of its own.
 
 ## Issue text as markdown (aim-fal.63)
 
