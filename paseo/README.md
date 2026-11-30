@@ -77,7 +77,7 @@ directory) with arranging preferences in free text, such as groupings, neighbour
 spacing. A file so the rules can sync, through a repo for instance. The plugin reads it anew whenever it starts
 a placer, for new nodes and reorders alike, and puts its text in the placer's prompt, after the job and before
 a reorder's steering; edits apply to the next placer without a reload. The rules and the steering rank above
-the scheme catalogue and the re-layout threshold of the MCP server's instructions, within the job's scope and
+the scheme catalogue and the re-layout threshold of the MCP server's guidance, within the job's scope and
 level, and a placer names in its report each rule it couldn't apply. An empty, missing or unreadable file:
 placers run without rules, the plugin logs why, and the settings screen shows it under the field.
 

@@ -223,7 +223,7 @@ for when they are switched back on.
 
 Sections (aim-fal.44): a placer may group nodes it laid out together by one placement scheme into a section: an
 `id` it names (unique in the graph; by convention the root issue first, `aim-fal/core`), a `label`, the `scheme` (free
-text, the catalogue of the MCP server instructions) and the node `ids`. The core keeps them per graph in a file beside
+text, the catalogue in the description of `layout_metrics`) and the node `ids`. The core keeps them per graph in a file beside
 the layout's (`<layout>.sections.json`), so a `PUT /api/layout` leaves them be. Only the MCP tools write them (section
 6). After every change the core sends `event: sections`, its data line the whole list in the shape of `GET
 /api/sections`; one with an empty data line means the client missed changes and fetches `GET /api/sections`. A
@@ -388,8 +388,8 @@ nodes (chosen by default) or Only areas, and a text field for steering, sent whe
 Standing rules (aim-fal.59, Anders, 2026-11-30): a host setting names a text file with the user's arranging
 preferences in free text, a file so they can sync. The host reads it whenever it starts a placer (placements and
 reorders, not icon agents) and puts the text in the prompt; empty, missing or unreadable, the placer runs without
-rules and the host says so. Standing rules and steering rank above the scheme catalogue and the re-layout
-threshold of the MCP instructions (section 6), within the job's scope and level; the placer names each rule it
+rules and the host says so. Standing rules and steering rank above the scheme catalogue (`layout_metrics`) and
+the re-layout threshold of the MCP instructions (section 6), within the job's scope and level; the placer names each rule it
 couldn't apply in its report.
 
 Icon agents (aim-fal.46): when its icon model is set (a host setting, `provider/model` of a small model, empty by
@@ -450,8 +450,15 @@ with an `Origin` header other than `http://127.0.0.1`, `http://localhost` or `ht
 else the newest.
 
 The layout guidance lives with the server (Anders, 2026-11-28): in the server instructions (`initialize`) and in the
-tool descriptions. They are the place to change how agents lay out the graph; `src/mcp.rs` holds both. The
-instructions end with how to link to a node in a chat (aim-fal.5): `[<id>](http://<host>/?focus=<id>)`, with `<host>`
+tool descriptions. They are the place to change how agents lay out the graph; `src/mcp.rs` holds both. Claude Code
+cuts server instructions, and the description of a tool it loads upfront, at 4,096 characters
+(`CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH`; Claude Code docs, MCP, "Tool search for MCP server authors"), so the
+guidance is split (aim-fal.61; Anders, 2026-11-30): the instructions keep what the server is, the core rules (sizes,
+edge direction, keeping a project's scheme, standing rules and steering, fitting the layout to the subject matter)
+and which description holds the rest; `layout_read` holds projects and bases, sections and the reorder steps,
+`layout_place` rules 1 to 7 and the checks, `layout_route` rule 8, `layout_metrics` the scheme catalogue and
+`layout_arrange` the shortcut. The instructions stay under 3,072 characters with the link, every description under
+3,840 (tests/serve.rs). The instructions end with how to link to a node in a chat (aim-fal.5): `[<id>](http://<host>/?focus=<id>)`, with `<host>`
 the request's `Host` header when it is a loopback address (else a placeholder), so the link goes to the view of the
 core the agent talks to.
 

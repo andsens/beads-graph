@@ -699,6 +699,36 @@ async fn mcp_handshake() {
             "graph_highlight"
         ]
     );
+    // Claude Code cuts server instructions and the description of a tool loaded upfront at 4,096 characters
+    // (CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH; code.claude.com/docs/en/mcp, "Tool search for MCP server authors").
+    // The instructions stay well under it with the link added, each description under it with some room (aim-fal.61).
+    let tools = v["result"]["tools"].as_array().unwrap();
+    for t in tools {
+        let d = t["description"].as_str().unwrap();
+        let n = d.chars().count();
+        assert!(n <= 3840, "{}: description of {n} characters", t["name"]);
+    }
+    for (name, hint) in [
+        ("layout_read", "Projects."),
+        ("layout_read", "How to reorder a tree:"),
+        ("layout_place", "Rules for every scheme:"),
+        ("layout_place", "The checks:"),
+        ("layout_route", "8. Edges are drawn straight"),
+        ("layout_metrics", "11. Sections of mixed schemes."),
+        ("layout_arrange", "A shortcut, if you want it"),
+    ] {
+        let t = tools.iter().find(|t| t["name"] == name).unwrap();
+        assert!(t["description"].as_str().unwrap().contains(hint), "{name}: {hint}");
+    }
+    let v = mcp(
+        &app,
+        "initialize",
+        serde_json::json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}),
+    )
+    .await;
+    let n = v["result"]["instructions"].as_str().unwrap().chars().count();
+    assert!(n <= 3072, "instructions of {n} characters");
+
     let v = mcp(&app, "nope", serde_json::json!({})).await;
     assert_eq!(v["error"]["code"], -32601);
 

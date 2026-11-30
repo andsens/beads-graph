@@ -82,8 +82,13 @@ export function placerTitle(job: PlacerJob): string {
   return `Placer (${what})`;
 }
 
+/** Where the rest of the guidance is: Claude Code cuts MCP server instructions at 4,096 characters (aim-fal.61). */
+const TOOL_GUIDANCE =
+  "The rest of its guidance is in the descriptions of its tools: projects, sections and the reorder steps in layout_read, the rules and the checks in layout_place, routing (rule 8) in layout_route, the scheme catalogue in layout_metrics. Read those before you place anything.";
+
 /**
- * The first prompt of a placer. The how is in the beads-graph MCP server's instructions. `rules`:
+ * The first prompt of a placer. The how is in the beads-graph MCP server's instructions and tool descriptions
+ * (aim-fal.61: the instructions point to the descriptions that hold the rest). `rules`:
  * the standing rules, given to placements and reorders alike; a reorder adds its steering.
  */
 export function placerPrompt(job: PlacerJob, rules: string | null = null): string {
@@ -92,7 +97,7 @@ export function placerPrompt(job: PlacerJob, rules: string | null = null): strin
   if (job.kind === "placement") {
     return withGuidance(rules, null, [
       `New issues in the beads graph need a place in its layout: ${job.ids.join(", ")}.`,
-      "Use the beads-graph MCP server and follow its instructions. Call layout_unplaced for the current list. For each node, read around its parent (layout_read), place it with layout_place, and check with layout_metrics until it reports no overlaps at those nodes. Use layout_render only when the numbers don't settle it.",
+      `Use the beads-graph MCP server and follow its instructions. ${TOOL_GUIDANCE} Call layout_unplaced for the current list. For each node, read around its parent (layout_read), place it with layout_place, and check with layout_metrics until it reports no overlaps at those nodes. Use layout_render only when the numbers don't settle it.`,
       "Leave every other node where it is, unless one has to move a little to make room in the same group. Don't change the issues themselves.",
       "You're done when layout_unplaced is empty.",
     ]);
@@ -107,14 +112,14 @@ export function placerPrompt(job: PlacerJob, rules: string | null = null): strin
   const steering = job.steering?.trim() || null;
   if (job.level === "areas") {
     return withGuidance(rules, steering, [
-      `Rearrange the areas of ${what} in the beads graph, following the beads-graph MCP server's instructions: move each project (an idea with children, drawn as its base) and each root without children as a whole, and change nothing inside them. This is the level "only areas": the nodes of a project keep their places relative to each other.`,
+      `Rearrange the areas of ${what} in the beads graph, following the beads-graph MCP server's instructions. ${TOOL_GUIDANCE} Move each project (an idea with children, drawn as its base) and each root without children as a whole, and change nothing inside them. This is the level "only areas": the nodes of a project keep their places relative to each other.`,
       `First measure it: layout_metrics with ${selector}. Then layout_read with ${selector} to see the projects and loose roots and how they sit. Move each one with layout_move, its root in \`ids\` and \`subtree: true\`, never a single node of a project. Group and order the areas by what they are about and by the edges between them, so edges between projects stay short and cross little, with clear space between neighbours. Use layout_render only when the numbers don't settle it.`,
       `Place the nodes of ${what} that layout_unplaced lists into their project, as for new nodes: into the free space where the project's scheme puts them, without rearranging the rest.`,
       `Leave nodes outside ${what} where they are, and don't change the issues themselves. At the end, measure again with the same selector. Report how you arranged the areas and why, then the overlaps and crossings before and after.`,
     ]);
   }
   return withGuidance(rules, steering, [
-    `Reorder the layout of ${what} in the beads graph, following the beads-graph MCP server's instructions. Fit the layout to the subject matter: work out the sections, pick a scheme from the catalogue in the instructions for each section, from its signals, and lay each section out in its scheme. Radial is one scheme among many. Rules for every scheme: blocks chains in one direction, decisions beside what they govern, no overlaps, as few crossing edges as you can.`,
+    `Reorder the layout of ${what} in the beads graph, following the beads-graph MCP server's instructions. ${TOOL_GUIDANCE} Fit the layout to the subject matter: work out the sections, pick a scheme from the catalogue (in the description of layout_metrics) for each section, from its signals, and lay each section out in its scheme. Radial is one scheme among many. Rules for every scheme: blocks chains in one direction, decisions beside what they govern, no overlaps, as few crossing edges as you can.`,
     `First measure it: layout_metrics with ${selector}. Then layout_read with ${selector}, decide the sections and their schemes, and place section by section: layout_place for nodes, layout_move for whole sections. You may move every node of ${what}. Use layout_render only when the numbers don't settle it.`,
     `Place every node of ${what} that layout_unplaced lists, too: new nodes may wait in an area beside the graph until someone places them.`,
     `Leave nodes outside ${what} where they are, and don't change the issues themselves. At the end, measure again with the same selector. Report each section: its top node or its nodes, the scheme you chose and the reason for it. Then the overlaps and crossings before and after.`,
@@ -130,7 +135,7 @@ function withGuidance(rules: string | null, steering: string | null, paragraphs:
   const out = [...paragraphs];
   if (rules) {
     out.push(
-      "Standing rules. The user keeps these arranging preferences for every placement and reorder. They come before the scheme catalogue and the threshold for re-laying out a project in the MCP server's instructions: where a rule asks for something, do it, within the scope of this job (and the level, for a reorder). Apply what you can with your tools, and name in your report each rule you couldn't apply and why.",
+      "Standing rules. The user keeps these arranging preferences for every placement and reorder. They come before the scheme catalogue and the threshold for re-laying out a project in the MCP server's guidance: where a rule asks for something, do it, within the scope of this job (and the level, for a reorder). Apply what you can with your tools, and name in your report each rule you couldn't apply and why.",
       fence(rules),
     );
   }

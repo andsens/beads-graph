@@ -182,7 +182,7 @@ pub struct Section {
     /// The name the placer gave it, unique in the graph
     pub id: String,
     pub label: String,
-    /// The placement scheme the section follows (the catalogue of the MCP server instructions)
+    /// The placement scheme the section follows (the catalogue in the description of the MCP tool layout_metrics)
     pub scheme: String,
     pub ids: Vec<String>,
 }
