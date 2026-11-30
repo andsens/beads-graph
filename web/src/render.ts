@@ -247,7 +247,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   } else blobs.hide();
 
   baseTitles = [];
-  if (scene.bases.length) drawBases(ctx, scene, cam, pal, st);
+  const topIcons = scene.bases.length ? drawBases(ctx, scene, cam, pal, st, mix) : [];
   if (SECTION_FRAMES && scene.sections.length) drawSections(ctx, scene, cam, pal, scr);
 
   // Tree spokes: parent to child, faint, one path; those with an end outside the scope dim, in a second one. Spokes
@@ -499,6 +499,11 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     outlinePath(ctx, b.c, b.r, b.box, b.box ? BOX_RING : ringGrow(b.r));
     ctx.stroke();
   }
+  // Zoomed out, the project icons over the nodes (Anders, on aim-fal.46), coming in with the blobs.
+  for (const t of topIcons) {
+    ctx.globalAlpha = t.a;
+    ctx.drawImage(t.img, t.x, t.y, t.s, t.s);
+  }
   ctx.globalAlpha = 1;
 
   drawLabels(ctx, scene, cam, pal, st, scr);
@@ -594,6 +599,11 @@ function crossingsFor(scene: Scene): CrossingIndex {
 
 /** How strong a base's icon shows, and the font of its title on the top edge. */
 const ICON_ALPHA = 0.2;
+/** How strong the part of a base's icon outside the base shows, as a share of the part inside. */
+const ICON_OUTSIDE = 0.4;
+/** Zoomed out, how strong the icon shows over the nodes: see-through enough that the blobs under the scene, and the
+ *  pulses of running, waiting and failed work, still show through it. */
+const ICON_TOP = 0.45;
 /** A base in its own colour: the fill and the border, by theme. */
 const BASE_FILL_LIGHT = 0.1;
 const BASE_FILL_DARK = 0.13;
@@ -620,12 +630,29 @@ function basePath(ctx: CanvasRenderingContext2D, pts: Point[]): void {
   ctx.closePath();
 }
 
+/** A project icon to draw over the nodes, zoomed out: where on screen, its size, and how strong. */
+interface OverIcon {
+  img: CanvasImageSource;
+  x: number;
+  y: number;
+  s: number;
+  a: number;
+}
+
 /** Project bases (aim-fal.46): each root drawn as a smooth shape under its descendants, in a neutral placeholder
- *  fill (the colour is undecided), with the project icon large and translucent inside and the title on the top edge.
- *  Drawn first, under edges and nodes; a base takes its root's scope (dim out of the scope, faded as context). The
- *  selected or hovered root outlines its base. */
-function drawBases(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState): void {
+ *  fill (the colour is undecided), with the project icon large and translucent over it (dimmer past the outline)
+ *  and the title on the top edge. Drawn first, under edges and nodes; a base takes its root's scope (dim out of the scope, faded as context). The
+ *  selected or hovered root outlines its base. Returns the icons to draw over the nodes as `mix` (the blobs') rises. */
+function drawBases(
+  ctx: CanvasRenderingContext2D,
+  scene: Scene,
+  cam: Camera,
+  pal: Palette,
+  st: RenderState,
+  mix: number,
+): OverIcon[] {
   const model = scene.model!;
+  const over: OverIcon[] = [];
   ctx.lineJoin = "round";
   for (const b of scene.bases) {
     const m = model.nodes.get(b.id);
@@ -660,14 +687,26 @@ function drawBases(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal
     ctx.stroke();
     const icon = scene.icons.get(b.id);
     if (icon && x1 - x0 > 24) {
-      // As large as fits the base's bounds, centred, clipped to the base.
+      // As large as fits the base's bounds, centred. Not cut off at the outline (Anders, 2026-11-30: "Have them not be
+      // cut off by the area, but outside the area they are somewhat dimmer"): drawn dim whole, then again clipped to
+      // the base, by as much as brings the inside up to the full strength over the dim copy.
+      // Zoomed out it moves over the nodes, evenly strong (Anders, on aim-fal.46: "When zooming out, there is a
+      // transition from them being in the background to them overlaying the nodes (and the previously mentioned
+      // dimness disappearing)"): over the band where the blobs come in, the copy behind fades out and the one on top in.
       const s = Math.min(x1 - x0, y1 - y0) * 0.78;
-      ctx.save();
-      basePath(ctx, pts);
-      ctx.clip();
-      ctx.globalAlpha = strength * ICON_ALPHA;
-      ctx.drawImage(icon, (x0 + x1) / 2 - s / 2, (y0 + y1) / 2 - s / 2, s, s);
-      ctx.restore();
+      const ix = (x0 + x1) / 2 - s / 2, iy = (y0 + y1) / 2 - s / 2;
+      const inside = strength * ICON_ALPHA * (1 - mix), outside = inside * ICON_OUTSIDE;
+      if (inside > 0.005) {
+        ctx.globalAlpha = outside;
+        ctx.drawImage(icon, ix, iy, s, s);
+        ctx.save();
+        basePath(ctx, pts);
+        ctx.clip();
+        ctx.globalAlpha = (inside - outside) / (1 - outside);
+        ctx.drawImage(icon, ix, iy, s, s);
+        ctx.restore();
+      }
+      if (mix > 0.005) over.push({ img: icon, x: ix, y: iy, s, a: strength * ICON_TOP * mix });
     }
     // The selected root outlines its base; hovering shows nothing (Anders, 2026-11-29).
     if (st.selected === b.id) {
@@ -702,6 +741,7 @@ function drawBases(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal
   }
   ctx.globalAlpha = 1;
   ctx.lineWidth = 1;
+  return over;
 }
 
 /** Whether section frames are drawn. Off while they are on hold (aim-fal.44); the code stays to switch back on. */

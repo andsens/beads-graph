@@ -177,8 +177,12 @@ same line (about 12 units). `GET /api/bases` serves the outlines; the view
 fetches them again shortly after every `event: graph` and `event: layout`. The root keeps its stored position: it
 moves with its project, and is where new children land, but is not drawn. The view draws a base under the edges and
 nodes in the base colour chosen with the icon (below), faint (fill 10 % in light, 13 % in dark, border 35 % and 40 %),
-or a neutral fill without one, with the project icon large and translucent inside it and the root's title on its
-top edge; it takes its root's scope (dim, faded). The base itself takes no clicks and shows nothing on hover (Anders,
+or a neutral fill without one, with the project icon large and translucent over it (20 %; where it reaches past the
+outline it isn't cut off but shows dimmer, at 0.4 of that: Anders, 2026-11-30) and the root's title on its top edge.
+Zoomed out, over the band where the status rings give way to colour blobs (zoom 1.19 to 0.38), the icon moves from
+under the edges and nodes to over them, evenly at 45 % with the dimming past the outline gone, so the blobs and their
+pulses still show through it.
+A base takes its root's scope (dim, faded). The base itself takes no clicks and shows nothing on hover (Anders,
 2026-11-29): a click there is a click on empty canvas. A click on its title selects the root and opens its card,
 beside the title (Anders, 2026-11-30: "the base card should open next to the text"): right of it, or left where the
 canvas ends, its bottom level with the bottom of the title; the selected root outlines its base.
