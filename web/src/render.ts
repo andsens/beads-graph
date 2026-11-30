@@ -41,6 +41,8 @@ export interface RenderState {
   elevation?: boolean;
   /** Edges break where one crosses under another or under a box (aim-fal.58); `?crossings=0` turns it off. */
   crossings?: boolean;
+  /** Related edges at rest too (`?related=selected` for only at the focused node). */
+  relatedAll?: boolean;
 }
 
 /** Radius in layout units: of a decision, half the diagonal of its diamond over 1.25; of a box, a size for the
@@ -301,7 +303,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
       if (folded.has(k)) continue;
       folded.add(k);
     }
-    if (e.type !== "blocks" && !isFocused(st, e.from) && !isFocused(st, e.to)) continue;
+    if (e.type !== "blocks" && !st.relatedAll && !isFocused(st, e.from) && !isFocused(st, e.to)) continue;
     const from = model.nodes.get(e.from)!;
     const to = model.nodes.get(e.to)!;
     // An edge between a project root and a node on its own base is implicit: the node sits in it (Anders, 2026-11-29).

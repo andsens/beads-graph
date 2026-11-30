@@ -37,6 +37,7 @@ const state: RenderState = {
   quiet: (key) => quietRings.has(key),
   elevation: params.elevation,
   crossings: params.crossings,
+  relatedAll: params.relatedAll,
 };
 let sessions: Session[] = [];
 let dirty = true;

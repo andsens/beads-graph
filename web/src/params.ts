@@ -14,6 +14,9 @@ export interface ViewParams {
   /** Trials of depth that carries meaning (aim-fal.57, aim-fal.58): `elevation=0`, `crossings=0` turn them off. */
   elevation: boolean;
   crossings: boolean;
+  /** Related edges drawn at rest too, not only at the selected or hovered node (Anders, 2026-11-30: "Try it with all
+   *  on."); `related=selected` brings back the aim-fal.22 behaviour. */
+  relatedAll: boolean;
 }
 
 export function readParams(search: string): ViewParams {
@@ -30,6 +33,7 @@ export function readParams(search: string): ViewParams {
     me: q.get("me") || "anders",
     elevation: q.get("elevation") !== "0",
     crossings: q.get("crossings") !== "0",
+    relatedAll: q.get("related") !== "selected",
   };
 }
 
