@@ -1,7 +1,7 @@
 // Routed edges as splines (aim-fal.82.1). Run: node --test test/
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bends, reversed, spline, subSteps } from "../src/route.ts";
+import { bends, cutAtHead, headBase, mixPoint, reversed, spline, subSteps } from "../src/route.ts";
 
 const pts = [
   { x: 0, y: 0 },
@@ -64,4 +64,21 @@ test("a leg whose curve runs into something swings out less, down to straight", 
 
 test("a line of two points stays straight", () => {
   assert.deepEqual(spline([{ x: 0, y: 0 }, { x: 5, y: 5 }]), [{ x: 0, y: 0 }, { x: 5, y: 5 }]);
+});
+
+test("an arrow head's base lies one head length back on the curve, and the line stops there (aim-fal.88)", () => {
+  const line = spline(pts, bends(pts));
+  const end = line[line.length - 1]!;
+  const h = headBase(line, 12)!;
+  assert.ok(Math.abs(Math.hypot(end.x - h.at.x, end.y - h.at.y) - 12) < 1e-9);
+  // The head points from its base to the tip.
+  assert.ok(Math.abs(Math.hypot(...h.u) - 1) < 1e-9);
+  assert.ok(near({ x: h.at.x + h.u[0] * 12, y: h.at.y + h.u[1] * 12 }, end));
+  const cut = cutAtHead(line, h, mixPoint);
+  assert.equal(cut.length, line.length);
+  assert.ok(near(cut[cut.length - 1]!, h.at));
+  for (let j = 0; j <= h.i; j++) assert.deepEqual(cut[j], line[j]);
+  // Nothing of the line is nearer the tip than the base.
+  for (const p of cut) assert.ok(Math.hypot(end.x - p.x, end.y - p.y) >= 12 - 1e-9);
+  assert.equal(headBase([{ x: 0, y: 0 }, { x: 5, y: 0 }], 12), undefined);
 });

@@ -100,18 +100,44 @@ export function spline(pts: readonly Point[], b?: Bends, sub = 1): Point[] {
   return out;
 }
 
-/** The direction the line ends in, as a unit vector: from the point about `back` units before its end, so an arrow
- *  head follows the curve. Undefined for a line shorter than half a unit. */
-export function endDirection(line: readonly Point[], back: number): [number, number] | undefined {
-  const end = line[line.length - 1]!;
-  let from = line[line.length - 2]!;
-  for (let i = line.length - 2; i >= 0; i--) {
-    from = line[i]!;
-    if (Math.hypot(end.x - from.x, end.y - from.y) >= back) break;
+/** Where an arrow head `back` units long sits on the end of a line: the point of the line, searched from its end, that
+ *  lies exactly `back` from the end (the middle of the head's base), on the segment from point `i` at share `t`, and
+ *  the direction from it to the end, so the head follows the curve. Undefined when the whole line is shorter. */
+export function headBase(line: readonly Point[], back: number): { i: number; t: number; at: Point; u: [number, number] } | undefined {
+  const n = line.length;
+  if (n < 2 || !(back > 0)) return undefined;
+  const end = line[n - 1]!;
+  for (let i = n - 2; i >= 0; i--) {
+    const a = line[i]!;
+    const dx = end.x - a.x, dy = end.y - a.y;
+    const dd = dx * dx + dy * dy;
+    if (dd < back * back) continue;
+    // On the segment a → b, b nearer than `back`: |end − (a + t (b − a))| = back, the root nearest a.
+    const b = line[i + 1]!;
+    const sx = b.x - a.x, sy = b.y - a.y;
+    const ss = sx * sx + sy * sy;
+    const ds = dx * sx + dy * sy;
+    const t = ss > 0 ? Math.max(0, Math.min(1, (ds - Math.sqrt(Math.max(0, ds * ds - ss * (dd - back * back)))) / ss)) : 0;
+    const at = { x: a.x + sx * t, y: a.y + sy * t };
+    const l = Math.hypot(end.x - at.x, end.y - at.y) || 1;
+    return { i, t, at, u: [(end.x - at.x) / l, (end.y - at.y) / l] };
   }
-  const dx = end.x - from.x, dy = end.y - from.y;
-  const len = Math.hypot(dx, dy);
-  return len < 0.5 ? undefined : [dx / len, dy / len];
+  return undefined;
+}
+
+/** `pts` ending at the arrow head's base `h` instead of the tip, so the line doesn't run on under the head (where a
+ *  see-through line and head would overlap darker, and the line's end would blunt the tip). Same number of points:
+ *  those past the base fold onto it, so segment indices (the crossing index, the lift's heights) still match. */
+export function cutAtHead<T>(pts: readonly T[], h: { i: number; t: number }, mix: (p: T, q: T, t: number) => T): T[] {
+  const out = pts.slice();
+  const base = mix(pts[h.i]!, pts[h.i + 1]!, h.t);
+  for (let j = h.i + 1; j < out.length; j++) out[j] = base;
+  return out;
+}
+
+/** Linear mix of two points. */
+export function mixPoint(p: Point, q: Point, t: number): Point {
+  return { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t };
 }
 
 /** The key of an edge in the stored routes (contract section 2): its two ends as in graph JSON, `from` first. */

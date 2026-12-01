@@ -1,7 +1,7 @@
 // Drawing the scene on canvas, and hit-testing against the same geometry.
 import type { Camera } from "./camera";
 import type { Point } from "./layout";
-import { attach, bends, endDirection, polyline, reversed, routeKey, spline, subSteps, trace, trim, visible as routeVisible, type Bends } from "./route";
+import { attach, bends, cutAtHead, headBase, mixPoint, polyline, reversed, routeKey, spline, subSteps, trace, trim, visible as routeVisible, type Bends } from "./route";
 import type { ModelNode } from "./model";
 import type { Scene } from "./scene";
 import { palettes, type Palette } from "./theme";
@@ -385,37 +385,36 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const [bx, by] = dir(pts[n - 2]!, pts[n - 1]!);
     const ra = sideA ? 0 : boxTo ? rimAlong(boxTo, ax, ay) : screenRadius(to, cam);
     const rb = sideB ? 0 : boxFrom ? rimAlong(boxFrom, bx, by) : screenRadius(from, cam);
-    const cutLine = trim(pts, ra, rb + 2);
+    // An arrow's tip on the outline (aim-fal.88: Anders found the heads badly drawn), at the outer edge of a border
+    // stroke up to 2 px wide; other ends stop short of it.
+    const arrow = look?.arrow && (via || Math.hypot(b.x - a.x, b.y - a.y) > 14) ? look.arrow : undefined;
+    const cutLine = trim(pts, ra, rb + (arrow ? 1 : 2));
     if (!cutLine) continue;
     const line = via?.length ? spline(cutLine, bendsFor(scene, e.from, e.to), sub) : cutLine;
     const lineWidth = look ? look.width : hot ? HOT_WIDTH : 1;
     if (lift) {
-      gatherLift(lifted, frame, line, hot, al, lineWidth, look?.arrow, over, e.to, e.from);
+      gatherLift(lifted, frame, line, hot, al, lineWidth, arrow, over, e.to, e.from);
       continue;
     }
     const key = `${blocks ? 1 : 0}|${hot ? 1 : 0}|${al}`;
     let g = groups.get(key);
     if (!g) groups.set(key, (g = { blocks, hot, alpha: al, width: lineWidth, lines: [], arrows: [] }));
     const dimmed = !!(from.dim || to.dim);
+    // The head along the end of the curve, its base on the line an arrow length back from the tip; the line stops
+    // there. As before for a straight edge (centres more than 14 apart); a routed one gets its arrow whatever its last
+    // leg.
+    const head = arrow && headBase(line, arrow[0]);
     g.lines.push({
       key: `${e.type}|${routeKey(e.from, e.to)}`,
-      line,
+      line: head ? cutAtHead(line, head, mixPoint) : line,
       rank: edgeRank(hot, dimmed, blocks ? 3 : 1),
       width: lineWidth,
       a: e.to,
       b: e.from,
-      keepEnd: look?.arrow ? look.arrow[0] + 2 : 0,
+      keepEnd: head ? 2 : 0,
       sub: via?.length ? sub : 1,
     });
-    // Along the end of the curve: from the point an arrow length back, so the head follows the bend.
-    const end = line[line.length - 1]!;
-    const u = look?.arrow && endDirection(line, look.arrow[0]);
-    // As before for a straight edge (centres more than 14 apart); a routed one gets its arrow whatever its last leg.
-    if (look?.arrow && u && (via || Math.hypot(b.x - a.x, b.y - a.y) > 14)) {
-      const [ux, uy] = u, ex = end.x, ey = end.y;
-      const [l, w] = look.arrow;
-      g.arrows.push(ex, ey, ex - ux * l - uy * w, ey - uy * l + ux * w, ex - ux * l + uy * w, ey - uy * l - ux * w);
-    }
+    if (head) pushHead(g.arrows, line[line.length - 1]!, head.u, arrow!);
   }
   // Where edges cross, the lower breaks around the upper; an edge breaks around a box it runs through (aim-fal.58).
   const all = [...spokeGroups.flatMap((g) => g.strokes), ...[...groups.values()].flatMap((g) => g.lines)];
@@ -744,8 +743,18 @@ function gatherLift(
   b: string,
 ): void {
   // A routed line comes as its curve on the plane already (aim-fal.82.1).
-  const r = riseLine(line, frame);
-  if (!r) return;
+  const risen = riseLine(line, frame);
+  if (!risen) return;
+  // The head along the end of the lifted curve; the line and its shadow stop at its base.
+  const tip = risen.pts[risen.pts.length - 1]!;
+  const head = arrow && headBase(risen.pts, arrow[0]);
+  const r = head
+    ? {
+        pts: cutAtHead(risen.pts, head, mixPoint),
+        u: cutAtHead(risen.u, head, (p, q, t) => p + (q - p) * t),
+        shadow: cutAtHead(risen.shadow, head, mixPoint),
+      }
+    : risen;
   const key = `${hot ? 1 : 0}|${al}`;
   let g = lifted.get(key);
   if (!g) {
@@ -767,20 +776,15 @@ function gatherLift(
     );
   else riseRuns(r.pts, r.u, (run, level) => group.runs[level]!.push(run));
   if (RISE.shadow > 0) riseRuns(r.shadow, r.u, (run, level) => group.shadows[level]!.push(run));
-  if (!arrow) return;
-  // Along the curve: from the point an arrow length back from the end, so the head follows the bend.
-  const [l, w] = arrow;
-  const end = r.pts[r.pts.length - 1]!;
-  let back = r.pts[r.pts.length - 2]!;
-  for (let i = r.pts.length - 2; i >= 0; i--) {
-    back = r.pts[i]!;
-    if (Math.hypot(end.x - back.x, end.y - back.y) >= l) break;
-  }
-  const dx = end.x - back.x, dy = end.y - back.y;
-  const len = Math.hypot(dx, dy);
-  if (len < 0.5) return;
-  const ux = dx / len, uy = dy / len;
-  g.arrows.push(end.x, end.y, end.x - ux * l - uy * w, end.y - uy * l + ux * w, end.x - ux * l + uy * w, end.y - uy * l - ux * w);
+  if (head) pushHead(g.arrows, tip, head.u, arrow!);
+}
+
+/** An arrow head `[length, half width]` into `arrows`: its tip at `tip`, pointing along `u`, the middle of its base one
+ *  length back on the line, where the line stops (headBase, cutAtHead). */
+function pushHead(arrows: number[], tip: Point, u: [number, number], [l, half]: [number, number]): void {
+  const [ux, uy] = u;
+  const bx = tip.x - ux * l, by = tip.y - uy * l;
+  arrows.push(tip.x, tip.y, bx - uy * half, by + ux * half, bx + uy * half, by - ux * half);
 }
 
 /** Traces runs of polylines into the current path. */
@@ -852,7 +856,8 @@ function drawLifted(ctx: CanvasRenderingContext2D, pal: Palette, lifted: Map<str
       }
     });
     if (g.arrows.length) {
-      ctx.globalAlpha = g.alpha;
+      // As strong as the line at the surface, where it meets the head.
+      ctx.globalAlpha = Math.min(1, g.alpha * (1 + RISE.bright * riseLevelHeight(0)));
       ctx.fillStyle = color;
       ctx.beginPath();
       for (let k = 0; k < g.arrows.length; k += 6) {
