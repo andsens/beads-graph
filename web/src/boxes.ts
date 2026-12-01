@@ -1,8 +1,8 @@
 // Work nodes as boxes with the title inside (aim-fal.25): tasks, features and epics are drawn as rounded rectangles
 // of a fixed width per type, the title wrapped onto up to three lines inside; decisions are diamonds. A box keeps its
-// true size at every zoom (Anders on aim-fal.25, 2026-11-30); only its content simplifies: zoomed out it keeps its
-// title, small and no longer readable, for one zoom step past readable size, then drops it, and further out it is drawn
-// as a plain filled rectangle (render.ts). The core wraps titles with the same width table and the same rule
+// true size at every zoom (Anders on aim-fal.25, 2026-11-30); only its content simplifies: zoomed out its title shrinks
+// with it, at true scale, past readable size down to the plain step (Anders, 2026-12-01: "Mush is the point (kind
+// of)"), and further out it is drawn as a plain filled rectangle (render.ts). The core wraps titles with the same width table and the same rule
 // (src/boxes.rs), so its overlap checks and placement see the boxes drawn here.
 import type { ModelNode } from "./model";
 import metrics from "./box-metrics.json" with { type: "json" };
@@ -18,9 +18,9 @@ const PAD_Y = 3.5;
 const MAX_LINES = 3;
 /** A done box is drawn this much smaller. */
 const DONE_SCALE = 0.9;
-/** Below this screen size of the title font, a box drops its text. Text is readable down to about 6 px;
- *  for one zoom step past that (the zoom keys and buttons go by 0.8) the real title stays, drawn small, so the box
- *  still reads as text. */
+/** Below this screen size the title no longer reads, and labels treat the box as empty (render.ts). Text is readable
+ *  down to about 6 px; one zoom step past that (the zoom keys and buttons go by 0.8) still counts. The title stays in
+ *  the box below it, at true scale, until boxes turn plain (boxPlain). */
 const TEXT_MIN_PX = 6 * 0.8;
 
 export interface Box {
@@ -32,6 +32,8 @@ export interface Box {
   fontPx?: number;
   /** The width a line may take on screen, in CSS pixels. */
   maxW?: number;
+  /** The lines are drawn at true scale, too small to read (below TEXT_MIN_PX): labels go by the box as by an empty one. */
+  small?: boolean;
   /** A collapsed idea (aim-fal.55): the side of its icon on screen, on the left; the title lines go right of it. */
   icon?: number;
 }
@@ -123,7 +125,7 @@ export function boxIsBig(m: ModelNode): boolean {
   return !m.faded && m.sun;
 }
 
-/** Whether a box holds its title at zoom `k`; below this step boxes are empty. */
+/** Whether a box's title reads at zoom `k`; below this step it is drawn smaller than reads, until boxes turn plain. */
 export function boxTextShows(k: number): boolean {
   return FONT * k >= TEXT_MIN_PX;
 }
@@ -138,22 +140,32 @@ export function boxPlain(k: number): boolean {
   return ONE_LINE_HALF * k < PLAIN_PX;
 }
 
-/** A box on screen at zoom `k`: its true size at every zoom, with the title while the text is at least TEXT_MIN_PX. */
+/** Whether a box holds its title at zoom `k`: readable or not, down to the plain step. */
+export function boxHoldsText(k: number): boolean {
+  return !boxPlain(k);
+}
+
+/** The title fields of a box at zoom `k` (scaled by `s` for a done box): none once boxes turn plain. */
+function title(lines: string[], k: number, s: number, inner: number): Partial<Box> {
+  if (!boxHoldsText(k)) return {};
+  const t = { lines, fontPx: FONT * k * s, maxW: inner * k * s };
+  return boxTextShows(k) ? t : { ...t, small: true };
+}
+
+/** A box on screen at zoom `k`: its true size at every zoom, with the title, at true scale, until boxes turn plain. */
 export function boxAt(m: ModelNode, k: number): Box {
   if (m.collapsed) {
     const { w, h } = m.collapsed;
     const lines = wrap(m.node.title, COLLAPSED_TEXT, true);
-    // Its icon shows at every zoom, so the node stays recognisable; the title only where it reads.
-    const b: Box = { hw: (w / 2) * k, hh: (h / 2) * k, icon: COLLAPSED_ICON * k };
-    return boxTextShows(k) ? { ...b, lines, fontPx: FONT * k, maxW: COLLAPSED_TEXT * k } : b;
+    // Its icon shows at every zoom, so the node stays recognisable; the title as in other boxes.
+    return { hw: (w / 2) * k, hh: (h / 2) * k, icon: COLLAPSED_ICON * k, ...title(lines, k, 1, COLLAPSED_TEXT) };
   }
   const w = width(m);
   const inner = w - 2 * PAD_X;
   const lines = wrap(m.node.title, inner, m.sun);
   const h = 2 * PAD_Y + Math.max(1, lines.length) * LINE;
   const done = m.visual === "done" ? DONE_SCALE : 1;
-  const b: Box = { hw: (w / 2) * k * done, hh: (h / 2) * k * done };
-  return boxTextShows(k) ? { ...b, lines, fontPx: FONT * k * done, maxW: inner * k * done } : b;
+  return { hw: (w / 2) * k * done, hh: (h / 2) * k * done, ...title(lines, k, done, inner) };
 }
 
 /** Line height of the title inside, in pixels at font size `px`. */

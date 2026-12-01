@@ -17,9 +17,17 @@ test("a box has its true size at every zoom", () => {
   }
 });
 
-test("content goes in steps: title, then empty, then plain", () => {
+test("content goes in steps: title, then the title at true scale, then plain", () => {
   const m = node("task", "Upload retries");
-  assert.ok(boxAt(m, 1).lines && boxTextShows(1) && !boxPlain(1));
-  assert.ok(!boxAt(m, 0.5).lines && !boxTextShows(0.5) && !boxPlain(0.5));
-  assert.ok(boxPlain(0.25));
+  const near = boxAt(m, 1);
+  assert.ok(near.lines && !near.small && boxTextShows(1) && !boxPlain(1));
+  // Past readable size the title stays at true scale (Anders, 2026-12-01), marked small so labels treat the box as empty.
+  for (const k of [0.6, 0.5344, 0.4, 0.35]) {
+    const b = boxAt(m, k);
+    assert.ok(b.lines && b.small && !boxTextShows(k) && !boxPlain(k), `at ${k}`);
+    assert.ok(Math.abs(b.fontPx! - near.fontPx! * k) < 1e-9 && Math.abs(b.maxW! - near.maxW! * k) < 1e-9, `true scale at ${k}`);
+    assert.deepEqual(b.lines, near.lines);
+  }
+  const plain = boxAt(m, 0.3);
+  assert.ok(boxPlain(0.3) && !plain.lines && !plain.small);
 });

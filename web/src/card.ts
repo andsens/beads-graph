@@ -188,7 +188,7 @@ export class Card {
     const flip = left + w > cam.width - MARGIN && p.x - r - leftGap - w >= MARGIN;
     if (flip) left = p.x - r - leftGap - w;
     left = Math.max(MARGIN, Math.min(left, cam.width - w - MARGIN));
-    const row = nb?.lines ? { top: nb.hh + LABEL_CLEAR, bottom: nb.hh + 14 } : labelRow(nb ? nb.hh : r, hasBigLabel(m));
+    const row = nb?.lines && !nb.small ? { top: nb.hh + LABEL_CLEAR, bottom: nb.hh + 14 } : labelRow(nb ? nb.hh : r, hasBigLabel(m));
     let top = p.y + row.top - LABEL_CLEAR - h;
     if (top < MARGIN) top = p.y + row.bottom + LABEL_CLEAR;
     top = Math.max(MARGIN, Math.min(top, cam.height - h - MARGIN));

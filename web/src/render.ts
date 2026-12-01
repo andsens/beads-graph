@@ -1918,8 +1918,12 @@ function drawBoxTitle(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, box
   ctx.textBaseline = "middle";
   ctx.fillStyle = muted ? pal.textMuted : pal.text;
   // The lines come from the shared width table (boxes.ts); where the browser's font runs wider, a line is set a little
-  // smaller to stay inside the box.
-  lines.forEach((t, i) => {
+  // smaller to stay inside the box. A title too small to read is only squeezed to the box by fillText, with no measuring:
+  // zoomed out many boxes hold one, and every zoom step would measure them all at a new size.
+  if (box.small) {
+    ctx.font = font;
+    lines.forEach((t, i) => ctx.fillText(t, c.x, y0 + i * lh, box.maxW));
+  } else lines.forEach((t, i) => {
     const w = textWidth(ctx, font, t);
     ctx.font = box.maxW && w > box.maxW ? boxFont((px * box.maxW) / w, boxIsBig(m)) : font;
     ctx.fillText(t, c.x, y0 + i * lh);
@@ -1999,8 +2003,10 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
     if (m.dim && m.node.id !== st.selected) continue;
     const c = scr.get(id)!;
     if (c.x < -200 || c.y < -50 || c.x > cam.width + 200 || c.y > cam.height + 50) continue;
-    // A box with its title inside needs no label but its ID when focused; an empty one may get its label below.
-    if (screenBox(m, cam)?.lines && !isFocused(st, id)) continue;
+    // A box with its title inside needs no label but its ID when focused; an empty one, or one whose title is too small
+    // to read, may get its label below.
+    const ib = screenBox(m, cam);
+    if (ib?.lines && !ib.small && !isFocused(st, id)) continue;
     const pri = labelPriority(m, st);
     const r = nodeRadius(m) * cam.k;
     // Level of detail: the closer you zoom, the more labels show.
@@ -2036,7 +2042,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
     const big = pri === 1;
     const font = `${big ? "600 13px" : m.satelliteOf ? "10.5px" : "11.5px"} system-ui, sans-serif`;
     const max = big ? 40 : 32;
-    const text = nb?.lines ? "" : m.node.title.length > max ? m.node.title.slice(0, max - 1).trimEnd() + "…" : m.node.title;
+    const text = nb?.lines && !nb.small ? "" : m.node.title.length > max ? m.node.title.slice(0, max - 1).trimEnd() + "…" : m.node.title;
     const w = text ? textWidth(ctx, font, text) : 0;
     // The selected or hovered node gets its ID to the right, as in the session tabs; the title stays put (aim-fal.35).
     const suffix = focus ? (text ? ` (${m.node.id})` : m.node.id) : "";

@@ -169,10 +169,10 @@ nodes, open a system ("Its system alone" in the details) or go back to "Everythi
 Nodes are boxes (aim-fal.25): tasks, features and epics have a fixed width per type (`src/boxes.ts`), with the title
 wrapped inside on up to three lines and cut after that; decisions are diamonds. Titles wrap by the character widths
 in `src/box-metrics.json`, which the core shares (`src/boxes.rs`), so its overlap checks see the boxes drawn here.
-Zoomed out below a 6 px title font, a box keeps its size and its title for one more zoom step (to 4.8 px), the title
-drawn small and no longer readable, so it still reads as text; further out it drops the title, and further still
-(below zoom 0.34, where a box of one line is 5 px tall) every box is a plain filled rectangle. A box keeps its true size at every zoom, so edges, rings
-and the selection meet it where the core places it. Past the text step only what is active right now gets its title as a label below: a node with a running or waiting session, an
+Zoomed out, a box keeps its size and its title, which shrinks with it at true scale: past one zoom step below a 6 px
+font (4.8 px) it no longer reads, but the box still reads as text (Anders, 2026-12-01: "Mush is the point (kind of)").
+Below zoom 0.34, where a box of one line is 5 px tall, every box is a plain filled rectangle. A box keeps its true size at every zoom, so edges, rings
+and the selection meet it where the core places it. Past the 4.8 px step only what is active right now gets its title as a label below: a node with a running or waiting session, an
 open decision (not a deferred or closed one), and the selected or hovered node (base titles and collapsed ideas as
 before). Where labels collide, a waiting session beats a running one, which beats an open decision.
 
