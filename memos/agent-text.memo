@@ -83,6 +83,18 @@ A new idea (an issue with no parent) gets a project icon, drawn on its base in
 the graph. If you filed one and have the beads-graph MCP tools, draw its icon
 with graph_icon_set, following that tool's description; without those tools,
 leave it.
+-- filing-model/pragmas --
+filter=beads-graph.text=filing-issues
+-- filing-model/instructions --
+## Model and effort
+
+When you file an issue someone will build, record the model and effort you'd
+pick for it, so a session started from the graph begins on them:
+
+`br update <id> --agent-context '{"suggest": {"model": "<provider/model>", "effort": "<effort>"}}'`
+
+Keep any other keys in agent_context. Leave it out for ideas and decisions to
+talk through, and when unsure.
 -- filing-example/pragmas --
 filter=beads-graph.text=filing-issues
 -- filing-example/instructions --

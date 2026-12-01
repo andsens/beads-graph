@@ -51,6 +51,16 @@ beside its parent and its placers lay it out. If the session gave you layout
 tools and asked you to place what you file, follow the guidance those tools
 come with.
 
+## Model and effort
+
+When you file an issue someone will build, record the model and effort you'd
+pick for it, so a session started from the graph begins on them:
+
+`br update <id> --agent-context '{"suggest": {"model": "<provider/model>", "effort": "<effort>"}}'`
+
+Keep any other keys in agent_context. Leave it out for ideas and decisions to
+talk through, and when unsure.
+
 ## Example
 
 ```sh

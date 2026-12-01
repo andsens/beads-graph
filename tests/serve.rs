@@ -888,7 +888,7 @@ async fn mcp_handshake() {
         .unwrap()
         .chars()
         .count();
-    assert!(n <= 3072, "instructions of {n} characters");
+    assert!(n <= 3200, "instructions of {n} characters");
 
     let v = mcp(&app, "nope", serde_json::json!({})).await;
     assert_eq!(v["error"]["code"], -32601);

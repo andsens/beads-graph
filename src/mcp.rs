@@ -61,6 +61,8 @@ Keep the layout a project has and place new nodes into its scheme. Re-lay out th
 go in without overlaps or long edges, or when the scheme no longer matches how the work is grouped. Where \
 possible, re-lay out only the smallest section that makes it work.\n\
 \n\
+Filing issues: follow the filing-issues skill.\n\
+\n\
 Standing rules and steering. A placer's prompt may carry standing rules (the user's arranging preferences in free \
 text: groupings, neighbours, edges, schemes per project, spacing) and, for a rearrangement, steering. Both win over the \
 scheme catalogue (layout_metrics) and over the threshold for re-laying out above, within the scope and level of the \
