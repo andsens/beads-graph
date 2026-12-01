@@ -820,59 +820,118 @@ function drawLiftShadows(ctx: CanvasRenderingContext2D, pal: Palette, lifted: Ma
   ctx.lineJoin = "miter";
 }
 
-/** The lifted edges: each height level a little wider and stronger than the one below, then the arrow heads. */
+/** The layer the lifted edges draw into (aim-fal.88), the size of the canvas; made when first needed. */
+let liftLayer: HTMLCanvasElement | undefined;
+
+/** The lifted edges: each height level a little wider and stronger than the one below, then the arrow heads.
+ *  A line is many pieces (height levels, fade steps over boxes, the head) meeting end to end. Drawn straight onto the
+ *  canvas, each seam showed: round ends overlap into a brighter dot where the line is see-through (as the rest colour
+ *  always is), butt ends leave a darker notch, as their edge pixels each cover only part. So the pieces of one colour
+ *  go into a layer as a mask, added up ("lighter"): at a seam the two parts add up to the whole pixel, as along one
+ *  stroke. The mask then takes the colour and goes onto the canvas; the rest colour first, the emphasis over it. */
 function drawLifted(ctx: CanvasRenderingContext2D, pal: Palette, lifted: Map<string, LiftGroup>): void {
   if (!lifted.size) return;
-  ctx.setLineDash([]);
-  ctx.lineJoin = "round";
-  for (const g of lifted.values()) {
-    const color = g.hot ? pal.edgeBlocks : pal.edgeBlocksRest;
-    ctx.strokeStyle = color;
+  const canvas = ctx.canvas;
+  const layer = (liftLayer ??= document.createElement("canvas"));
+  if (layer.width !== canvas.width || layer.height !== canvas.height) {
+    layer.width = canvas.width;
+    layer.height = canvas.height;
+  }
+  const l = layer.getContext("2d")!;
+  const m = ctx.getTransform();
+  for (const hot of [false, true]) {
+    const groups = [...lifted.values()].filter((g) => g.hot === hot);
+    if (!groups.length) continue;
+    // Only the part of the layer the lines cover is cleared and copied: the bounds of their points, grown by the
+    // widest line, in canvas pixels.
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, wide = 0;
+    const grow = (x: number, y: number) => {
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    };
+    for (const g of groups) {
+      wide = Math.max(wide, g.width * (1 + RISE.grow));
+      for (const level of g.runs) for (const d of level) for (const p of d) grow(p.x, p.y);
+      for (const step of g.faint) for (const level of step ?? []) for (const d of level) for (const p of d) grow(p.x, p.y);
+      for (let k = 0; k < g.arrows.length; k += 2) grow(g.arrows[k]!, g.arrows[k + 1]!);
+    }
+    const px0 = Math.max(0, Math.floor((x0 - wide) * m.a + m.e)), py0 = Math.max(0, Math.floor((y0 - wide) * m.d + m.f));
+    const px1 = Math.min(layer.width, Math.ceil((x1 + wide) * m.a + m.e)), py1 = Math.min(layer.height, Math.ceil((y1 + wide) * m.d + m.f));
+    if (px1 <= px0 || py1 <= py0) continue;
+    const w = px1 - px0, h = py1 - py0;
+    l.setTransform(1, 0, 0, 1, 0, 0);
+    l.globalCompositeOperation = "source-over";
+    l.clearRect(px0, py0, w, h);
+    l.setTransform(m);
+    l.globalCompositeOperation = "lighter";
+    l.strokeStyle = l.fillStyle = "#fff";
+    l.lineJoin = "round";
+    l.lineCap = "butt";
+    for (const g of groups) liftMask(l, g);
+    // The mask takes the colour, then goes onto the canvas at the colour's own opacity ("source-atop" keeps to the
+    // rectangle, where "source-in" would make the browser composite the whole layer).
+    const [rgb, see] = splitAlpha(hot ? pal.edgeBlocks : pal.edgeBlocksRest);
+    l.setTransform(1, 0, 0, 1, 0, 0);
+    l.globalCompositeOperation = "source-atop";
+    l.globalAlpha = 1;
+    l.fillStyle = rgb;
+    l.fillRect(px0, py0, w, h);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = see;
+    ctx.drawImage(layer, px0, py0, w, h, px0, py0, w, h);
+    ctx.restore();
+  }
+  l.globalCompositeOperation = "source-over";
+}
+
+/** A palette colour as its opaque colour and its opacity: `rgba(r,g,b,a)` as `rgb(r,g,b)` and a, any other as itself
+ *  and 1. */
+function splitAlpha(color: string): [string, number] {
+  const m = /^rgba\(\s*([^,]+),\s*([^,]+),\s*([^,]+),\s*([\d.]+)\s*\)$/.exec(color);
+  return m ? [`rgb(${m[1]},${m[2]},${m[3]})`, Number(m[4])] : [color, 1];
+}
+
+/** One group of lifted edges into the mask of drawLifted, each piece at its opacity. */
+function liftMask(l: CanvasRenderingContext2D, g: LiftGroup): void {
+  for (let level = 0; level < RISE_LEVELS; level++) {
+    const runs = g.runs[level]!;
+    if (!runs.length) continue;
+    const u = riseLevelHeight(level);
+    l.globalAlpha = Math.min(1, g.alpha * (1 + RISE.bright * u));
+    l.lineWidth = g.width * (1 + RISE.grow * u);
+    l.beginPath();
+    traceRuns(l, runs);
+    l.stroke();
+  }
+  // Over a box, fading in steps (aim-fal.88).
+  g.faint.forEach((byLevel, step) => {
+    const share = overBoxShare(step);
     for (let level = 0; level < RISE_LEVELS; level++) {
-      const runs = g.runs[level]!;
+      const runs = byLevel[level]!;
       if (!runs.length) continue;
       const u = riseLevelHeight(level);
-      ctx.globalAlpha = Math.min(1, g.alpha * (1 + RISE.bright * u));
-      ctx.lineWidth = g.width * (1 + RISE.grow * u);
-      // Opaque, round ends hide the seams where two levels meet; see-through, they would overlap darker there.
-      ctx.lineCap = ctx.globalAlpha > 0.999 ? "round" : "butt";
-      ctx.beginPath();
-      traceRuns(ctx, runs);
-      ctx.stroke();
+      l.globalAlpha = Math.min(1, g.alpha * (1 + RISE.bright * u)) * share;
+      l.lineWidth = g.width * (1 + RISE.grow * u);
+      l.beginPath();
+      traceRuns(l, runs);
+      l.stroke();
     }
-    // Over a box, fading in steps (aim-fal.88): butt ends, so the pieces meet without overlapping darker.
-    ctx.lineCap = "butt";
-    g.faint.forEach((byLevel, step) => {
-      const share = overBoxShare(step);
-      for (let level = 0; level < RISE_LEVELS; level++) {
-        const runs = byLevel[level]!;
-        if (!runs.length) continue;
-        const u = riseLevelHeight(level);
-        ctx.globalAlpha = Math.min(1, g.alpha * (1 + RISE.bright * u)) * share;
-        ctx.lineWidth = g.width * (1 + RISE.grow * u);
-        ctx.beginPath();
-        traceRuns(ctx, runs);
-        ctx.stroke();
-      }
-    });
-    if (g.arrows.length) {
-      // As strong as the line at the surface, where it meets the head.
-      ctx.globalAlpha = Math.min(1, g.alpha * (1 + RISE.bright * riseLevelHeight(0)));
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      for (let k = 0; k < g.arrows.length; k += 6) {
-        ctx.moveTo(g.arrows[k]!, g.arrows[k + 1]!);
-        ctx.lineTo(g.arrows[k + 2]!, g.arrows[k + 3]!);
-        ctx.lineTo(g.arrows[k + 4]!, g.arrows[k + 5]!);
-        ctx.closePath();
-      }
-      ctx.fill();
+  });
+  if (g.arrows.length) {
+    // As strong as the line at the surface, where it meets the head.
+    l.globalAlpha = Math.min(1, g.alpha * (1 + RISE.bright * riseLevelHeight(0)));
+    l.beginPath();
+    for (let k = 0; k < g.arrows.length; k += 6) {
+      l.moveTo(g.arrows[k]!, g.arrows[k + 1]!);
+      l.lineTo(g.arrows[k + 2]!, g.arrows[k + 3]!);
+      l.lineTo(g.arrows[k + 4]!, g.arrows[k + 5]!);
+      l.closePath();
     }
+    l.fill();
   }
-  ctx.globalAlpha = 1;
-  ctx.lineWidth = 1;
-  ctx.lineCap = "butt";
-  ctx.lineJoin = "miter";
 }
 
 /** How strong a lifted edge shows where it passes over the text of a box (aim-fal.88), as a share of its opacity
