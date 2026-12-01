@@ -187,7 +187,13 @@ pub trait Tracker {
     /// Answers an open decision (Anders, on aim-fal.53): the text as a comment by the user's actor (aim-fal.75),
     /// then the [`OPEN_DECISION`] label off. Refuses an issue that isn't a decision or carries no such label.
     fn answer_decision(&self, id: &str, text: &str) -> anyhow::Result<Comment>;
+    /// Puts the [`ARCHIVED`] label on each of `ids` (`archived`) or takes it off, as the user (aim-fal.83.1); IDs that
+    /// already are that way stay as they are.
+    fn set_archived(&self, ids: &[String], archived: bool) -> anyhow::Result<()>;
 }
+
+/// The label of an archived issue (aim-fal.83.1): the main graph leaves it out, the archive lists it.
+pub const ARCHIVED: &str = "archived";
 
 /// The label of a decision that waits on someone (contract section 1).
 pub const OPEN_DECISION: &str = "open-decision";
@@ -197,7 +203,57 @@ pub fn repo_label(repo: &str) -> String {
     format!("repo:{}", repo.replace('/', "--"))
 }
 
+impl Node {
+    /// Carries the [`ARCHIVED`] label
+    pub fn archived(&self) -> bool {
+        self.labels.iter().any(|l| l == ARCHIVED)
+    }
+}
+
 impl Graph {
+    /// The graph without its archived issues and the edges that touch them (aim-fal.83.1): what the view, placement,
+    /// locks and the layout tools see.
+    pub fn live(self) -> Graph {
+        self.keep(|n| !n.archived())
+    }
+
+    /// Only the archived issues and the edges between them (aim-fal.83.1).
+    pub fn archive(self) -> Graph {
+        self.keep(Node::archived)
+    }
+
+    fn keep(self, f: impl Fn(&Node) -> bool) -> Graph {
+        let nodes: Vec<Node> = self.nodes.into_iter().filter(|n| f(n)).collect();
+        let ids: HashSet<&str> = nodes.iter().map(|n| n.id.as_str()).collect();
+        let edges = self
+            .edges
+            .into_iter()
+            .filter(|e| ids.contains(e.from.as_str()) && ids.contains(e.to.as_str()))
+            .collect();
+        Graph { nodes, edges }
+    }
+
+    /// `id` and every issue below it by parent, `id` first, each once.
+    pub fn subtree(&self, id: &str) -> Vec<String> {
+        let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
+        for n in &self.nodes {
+            if let Some(p) = &n.parent {
+                children.entry(p.as_str()).or_default().push(&n.id);
+            }
+        }
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        let mut stack = vec![id];
+        while let Some(id) = stack.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            out.push(id.to_string());
+            stack.extend(children.get(id).into_iter().flatten().rev());
+        }
+        out
+    }
+
     /// The part of the graph that belongs to one repository: the nodes labelled with it, the descendants of those
     /// that carry no repository label of their own, and the ancestors of all of them for context.
     pub fn for_repo(&self, repo: &str) -> Graph {
@@ -328,6 +384,29 @@ mod tests {
         ids.sort();
         assert_eq!(ids, ["a", "a.1", "epic", "root"]);
         assert_eq!(sub.edges.len(), 1);
+    }
+
+    #[test]
+    fn live_and_archive_split_nodes_and_edges() {
+        let g = Graph {
+            nodes: vec![
+                node("epic", None, &[ARCHIVED]),
+                node("a", Some("epic"), &[ARCHIVED]),
+                node("b", None, &[]),
+            ],
+            edges: vec![
+                Edge { from: "a".into(), to: "epic".into(), kind: "parent-child".into() },
+                Edge { from: "b".into(), to: "a".into(), kind: "blocks".into() },
+            ],
+        };
+        let live = g.clone().live();
+        assert_eq!(live.nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ["b"]);
+        assert!(live.edges.is_empty());
+        let archive = g.clone().archive();
+        assert_eq!(archive.nodes.len(), 2);
+        assert_eq!(archive.edges.len(), 1);
+        assert_eq!(g.subtree("epic"), ["epic", "a"]);
+        assert_eq!(g.subtree("b"), ["b"]);
     }
 
     #[test]

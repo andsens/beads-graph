@@ -126,6 +126,22 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
 }
 #search:focus { width: 260px; outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: -1px; }
 #search::placeholder { color: var(--muted); }
+/* The archive (aim-fal.83.1): the toggle beside the search, and the bar of the clean view of one archived epic. */
+#archive-toggle {
+  margin-left: 6px; color: var(--muted); background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: var(--shadow); padding: 4px 10px;
+}
+#archive-toggle[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+#search-box.archive #search { border-color: var(--accent); }
+#archive-bar {
+  position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 8px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); padding: 4px 6px 4px 12px;
+  max-width: calc(100vw - 560px);
+}
+#archive-bar[hidden] { display: none; }
+#archive-bar .what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+#archive-bar #archive-title { color: var(--text); font-weight: 600; }
+#archive-bar button { flex: none; }
 #search-results {
   position: absolute; top: calc(100% + 6px); left: 0; width: min(440px, calc(100vw - 20px)); margin: 0; padding: 4px;
   list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); z-index: 6;

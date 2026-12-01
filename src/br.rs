@@ -23,7 +23,7 @@ use beads_rust::storage::{
 };
 
 use crate::tracker::{
-    Comment, Edge, Graph, NewIssue, Node, Suggest, OPEN_DECISION, StatusOptions,
+    ARCHIVED, Comment, Edge, Graph, NewIssue, Node, Suggest, OPEN_DECISION, StatusOptions,
     Tracker,
 };
 
@@ -600,6 +600,32 @@ impl Tracker for BrTracker {
                     .remove_label(id, OPEN_DECISION, actor)
                     .with_context(|| format!("the answer is on {id}, but the {OPEN_DECISION} label stayed"))?;
                 Ok(Comment::from_tracker(c.author, c.body, c.created_at.to_rfc3339()))
+            })
+        })
+    }
+
+    /// br's label writes, as the user, in one connection and one flush; a deleted or unknown issue refuses them all
+    /// before any is written.
+    fn set_archived(&self, ids: &[String], archived: bool) -> Result<()> {
+        on_big_stack(|| {
+            self.mutate_as_user(|res, actor, _| {
+                let storage = &mut res.storage;
+                for id in ids {
+                    require_issue(storage, id)?;
+                }
+                for id in ids {
+                    let has = storage.get_labels(id)?.iter().any(|l| l == ARCHIVED);
+                    if has == archived {
+                        continue;
+                    }
+                    storage.set_pending_event_attribution(attribution());
+                    if archived {
+                        storage.add_label(id, ARCHIVED, actor)?;
+                    } else {
+                        storage.remove_label(id, ARCHIVED, actor)?;
+                    }
+                }
+                Ok(())
             })
         })
     }

@@ -2821,3 +2821,88 @@ async fn rename_and_state_by_hand_through_br() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(node(&graph().await, &a)["status"], "open");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn archive_takes_the_subtree_off_the_graph_and_back() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let epic = create(t, "epic", |_| {});
+    let a = create(t, "a", |i| i.parent = Some(epic.clone()));
+    let b = create(t, "b", |i| i.parent = Some(epic.clone()));
+    let other = create(t, "other", |_| {});
+    t.add_edge(&other, &a, Some("related")).unwrap();
+    t.close(&a, "done").unwrap();
+    let app = app(&ws);
+    let mut positions = serde_json::Map::new();
+    for (id, x, y) in [(&epic, 0.0, 0.0), (&a, 100.0, 0.0), (&b, 200.0, 0.0), (&other, 0.0, 500.0)] {
+        positions.insert(id.clone(), serde_json::json!({"x": x, "y": y, "pinned": true}));
+    }
+    let layout = serde_json::json!({ "positions": positions });
+    assert_eq!(put_json(&app, "/api/layout", &layout.to_string()).await, StatusCode::NO_CONTENT);
+    let ids = |body: &[u8], key: &str| -> Vec<String> {
+        let v: serde_json::Value = serde_json::from_slice(body).unwrap();
+        let mut ids: Vec<String> = v[key]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n.get("id").unwrap_or(n).as_str().unwrap().to_string())
+            .collect();
+        ids.sort();
+        ids
+    };
+    let mut tree = vec![epic.clone(), a.clone(), b.clone()];
+    tree.sort();
+
+    let (status, _) = post_json(&app, "/api/archive", serde_json::json!({"id": "t-nope"})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // a dry run says what it would take, and which of it is still open
+    let (status, body) =
+        post_json(&app, "/api/archive", serde_json::json!({"id": epic, "dryRun": true})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(ids(&body, "ids"), tree);
+    let mut open = vec![epic.clone(), b.clone()];
+    open.sort();
+    assert_eq!(ids(&body, "open"), open);
+    let (_, body) = get(&app, "/api/archive").await;
+    assert!(ids(&body, "nodes").is_empty(), "a dry run wrote");
+
+    let (status, _) = post_json(&app, "/api/archive", serde_json::json!({"id": epic})).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, body) = get(&app, "/api/graph").await;
+    assert_eq!(ids(&body, "nodes"), [other.clone()]);
+    let g: Graph = serde_json::from_slice(&body).unwrap();
+    assert!(g.edges.is_empty(), "an edge to an archived issue stayed");
+    let (_, body) = get(&app, "/api/archive").await;
+    assert_eq!(ids(&body, "nodes"), tree);
+    let archive: Graph = serde_json::from_slice(&body).unwrap();
+    assert_eq!(archive.edges.len(), 2, "the parent edges inside the archive");
+    // the side panel still reads an archived issue
+    let (status, _) = get(&app, &format!("/api/comments?id={a}")).await;
+    assert_eq!(status, StatusCode::OK);
+    // archived issues keep their positions
+    let (_, body) = get(&app, "/api/layout").await;
+    let stored: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(stored["positions"][&b]["x"], 200.0);
+
+    let (status, _) = post_json(
+        &app,
+        "/api/archive",
+        serde_json::json!({"id": epic, "archived": false}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, body) = get(&app, "/api/graph").await;
+    let mut all = tree.clone();
+    all.push(other.clone());
+    all.sort();
+    assert_eq!(ids(&body, "nodes"), all);
+    assert!(t.graph().unwrap().nodes.iter().all(|n| !n.archived()));
+    // back without their old positions: placed again like new issues (beside the parent, auto), the rest untouched
+    let (_, body) = get(&app, "/api/layout").await;
+    let stored: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    for id in &tree {
+        let p = &stored["positions"][id];
+        assert!(p.is_null() || p["auto"] == true, "{id} kept its position: {p}");
+    }
+    assert_eq!(stored["positions"][&other]["y"], 500.0);
+}

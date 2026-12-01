@@ -15,8 +15,14 @@
 <canvas id="overlay" aria-hidden="true"></canvas>
 <span id="search-box">
   <input id="search" type="search" placeholder="Search  /" title="Search IDs, titles and text (/). Enter opens the top match in the side panel." aria-label="Search the graph" role="combobox" aria-controls="search-results" aria-expanded="false" autocomplete="off" spellcheck="false">
+  <button id="archive-toggle" title="Search the archive instead of the graph" aria-pressed="false">Archive</button>
   <ul id="search-results" role="listbox" hidden></ul>
 </span>
+<div id="archive-bar" role="toolbar" aria-label="Archived epic" hidden>
+  <span class="what">Archived: <span id="archive-title"></span></span>
+  <button id="unarchive" title="Put it back on the graph; a placer lays it out">Unarchive</button>
+  <button id="archive-exit" class="secondary" title="Back to the graph">Exit</button>
+</div>
 <div id="zoombar">
   <button id="legend-toggle" title="Legend" aria-label="Legend" aria-controls="legend">?</button>
   <span class="group">

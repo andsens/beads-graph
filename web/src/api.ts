@@ -10,6 +10,21 @@ export async function fetchGraphText(repo?: string): Promise<string> {
   return res.text();
 }
 
+/** The archived issues and the edges between them (aim-fal.83.1), as graph JSON text. */
+export async function fetchArchiveText(): Promise<string> {
+  const res = await fetch("api/archive");
+  if (!res.ok) throw new Error(`GET api/archive: ${res.status}`);
+  return res.text();
+}
+
+/** Archives an issue with its subtree, or brings it back (`archived` false), as the user (aim-fal.83.1). Answers the
+ *  IDs it wrote and those of them still open; throws with the core's words when it refuses. */
+export async function postArchive(id: string, archived: boolean): Promise<{ ids: string[]; open: string[] }> {
+  const res = await fetch("api/archive", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, archived }) });
+  if (!res.ok) throw new Error((await res.text()).trim() || `POST api/archive: ${res.status}`);
+  return (await res.json()) as { ids: string[]; open: string[] };
+}
+
 /** The stored layout. Throws when the core can't give it (an error, no answer, or not a layout): the caller keeps
  *  what it has and draws no stand-in positions of its own (aim-fal.68). */
 export async function fetchLayout(): Promise<Layout> {

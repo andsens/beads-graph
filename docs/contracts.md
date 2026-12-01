@@ -19,7 +19,8 @@ issue tracker (br) ── core ──HTTP──▶ view ◀──postMessage─�
 
 ## 1. Graph JSON
 
-What the core serves at `GET /api/graph` and what `beads-graph dump` prints. Schema:
+What the core serves at `GET /api/graph` and `GET /api/archive`, and what `beads-graph dump` prints (`dump` lists
+archived issues too). Schema:
 [`graph.schema.json`](graph.schema.json). A real snapshot for tests and development:
 [`fixtures/graph.json`](fixtures/graph.json) (167 nodes, 132 edges, taken 2026-11-28).
 
@@ -77,7 +78,7 @@ bridge that starts it can read the URL.
 | Method and path | Answer |
 |---|---|
 | `GET /` | the view (embedded static files) |
-| `GET /api/graph` | Graph JSON, the whole graph |
+| `GET /api/graph` | Graph JSON, the whole graph without its archived issues (label `archived`, aim-fal.83.1) and the edges that touch them. Placement, locks and the layout MCP tools work on this graph too |
 | `GET /api/graph?repo=<owner>/<name>` | Graph JSON, the part that belongs to that repository: nodes labelled `repo:<owner>--<name>`, their descendants without a `repo:` label of their own, and the ancestors of all of them |
 | `GET /api/events` | server-sent events; `event: graph` with an empty data line after every change to the graph, `event: layout` after every change to the layout (below), `event: placement` when unplaced nodes wait for a placer (below), `event: attention` after every layout MCP call that names a region or nodes (section 6), `event: highlight` when an agent highlights part of the graph or highlights are dropped (section 6), `event: sections` after every change to the sections (below), `event: icons` with `{"id": "<root>"}` after a project icon was set or dropped (below), `event: locks` with the body of `GET /api/locks` after every change to the locks (below; empty data after a client fell behind: fetch them), and in dev mode `event: reload` after every rebuild of the view |
 | `GET /api/layout` | `{"positions": {"<id>": {"x": 0.0, "y": 0.0, "pinned": false}}, "routes": {"<from> <to>": [{"x": 0.0, "y": 0.0}]}}`; `routes` left out when there are none |
@@ -108,6 +109,8 @@ bridge that starts it can read the URL.
 | `POST /api/issues/status` | `{"id": "<id>", "status": "<status>"}`; changes the status through br's storage as the user, with br's checks (the workflow's statuses and transitions, no starting blocked work); `204`. Closing and reopening have their own: 409 for `closed` or `tombstone` and for a closed issue. 400 without a status, 404 for an unknown issue, 409 with br's words when br refuses |
 | `POST /api/issues/close` | `{"id": "<id>", "reason": "…"}`; closes through br's close command as the user, so br's close-policy gates apply and it refuses a blocked issue as `br close` does; the reason is br's close reason; `204`. 400 without a reason, 404 for an unknown issue, 409 with br's words when br refuses |
 | `POST /api/issues/reopen` | `{"id": "<id>", "reason": "…"}` (`reason` optional); opens a closed issue again as the user, with what `br reopen` writes: status `open`, the close and defer fields cleared, the reason as br's transition comment `Reopened: <reason>`; the workflow's transition rules apply; `204`. 404 for an unknown issue, 409 for an issue that isn't closed or when br refuses |
+| `GET /api/archive` | Graph JSON of the archived issues and the edges between them (aim-fal.83.1) |
+| `POST /api/archive` | `{"id": "<id>", "archived": true, "dryRun": false}` (`archived` and `dryRun` optional); archives the issue with its whole subtree (every issue below it by parent), or with `archived: false` brings the subtree back, by putting the `archived` label on every issue of it or taking it off, as the user; `200` with `{"ids": [...], "open": [...]}`: the subtree, and those of it that aren't closed, for a confirmation before archiving work that isn't done. `dryRun` answers the same and writes nothing. Archived issues keep their stored positions; bringing them back drops those first, so the core places the subtree again beside its parent like new issues and announces it to a placer. 404 for an unknown issue, 409 with br's words when br refuses |
 
 Writes by hand (aim-fal.75, Anders, 2026-11-30: "There should be the ability to manually rename a node, and change
 its state (e.g. close it)"): the side panel renames an issue and changes its state through the four `/api/issues/`

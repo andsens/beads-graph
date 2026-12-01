@@ -1,4 +1,4 @@
-import { fetchBases, fetchIcons, fetchLocks, dropHighlight, dropHighlights, highlightCountdown, fetchCamera, fetchGraphText, fetchHighlights, fetchLayout, fetchSections, fetchWorkspace, type LayoutEvent, putCamera, watchEvents } from "./api";
+import { fetchArchiveText, postArchive, fetchBases, fetchIcons, fetchLocks, dropHighlight, dropHighlights, highlightCountdown, fetchCamera, fetchGraphText, fetchHighlights, fetchLayout, fetchSections, fetchWorkspace, type LayoutEvent, putCamera, watchEvents } from "./api";
 import type { Graph } from "./types";
 import { Camera, clampZoom, type ViewRect } from "./camera";
 import { Card } from "./card";
@@ -23,6 +23,9 @@ import type { Section, Session, ThemeMode } from "./types";
 import { Sprites } from "./sprites";
 import { textInput } from "./text-input";
 import { projectIcon } from "./project-icon";
+import { subtreeGraph, topArchived } from "./archive";
+import { el } from "./dom";
+import type { Model } from "./model";
 
 const params = readParams(location.search);
 /** The focus the page loaded with: a deep link, unless this view wrote it or already went there (viewState). */
@@ -192,14 +195,123 @@ const notes = new Notes(document.getElementById("notes")!, {
 // and the camera moves to it. A match outside the current scope first switches the view to its idea: the system it
 // belongs to, the same root the model gives every node (Anders: "It should switch the view to that idea").
 const search = new Search(document.getElementById("search") as HTMLInputElement, document.getElementById("search-results")!, {
-  model: () => scene.model,
-  icon: (id) => projectIcon(scene, scene.model!, id),
+  model: () => (archiveSearch ? archiveModel : scene.model),
+  icon: (id) => (archiveSearch ? el("span", { class: "picon none" }) : projectIcon(scene, scene.model!, id)),
   async go(id) {
+    if (archiveSearch) return void openArchive(id);
     const m = scene.model?.nodes.get(id);
     if (m?.dim) await setView({ scope: "idea", id: m.root, focus: id });
     if (!scene.model?.nodes.has(id)) return;
     flyTo(id);
   },
+});
+
+// The archive (aim-fal.83.1). The core leaves archived issues out of the graph. The Archive button beside the search
+// switches the search to them; picking one shows its archived epic (the top of its archived tree) alone, opened, the
+// canvas fitted to it, with a bar at the top to unarchive it or to go back.
+let archiveSearch = false;
+let archiveModel: Model | undefined;
+/** The clean view of one archived tree: its top, and the issue the search picked. */
+let archiveView: { top: string; pick?: string } | undefined;
+/** A tree just unarchived: the camera flies to its top once the core has placed it. */
+let flyWhenPlaced: string | undefined;
+const searchBox = document.getElementById("search-box")!;
+const searchInput = document.getElementById("search") as HTMLInputElement;
+const archiveToggle = document.getElementById("archive-toggle")!;
+
+async function refreshArchiveModel(): Promise<void> {
+  try {
+    archiveModel = buildModel(JSON.parse(await fetchArchiveText()) as Graph, params.me);
+  } catch (e) {
+    archiveModel = undefined;
+    showError(e instanceof Error ? e.message : String(e));
+  }
+}
+
+function setArchiveSearch(on: boolean): void {
+  archiveSearch = on;
+  archiveToggle.setAttribute("aria-pressed", String(on));
+  searchBox.classList.toggle("archive", on);
+  searchInput.placeholder = on ? "Search the archive  /" : "Search  /";
+  searchInput.setAttribute("aria-label", on ? "Search the archive" : "Search the graph");
+  search.close();
+  if (on) void refreshArchiveModel().then(() => search.focus());
+}
+archiveToggle.addEventListener("click", () => setArchiveSearch(!archiveSearch));
+
+/** Shows the archived tree that holds `id` alone. */
+async function openArchive(id: string): Promise<void> {
+  if (!archiveModel) await refreshArchiveModel();
+  const graph: Graph = { nodes: [...(archiveModel?.nodes.values() ?? [])].map((m) => m.node), edges: archiveModel?.edges ?? [] };
+  if (!archiveView) saveCamera(false);
+  cameraReady = false;
+  frameAfterBases = flyAfterBases = undefined;
+  panelOpen = false;
+  select(undefined);
+  archiveView = { top: topArchived(graph, id), pick: id };
+  lastGraphKey = "";
+  await load(true);
+}
+
+/** Back to the graph, in the scope the view had. */
+function exitArchive(): Promise<void> {
+  archiveView = undefined;
+  if (archiveSearch) setArchiveSearch(false);
+  lastGraphKey = "";
+  panelOpen = false;
+  select(undefined);
+  void applySections(undefined);
+  return setView({ scope: params.scope, repo: params.repo, id: params.id });
+}
+
+/** The clean view's load: the archive fetched whole, the tree of its top drawn alone. */
+async function loadArchive(first: boolean): Promise<void> {
+  const view = archiveView!;
+  const text = await fetchArchiveText();
+  const key = `archive\u0000${view.top}\u0000${text}`;
+  if (!first && key === lastGraphKey) return;
+  lastGraphKey = key;
+  const graph = subtreeGraph(JSON.parse(text) as Graph, view.top);
+  // brought back meanwhile (another view, an agent): nothing left to show here
+  if (!graph.nodes.length) return void exitArchive();
+  const model = buildModel(graph, params.me);
+  scene.sections = [];
+  scene.setModel(model, first);
+  // no bases: the core works them out for the graph, not for the archive
+  scene.setBases([]);
+  scene.setOpened(view.top, true);
+  document.getElementById("archive-title")!.textContent = model.nodes.get(view.top)?.node.title ?? view.top;
+  if (first) {
+    fitAll(true);
+    if (view.pick) state.pulse = { id: view.pick, start: performance.now() + 200 };
+  }
+  if (state.selected && !model.nodes.has(state.selected)) state.selected = undefined;
+}
+
+/** Fly to a tree just brought back once it has a position. */
+function flyIfPlaced(): void {
+  const id = flyWhenPlaced;
+  if (!id || archiveView || !scene.model?.nodes.has(id) || !scene.stored.has(id)) return;
+  flyWhenPlaced = undefined;
+  flyTo(id);
+}
+
+document.getElementById("archive-exit")!.addEventListener("click", () => void exitArchive());
+document.getElementById("unarchive")!.addEventListener("click", async (e) => {
+  const button = e.currentTarget as HTMLButtonElement;
+  const top = archiveView?.top;
+  if (!top) return;
+  button.disabled = true;
+  try {
+    await postArchive(top, false);
+    flyWhenPlaced = top;
+    await exitArchive();
+    flyIfPlaced();
+  } catch (err) {
+    showError(`Unarchiving ${top}: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    button.disabled = false;
+  }
 });
 
 /** Fly to a node and open it (aim-fal.50): once the camera is there it is selected, its side panel opens as if More
@@ -454,6 +566,7 @@ async function applyLayout(e: LayoutEvent | undefined): Promise<void> {
   const moved = e.positions || e.replace ? scene.applyStored(e.positions ?? {}, e.replace) : false;
   const rerouted = e.routes || e.replace ? scene.applyRoutes(e.routes ?? {}, e.replace) : false;
   if (moved || rerouted) invalidate();
+  flyIfPlaced();
 }
 
 // Section frames (aim-fal.44): the list comes whole with every `event: sections`; without data (missed changes) and
@@ -465,6 +578,7 @@ async function applySections(list: Section[] | undefined): Promise<void> {
     list = await fetchSections();
     if (seq !== sectionsSeq) return;
   }
+  if (archiveView) return; // a clean view: no frames of the graph's sections
   scene.sections = list;
   invalidate();
 }
@@ -480,7 +594,7 @@ function scheduleBases(delay = 120): void {
 async function applyBases(): Promise<void> {
   const seq = ++basesSeq;
   const list = await fetchBases();
-  if (seq !== basesSeq) return;
+  if (seq !== basesSeq || archiveView) return;
   scene.setBases(list);
   state.attention!.rebox();
   if (flyAfterBases) flyTo(flyAfterBases);
@@ -551,6 +665,11 @@ async function runReload(): Promise<void> {
 
 /** Switch scope in place; the address follows. */
 function setView(next: Partial<ViewParams>): Promise<void> {
+  if (archiveView) {
+    archiveView = undefined;
+    lastGraphKey = "";
+    void applySections(undefined);
+  }
   fallback = undefined;
   frameAfterBases = flyAfterBases = undefined;
   // The camera belongs to the view being left; the next one is placed by load() before it saves again.
@@ -575,7 +694,16 @@ async function repoFallback(repo: string): Promise<string | undefined> {
 }
 
 async function load(first: boolean): Promise<void> {
+  if (archiveSearch) void refreshArchiveModel();
   try {
+    if (archiveView) {
+      await loadArchive(first);
+      refreshPanel();
+      scopeState();
+      showError(undefined);
+      invalidate();
+      return;
+    }
     if (params.scope === "repo" && !params.repo) throw new Error("scope=repo needs a repo parameter (owner/name).");
     if (first && params.scope === "repo") {
       // The store's own repo opens as everything, the address following, so the camera and a reload are
@@ -618,6 +746,7 @@ async function load(first: boolean): Promise<void> {
       applyView(model, new Set(repoPart.nodes.map((n) => n.id)));
     }
     scene.setModel(model, false);
+    flyIfPlaced();
     updateDevControls(devMode, new Map(graph.nodes.map((n) => [n.id, n.status])));
     scheduleBases(0);
     const shown = (id: string | undefined) => (id && model.nodes.has(id) ? id : undefined);
@@ -660,8 +789,10 @@ async function load(first: boolean): Promise<void> {
 /** The Everything button, and the scope flag the renderer reads. (The status line that also said scope, issue count
  *  and host went with aim-fal.54.) */
 function scopeState(): void {
-  state.everything = params.scope === "everything";
-  document.getElementById("everything")!.hidden = params.scope === "everything";
+  state.everything = params.scope === "everything" && !archiveView;
+  document.getElementById("everything")!.hidden = params.scope === "everything" || !!archiveView;
+  document.getElementById("archive-bar")!.hidden = !archiveView;
+  document.getElementById("reorder")!.hidden = !!archiveView || !host.can("reorder");
 }
 
 function showError(msg: string | undefined, quiet = false): void {
@@ -1159,6 +1290,8 @@ function scheduleCameraSave(): void {
 
 function saveCamera(keepalive: boolean): void {
   window.clearTimeout(cameraTimer);
+  // the clean view of an archived tree keeps no camera of its own, and must not overwrite the graph's
+  if (archiveView) return;
   if (!cameraReady || !Number.isFinite(cam.k)) return;
   const c = { x: Math.round(cam.x * 10) / 10, y: Math.round(cam.y * 10) / 10, zoom: Math.round(cam.k * 10000) / 10000 };
   const key = `${viewKey()}|${c.x}|${c.y}|${c.zoom}`;
@@ -1195,6 +1328,7 @@ interface ViewState {
 }
 
 function saveViewState(): void {
+  if (archiveView) return;
   if (!cameraReady || !Number.isFinite(cam.k)) return;
   const v: ViewState = {
     x: cam.x,

@@ -22,6 +22,7 @@ use tokio_stream::wrappers::{BroadcastStream, IntervalStream};
 use crate::annotations::{self, NewNote, Note};
 use crate::dev::{self, Dev};
 use crate::tracker::{Comment, Graph, OPEN_DECISION, Tracker};
+use crate::tracker::ARCHIVED;
 
 /// The view, built by `npm run build` in web/ and embedded at compile time
 #[derive(rust_embed::Embed)]
@@ -1089,6 +1090,7 @@ where
         )
         .route("/api/issues/close", post(post_close::<T>))
         .route("/api/issues/reopen", post(post_reopen::<T>))
+        .route("/api/archive", get(get_archive::<T>).post(post_archive::<T>))
         .route("/mcp", post(crate::mcp::post::<T>).get(crate::mcp::get))
         .fallback(view::<T>)
         .with_state(state))
@@ -1755,7 +1757,16 @@ async fn events<T>(State(s): State<Arc<AppState<T>>>) -> Response {
 }
 
 /// br blocks (and runs on a big-stack thread of its own inside): keep it off the async workers
+/// The graph without its archived issues (aim-fal.83.1): what everything but the archive works on.
 pub(crate) async fn read_graph<T>(tracker: &T) -> Result<Graph>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    Ok(read_whole_graph(tracker).await?.live())
+}
+
+/// Every issue the tracker lists, archived ones included.
+pub(crate) async fn read_whole_graph<T>(tracker: &T) -> Result<Graph>
 where
     T: Tracker + Clone + Send + Sync + 'static,
 {
@@ -2054,12 +2065,13 @@ struct NewComment {
     steering: bool,
 }
 
-/// 404 when the graph has no such issue, so a caller with a stale ID gets a clear answer instead of a 500.
+/// 404 when the tracker has no such issue, so a caller with a stale ID gets a clear answer instead of a 500. An
+/// archived issue is known: the archive view reads and changes it like any other.
 async fn known_issue<T>(s: &AppState<T>, id: &str) -> Result<Option<Response>, ApiError>
 where
     T: Tracker + Clone + Send + Sync + 'static,
 {
-    let graph = read_graph(&s.tracker).await?;
+    let graph = read_whole_graph(&s.tracker).await?;
     Ok((!graph.nodes.iter().any(|n| n.id == id))
         .then(|| (StatusCode::NOT_FOUND, format!("no issue {id}\n")).into_response()))
 }
@@ -2261,6 +2273,105 @@ where
 {
     let id = b.id.clone();
     user_write(&s, &id, move |t| t.reopen(&b.id, &b.reason)).await
+}
+
+/// The archived issues and the edges between them (contract section 2, aim-fal.83.1), as graph JSON.
+async fn get_archive<T>(State(s): State<Arc<AppState<T>>>) -> Result<Json<Graph>, ApiError>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    Ok(Json(read_whole_graph(&s.tracker).await?.archive()))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Archiving {
+    id: String,
+    /// false: unarchive
+    #[serde(default = "yes")]
+    archived: bool,
+    /// Only answer what would change
+    #[serde(default)]
+    dry_run: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Serialize)]
+struct Archived {
+    /// The issue and every one below it, which the write labels or unlabels
+    ids: Vec<String>,
+    /// Those of them that aren't closed, for a confirmation before archiving work that isn't done
+    open: Vec<String>,
+}
+
+/// Archives an issue with its whole subtree, or brings it back (contract section 2, aim-fal.83.1): the `archived`
+/// label on every issue of the subtree, or off it, as the user. Archived issues keep their stored positions; bringing
+/// them back drops those first, so the core places the subtree again beside its parent like new issues and announces
+/// it to a placer.
+async fn post_archive<T>(
+    State(s): State<Arc<AppState<T>>>,
+    Json(b): Json<Archiving>,
+) -> Result<Response, ApiError>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    let graph = read_whole_graph(&s.tracker).await?;
+    if !graph.nodes.iter().any(|n| n.id == b.id) {
+        return Ok((StatusCode::NOT_FOUND, format!("no issue {}\n", b.id)).into_response());
+    }
+    let ids = graph.subtree(&b.id);
+    let in_tree: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
+    let open = graph
+        .nodes
+        .iter()
+        .filter(|n| in_tree.contains(n.id.as_str()) && n.status != "closed")
+        .map(|n| n.id.clone())
+        .collect();
+    let answer = Archived { ids, open };
+    if b.dry_run {
+        return Ok(Json(answer).into_response());
+    }
+    if !b.archived {
+        // before the label comes off: placement must find them without a position once they are live again
+        let was_archived: Vec<&String> = answer
+            .ids
+            .iter()
+            .filter(|id| {
+                graph
+                    .nodes
+                    .iter()
+                    .any(|n| &n.id == *id && n.labels.iter().any(|l| l == ARCHIVED))
+            })
+            .collect();
+        let (_, changes) = s
+            .layout
+            .update(|layout| {
+                LayoutChange::positions(
+                    was_archived
+                        .iter()
+                        .filter(|id| layout.positions.contains_key(id.as_str()))
+                        .map(|id| ((*id).clone(), None))
+                        .collect(),
+                )
+            })
+            .await?;
+        if !changes.is_empty() {
+            s.layout_changed(&changes, false);
+        }
+    }
+    let tracker = s.tracker.clone();
+    let ids = answer.ids.clone();
+    let archived = b.archived;
+    match tokio::task::spawn_blocking(move || tracker.set_archived(&ids, archived))
+        .await
+        .context("writing to the tracker")?
+    {
+        Ok(()) => Ok(Json(answer).into_response()),
+        Err(e) => Ok((StatusCode::CONFLICT, format!("{e:#}\n")).into_response()),
+    }
 }
 
 #[derive(Deserialize)]
