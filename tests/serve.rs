@@ -1503,7 +1503,7 @@ async fn comments_read_and_filed_through_br() {
             c["steering"].as_bool(),
             c["author"].as_str()
         ),
-        (Some("hold on"), Some(true), Some("test"))
+        (Some("hold on"), Some(true), Some("me"))
     );
     post_json(
         &app,
@@ -1570,10 +1570,10 @@ async fn open_decisions_answered_through_br() {
     .await;
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
     let c: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    let filed = format!("User: {answer}");
+    let filed = answer;
     assert_eq!(
         (c["text"].as_str(), c["author"].as_str()),
-        (Some(filed.as_str()), Some("test"))
+        (Some(filed), Some("me"))
     );
     assert!(c.get("steering").is_none());
 

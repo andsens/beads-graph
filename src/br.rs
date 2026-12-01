@@ -23,7 +23,7 @@ use beads_rust::storage::{
 };
 
 use crate::tracker::{
-    Comment, DECISION_ANSWER_PREFIX, Edge, Graph, NewIssue, Node, OPEN_DECISION, StatusOptions,
+    Comment, Edge, Graph, NewIssue, Node, OPEN_DECISION, StatusOptions,
     Tracker,
 };
 
@@ -35,7 +35,8 @@ pub struct Options {
     pub db: Option<PathBuf>,
     /// br's `--actor`. Without it br resolves the actor from its config and environment.
     pub actor: Option<String>,
-    /// The actor of the writes the user makes by hand in the view: title, status, close, reopen (aim-fal.75).
+    /// The actor of the writes the user makes by hand in the view: title, status, close, reopen, comments and
+    /// decision answers (aim-fal.75).
     /// Without it those carry the actor above too.
     pub user_actor: Option<String>,
     /// How often [`Tracker::changes`] looks at the JSONL
@@ -549,14 +550,14 @@ impl Tracker for BrTracker {
         })
     }
 
-    /// Through br's storage like br's MCP comment tool: the actor as author, and br refuses a deleted issue.
+    /// Through br's storage like br's MCP comment tool: the user's actor as author, and br refuses a deleted issue.
     fn add_comment(&self, id: &str, text: &str, steering: bool) -> Result<Comment> {
         on_big_stack(|| {
             let text = text.trim();
             if text.is_empty() {
                 bail!("a comment needs text");
             }
-            self.mutate(|res, actor, _| {
+            self.mutate_as_user(|res, actor, _| {
                 let storage = &mut res.storage;
                 require_issue(storage, id)?;
                 storage.set_pending_event_attribution(attribution());
@@ -578,10 +579,8 @@ impl Tracker for BrTracker {
             if text.is_empty() {
                 bail!("an answer needs text");
             }
-            // The comment is filed as the configured actor, so the prefix says who answered (Anders, on aim-fal.53).
-            let text = format!("{DECISION_ANSWER_PREFIX}{text}");
-            let text = text.as_str();
-            self.mutate(|res, actor, _| {
+            // The user's actor says who answered (aim-fal.75); it replaced the "User: " prefix of aim-fal.53.
+            self.mutate_as_user(|res, actor, _| {
                 let storage = &mut res.storage;
                 require_issue(storage, id)?;
                 let issue = storage

@@ -156,7 +156,7 @@ fn comments_through_br() {
     let plain = t.add_comment(&a, "a note", false).unwrap();
     assert_eq!(
         (plain.author.as_str(), plain.text.as_str(), plain.steering),
-        ("test", "a note", false)
+        ("me", "a note", false)
     );
     let held = t.add_comment(&a, "  stop after the tests  ", true).unwrap();
     assert!(held.steering);
