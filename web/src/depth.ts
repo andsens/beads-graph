@@ -10,7 +10,6 @@
 // and the node boxes); each frame only checks those candidates on screen and cuts the gaps.
 import type { Point } from "./layout";
 import type { Box } from "./boxes";
-import { devControl } from "./dev-controls";
 
 // --- Elevation ------------------------------------------------------------------------------------------------
 
@@ -495,23 +494,17 @@ export function archLevelDepth(level: number): number {
 /** Live: the dev controls below change share, max and shadow while Anders tunes them. */
 export const RISE: { share: number; max: number; grow: number; bright: number; shadow: number; drop: number } = {
   /** Height at the middle as a share of the length, in layout units, easing towards the limit `max` (as ARCH). */
-  share: 0.12,
-  max: 1500,
+  share: 0.1, // Anders' final values from the dev controls, 2026-12-01
+  max: 300,
   /** At the highest point: line width grows by this share, opacity by `bright` (up to full). */
   grow: 0.5,
   bright: 0.25,
   /** Opacity of the shadow on the plane at the surface; 0 turns it off. */
-  shadow: 0.5,
+  shadow: 0.4,
   /** How far below the line its shadow falls, as a share of the height (light from above, a little north). */
-  drop: 0.2,
+  drop: 0.25,
 };
 
-// Dev controls for Anders to tune the lift while aim-fal.85 is open (aim-fal.78). Once he settles, the values become
-// the defaults above and these go.
-devControl({ kind: "slider", id: "lift.share", job: "aim-fal.85", label: "Lift: share of the length", min: 0, max: 1, step: 0.01, default: RISE.share, set: (v) => (RISE.share = v) });
-devControl({ kind: "slider", id: "lift.max", job: "aim-fal.85", label: "Lift: limit, eased towards (layout units)", min: 0, max: 1500, step: 10, default: RISE.max, set: (v) => (RISE.max = v) });
-devControl({ kind: "slider", id: "lift.shadow", job: "aim-fal.85", label: "Lift: shadow opacity", min: 0, max: 1, step: 0.05, default: RISE.shadow, set: (v) => (RISE.shadow = v) });
-devControl({ kind: "slider", id: "lift.drop", job: "aim-fal.85", label: "Lift: shadow drop per height", min: 0, max: 1, step: 0.05, default: RISE.drop, set: (v) => (RISE.drop = v) });
 
 /** Height levels a piece of a lifted line is batched into. */
 export const RISE_LEVELS = 6;
