@@ -304,7 +304,8 @@ fn tools() -> Value {
     along their waypoints. A routed edge ends on a box side: the left or right side at the height of the waypoint \
     next to that end when the waypoint is level with the box, the top or bottom at its x when it is straight above \
     or below. A route moves along when both its nodes move by the same offset (a group move); when one end is placed \
-    or moved on its own the route is dropped, and that place or move names it in `unrouted`. The answer holds the \
+    or moved on its own the route is dropped, and that place or move names it in `unrouted`; so is a route the place or \
+    move leaves running through a node or another project's base it didn't run through before. The answer holds the \
     checks for the edges' nodes.\n\
     \n\
     Rule 8 of the rules for every scheme (rules 1 to 7 are in layout_place):\n\
@@ -320,8 +321,8 @@ fn tools() -> Value {
     there is no grid, so a diagonal is fine where a right-angled route would need more bends. Leave edges inside a \
     group straight: a fan reads best with straight spokes. Routes between the same two groups run side by side about \
     10 units apart, not on top of each other. A route moves along when both its nodes move together (layout_move of \
-    a subtree, or of both ids); placing or moving one end on its own drops it, and the answer lists it in \
-    `unrouted`: route those again, or leave them straight where the new spot no longer needs a detour.",
+    a subtree, or of both ids); placing or moving one end on its own drops it, and so does placing a node or a base \
+    onto its path; the answer lists it in `unrouted`: route those again, or leave them straight where the new spot no longer needs a detour.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

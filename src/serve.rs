@@ -1454,6 +1454,7 @@ impl<T> AppState<T> {
 
     /// Merges `change` into the stored layout like [`patch_layout`](Self::patch_layout), and pushes the neighbours
     /// of every project whose base it changed out of the way, in the same write (aim-fal.46, crate::bases::push).
+    /// Routes it leaves running through a node or base go too (aim-fal.84, crate::placement::stale_routes).
     /// Answers the layout after it, the change with what followed from it (the pushes among it), and what moved.
     pub(crate) async fn patch_layout_pushing(
         &self,
@@ -1471,6 +1472,12 @@ impl<T> AppState<T> {
                 let mut all = change.clone();
                 for (id, pos) in moves {
                     all.positions.entry(id).or_insert(Some(pos));
+                }
+                // routes the write leaves running through nodes or bases go too, named in `unrouted` (aim-fal.84)
+                let mut written = before.clone();
+                written.apply(&all);
+                for key in crate::placement::stale_routes(shape, before, &written, &all.routes) {
+                    all.routes.insert(key, None);
                 }
                 all
             })

@@ -654,6 +654,18 @@ fn segs_cross(a: Pt, b: Pt, c: Pt, d: Pt) -> bool {
     ((d1 > 0.0) != (d2 > 0.0)) && ((d3 > 0.0) != (d4 > 0.0))
 }
 
+/// Whether an open path runs into the polygon: a point of it inside, or a segment of it across the outline
+pub fn path_enters(path: &[Pt], ring: &[Pt]) -> bool {
+    let n = ring.len();
+    if n < 3 || path.is_empty() {
+        return false;
+    }
+    path.iter().any(|&p| inside(p, ring))
+        || path
+            .windows(2)
+            .any(|s| (0..n).any(|i| segs_cross(s[0], s[1], ring[i], ring[(i + 1) % n])))
+}
+
 /// Whether `p` lies inside the polygon (even-odd)
 pub fn inside(p: Pt, ring: &[Pt]) -> bool {
     let n = ring.len();

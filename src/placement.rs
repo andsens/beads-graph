@@ -894,6 +894,216 @@ pub fn crossing_list(shape: &Shape, layout: &Layout, focus: &BTreeSet<&str>) -> 
     out
 }
 
+/// The stored routes a layout write leaves running through something they didn't run through before it (aim-fal.84):
+/// in `after` the route's path crosses the box of a node other than its ends, or enters the base of a project neither
+/// end is on (for a collapsed idea, its node), and in `before` it did neither. Routes `skip` names (the write sets
+/// them) and routes not stored in `before` aren't asked about. A route that already ran through something keeps
+/// running there: the write didn't make it stale.
+pub fn stale_routes(
+    shape: &Shape,
+    before: &Layout,
+    after: &Layout,
+    skip: &BTreeMap<String, Option<Vec<Waypoint>>>,
+) -> Vec<String> {
+    let projects = crate::bases::projects(shape);
+    let mut was = Obstacles::new(shape, before, &projects);
+    let mut now = Obstacles::new(shape, after, &projects);
+    after
+        .routes
+        .keys()
+        .filter(|k| !skip.contains_key(*k) && before.routes.contains_key(*k))
+        .filter(|k| {
+            k.split_once(' ')
+                .is_some_and(|(f, t)| now.blocks(f, t) && !was.blocks(f, t))
+        })
+        .cloned()
+        .collect()
+}
+
+/// What an edge's route may not run through in one layout (see [`stale_routes`]): the placed node boxes the view
+/// draws, and the bases, worked out as they are asked for
+struct Obstacles<'s, 'g, 'l> {
+    shape: &'s Shape<'g>,
+    layout: &'l Layout,
+    boxes: Vec<(&'g str, Region)>,
+    projects: &'s [(String, Vec<String>)],
+    bases: Vec<Option<Option<BaseShape>>>,
+}
+
+enum BaseShape {
+    Node(Region),
+    Outline(Region, std::sync::Arc<crate::bases::Outline>),
+}
+
+impl<'s, 'g, 'l> Obstacles<'s, 'g, 'l> {
+    fn new(
+        shape: &'s Shape<'g>,
+        layout: &'l Layout,
+        projects: &'s [(String, Vec<String>)],
+    ) -> Self {
+        let boxes = shape
+            .ids()
+            .filter(|id| !shape.is_base(id) && shape.folded_into(id).is_none())
+            .filter_map(|id| {
+                let p = layout.positions.get(id).filter(|p| p.is_valid())?;
+                let (hw, hh) = shape.half(id);
+                Some((
+                    id,
+                    Region {
+                        x0: p.x - hw,
+                        y0: p.y - hh,
+                        x1: p.x + hw,
+                        y1: p.y + hh,
+                    },
+                ))
+            })
+            .collect();
+        Self {
+            shape,
+            layout,
+            boxes,
+            projects,
+            bases: (0..projects.len()).map(|_| None).collect(),
+        }
+    }
+
+    /// Whether the route of `from`-`to` runs through an obstacle. False for an edge the view doesn't draw or draws
+    /// without its route, and for one without a route or an end without a position.
+    fn blocks(&mut self, from: &str, to: &str) -> bool {
+        let shape = self.shape;
+        if !shape.contains(from)
+            || !shape.contains(to)
+            || !shape.drawn_as_line(from, to)
+            || shape.folded_into(from).is_some()
+            || shape.folded_into(to).is_some()
+            || !self.layout.routes.contains_key(&route_key(from, to))
+        {
+            return false;
+        }
+        let Some(path) = edge_path(shape, self.layout, from, to) else {
+            return false;
+        };
+        let Some(reach) = Region::bounds(&path) else {
+            return false;
+        };
+        let hits = |r: &Region| {
+            overlap(&reach, r)
+                && path
+                    .windows(2)
+                    .any(|s| segment_hits(s[0], s[1], &r.grow(-1.0)))
+        };
+        if self
+            .boxes
+            .iter()
+            .any(|(id, r)| *id != from && *id != to && hits(r))
+        {
+            return true;
+        }
+        let ends = [shape.top_of(from), shape.top_of(to)];
+        let mut pts: Option<Vec<crate::bases::Pt>> = None;
+        for i in 0..self.projects.len() {
+            if ends.contains(&self.projects[i].0.as_str()) {
+                continue;
+            }
+            let hit = match self.base(i) {
+                None => false,
+                Some(BaseShape::Node(r)) => hits(r),
+                Some(BaseShape::Outline(b, o)) => {
+                    overlap(&reach, b)
+                        && crate::bases::path_enters(
+                            pts.get_or_insert_with(|| {
+                                path.iter()
+                                    .map(|p| crate::bases::Pt { x: p.x, y: p.y })
+                                    .collect()
+                            }),
+                            &o.coarse,
+                        )
+                }
+            };
+            if hit {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Project `i`'s base: its outline and the outline's bounds, or for a collapsed idea its node; None while
+    /// nothing of it is placed
+    fn base(&mut self, i: usize) -> Option<&BaseShape> {
+        if self.bases[i].is_none() {
+            let (root, members) = &self.projects[i];
+            let rects = crate::bases::member_rects(self.shape, self.layout, root, members);
+            let made = if rects.is_empty() {
+                None
+            } else if let Some(c) = crate::bases::collapsed_node(self.shape, root, &rects) {
+                Some(BaseShape::Node(Region {
+                    x0: c.x - c.width / 2.0,
+                    y0: c.y - c.height / 2.0,
+                    x1: c.x + c.width / 2.0,
+                    y1: c.y + c.height / 2.0,
+                }))
+            } else {
+                let o = crate::bases::outline(&rects);
+                let b = o.coarse.iter().fold(None::<Region>, |r, p| {
+                    Some(match r {
+                        None => Region {
+                            x0: p.x,
+                            y0: p.y,
+                            x1: p.x,
+                            y1: p.y,
+                        },
+                        Some(r) => Region {
+                            x0: r.x0.min(p.x),
+                            y0: r.y0.min(p.y),
+                            x1: r.x1.max(p.x),
+                            y1: r.y1.max(p.y),
+                        },
+                    })
+                });
+                b.map(|b| BaseShape::Outline(b, o))
+            };
+            self.bases[i] = Some(made);
+        }
+        self.bases[i].as_ref().and_then(Option::as_ref)
+    }
+}
+
+fn overlap(a: &Region, b: &Region) -> bool {
+    a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1
+}
+
+/// Whether the segment `a`-`b` touches the rectangle `r` (Liang-Barsky)
+fn segment_hits(a: Position, b: Position, r: &Region) -> bool {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
+    for (p, q) in [
+        (-dx, a.x - r.x0),
+        (dx, r.x1 - a.x),
+        (-dy, a.y - r.y0),
+        (dy, r.y1 - a.y),
+    ] {
+        if p == 0.0 {
+            if q < 0.0 {
+                return false;
+            }
+            continue;
+        }
+        let t = q / p;
+        if p < 0.0 {
+            if t > t1 {
+                return false;
+            }
+            t0 = t0.max(t);
+        } else {
+            if t < t0 {
+                return false;
+            }
+            t1 = t1.min(t);
+        }
+    }
+    true
+}
+
 /// Whether the view draws edges of this kind without a selection: parent-child and blocks (aim-fal.22)
 pub fn drawn_always(kind: &str) -> bool {
     kind == "parent-child" || kind == "blocks"
@@ -1482,6 +1692,64 @@ mod tests {
         let out = l.apply(&LayoutChange::positions([("b".to_string(), None)].into()));
         assert_eq!(out.routes, [(route_key("a", "b"), None)].into());
         assert!(l.routes.is_empty());
+    }
+
+    #[test]
+    fn routes_go_stale_round_them() {
+        // a-b routed in a hook above the line; c and d stand clear of it; e and its child f make a project elsewhere
+        let g = Graph {
+            nodes: vec![
+                node("a", "task", None),
+                node("b", "task", None),
+                node("c", "task", None),
+                node("d", "task", None),
+                node("e", "epic", None),
+                node("f", "task", Some("e")),
+            ],
+            edges: vec![edge("a", "b", "blocks")],
+        };
+        let s = Shape::new(&g);
+        let before = {
+            let mut l = layout(&[
+                ("a", 0.0, 0.0),
+                ("b", 400.0, 0.0),
+                ("c", 200.0, 300.0),
+                ("d", 200.0, 0.0),
+                ("f", 2000.0, 2000.0),
+            ]);
+            l.routes.insert(
+                route_key("a", "b"),
+                vec![wp(0.0, -150.0), wp(400.0, -150.0)],
+            );
+            l
+        };
+        let none = BTreeMap::new();
+        let after = |ps: &[(&str, f64, f64)]| {
+            let mut l = before.clone();
+            for &(id, x, y) in ps {
+                l.positions.insert(id.into(), at(x, y));
+            }
+            l
+        };
+        // nothing on the route: it stays, though d sits on the straight line the route goes round
+        assert!(stale_routes(&s, &before, &after(&[("c", 200.0, 250.0)]), &none).is_empty());
+        // c placed on the route: stale
+        let onto = after(&[("c", 200.0, -150.0)]);
+        assert_eq!(
+            stale_routes(&s, &before, &onto, &none),
+            vec![route_key("a", "b")]
+        );
+        // unless the write sets that route itself
+        let set = [(route_key("a", "b"), Some(vec![]))].into();
+        assert!(stale_routes(&s, &before, &onto, &set).is_empty());
+        // a route that already ran through c doesn't go stale by c moving along it
+        assert!(stale_routes(&s, &onto, &after(&[("c", 220.0, -150.0)]), &none).is_empty());
+        // another project's base moved under the route: stale; f's box itself is clear of the line
+        let base = after(&[("f", 200.0, -125.0)]);
+        assert_eq!(
+            stale_routes(&s, &before, &base, &none),
+            vec![route_key("a", "b")]
+        );
     }
 
     #[test]

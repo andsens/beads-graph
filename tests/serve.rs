@@ -862,7 +862,10 @@ async fn mcp_handshake() {
         ("layout_place", "The checks:"),
         ("layout_place", "5. Keep it compact"),
         ("layout_place", "never spread a section out to remove one"),
-        ("layout_route", "A plain crossing with another edge needs no route."),
+        (
+            "layout_route",
+            "A plain crossing with another edge needs no route.",
+        ),
         ("layout_metrics", "never a wide ring"),
         ("layout_route", "8. Edges are drawn straight"),
         ("layout_metrics", "11. Sections of mixed schemes."),
@@ -1198,11 +1201,13 @@ async fn mcp_routes_edges() {
     let epic = create(t, "plan", |i| i.kind = Some("epic".into()));
     let a = create(t, "a", |i| i.parent = Some(epic.clone()));
     let b = create(t, "b", |i| i.parent = Some(epic.clone()));
+    let c = create(t, "c", |i| i.parent = Some(epic.clone()));
+    t.add_edge(&b, &a, Some("blocks")).unwrap();
     let app = app(&ws);
     let (err, r) = tool(
         &app,
         "layout_place",
-        serde_json::json!({"positions": {epic.clone(): {"x": 0, "y": 0}, a.clone(): {"x": 100, "y": 0}, b.clone(): {"x": 0, "y": 100}}}),
+        serde_json::json!({"positions": {epic.clone(): {"x": 0, "y": 0}, a.clone(): {"x": 100, "y": 0}, b.clone(): {"x": 0, "y": 100}, c.clone(): {"x": -500, "y": -500}}}),
     )
     .await;
     assert!(!err, "{r}");
@@ -1275,6 +1280,33 @@ async fn mcp_routes_edges() {
     .await;
     assert!(!err, "{r}");
     assert_eq!(r["unrouted"], serde_json::json!([key.clone()]), "{r}");
+    assert!(layout_of(&app).await.get("routes").is_none());
+
+    // a node placed onto a route makes it stale: dropped and named (aim-fal.84); one placed elsewhere leaves it be
+    let blocks = format!("{b} {a}");
+    let (err, r) = tool(
+        &app,
+        "layout_route",
+        serde_json::json!({"routes": {blocks.clone(): [{"x": 10, "y": 200}, {"x": 300, "y": 200}, {"x": 300, "y": 20}]}}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    let (err, r) = tool(
+        &app,
+        "layout_place",
+        serde_json::json!({"positions": {c.clone(): {"x": -600, "y": -500}}}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    assert!(r.get("unrouted").is_none(), "{r}");
+    let (err, r) = tool(
+        &app,
+        "layout_place",
+        serde_json::json!({"positions": {c.clone(): {"x": 300, "y": 110}}}),
+    )
+    .await;
+    assert!(!err, "{r}");
+    assert_eq!(r["unrouted"], serde_json::json!([blocks.clone()]), "{r}");
     assert!(layout_of(&app).await.get("routes").is_none());
 
     // an empty list clears a route
