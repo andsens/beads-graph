@@ -102,6 +102,7 @@ describe("host bridge focus", () => {
       answer: vi.fn(async () => {}),
       sendMessage: vi.fn(async () => {}),
       reorder: vi.fn(async () => {}),
+      autoArchive: vi.fn(async () => {}),
     });
     bridge.focus("a");
     expect(post).not.toHaveBeenCalled();

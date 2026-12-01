@@ -22,7 +22,6 @@ use tokio_stream::wrappers::{BroadcastStream, IntervalStream};
 use crate::annotations::{self, NewNote, Note};
 use crate::dev::{self, Dev};
 use crate::tracker::{Comment, Graph, OPEN_DECISION, Tracker};
-use crate::tracker::ARCHIVED;
 
 /// The view, built by `npm run build` in web/ and embedded at compile time
 #[derive(rust_embed::Embed)]
@@ -2300,17 +2299,14 @@ fn yes() -> bool {
 }
 
 #[derive(Serialize)]
-struct Archived {
+pub(crate) struct Archived {
     /// The issue and every one below it, which the write labels or unlabels
-    ids: Vec<String>,
+    pub(crate) ids: Vec<String>,
     /// Those of them that aren't closed, for a confirmation before archiving work that isn't done
-    open: Vec<String>,
+    pub(crate) open: Vec<String>,
 }
 
-/// Archives an issue with its whole subtree, or brings it back (contract section 2, aim-fal.83.1): the `archived`
-/// label on every issue of the subtree, or off it, as the user. Archived issues keep their stored positions; bringing
-/// them back drops those first, so the core places the subtree again beside its parent like new issues and announces
-/// it to a placer.
+/// Archives an issue with its whole subtree, or brings it back (contract section 2, aim-fal.83.1), as the user.
 async fn post_archive<T>(
     State(s): State<Arc<AppState<T>>>,
     Json(b): Json<Archiving>,
@@ -2318,59 +2314,84 @@ async fn post_archive<T>(
 where
     T: Tracker + Clone + Send + Sync + 'static,
 {
-    let graph = read_whole_graph(&s.tracker).await?;
-    if !graph.nodes.iter().any(|n| n.id == b.id) {
-        return Ok((StatusCode::NOT_FOUND, format!("no issue {}\n", b.id)).into_response());
-    }
-    let ids = graph.subtree(&b.id);
-    let in_tree: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
-    let open = graph
-        .nodes
-        .iter()
-        .filter(|n| in_tree.contains(n.id.as_str()) && n.status != "closed")
-        .map(|n| n.id.clone())
-        .collect();
-    let answer = Archived { ids, open };
-    if b.dry_run {
-        return Ok(Json(answer).into_response());
-    }
-    if !b.archived {
-        // before the label comes off: placement must find them without a position once they are live again
-        let was_archived: Vec<&String> = answer
-            .ids
-            .iter()
-            .filter(|id| {
-                graph
-                    .nodes
-                    .iter()
-                    .any(|n| &n.id == *id && n.labels.iter().any(|l| l == ARCHIVED))
-            })
-            .collect();
-        let (_, changes) = s
-            .layout
-            .update(|layout| {
-                LayoutChange::positions(
-                    was_archived
-                        .iter()
-                        .filter(|id| layout.positions.contains_key(id.as_str()))
-                        .map(|id| ((*id).clone(), None))
-                        .collect(),
-                )
-            })
-            .await?;
-        if !changes.is_empty() {
-            s.layout_changed(&changes, false);
+    Ok(match s.archive(&b.id, b.archived, b.dry_run, true).await? {
+        Archive::Done(answer) => Json(answer).into_response(),
+        Archive::Unknown => (StatusCode::NOT_FOUND, format!("no issue {}\n", b.id)).into_response(),
+        Archive::Refused(e) => (StatusCode::CONFLICT, format!("{e:#}\n")).into_response(),
+    })
+}
+
+/// What [`AppState::archive`] came to.
+pub(crate) enum Archive {
+    Done(Archived),
+    Unknown,
+    /// The tracker refused the write
+    Refused(anyhow::Error),
+}
+
+impl<T> AppState<T>
+where
+    T: Tracker + Clone + Send + Sync + 'static,
+{
+    /// Archives `id` with its whole subtree, or brings it back (aim-fal.83.1): the `archived` label on every issue of
+    /// the subtree, or off it, as the user when `by_user`, else as the configured actor (the auto-archive agent).
+    /// Archived issues keep their stored positions; bringing them back drops those first, so the core places the
+    /// subtree again beside its parent like new issues and announces it to a placer. With `dry_run` it only answers.
+    pub(crate) async fn archive(
+        &self,
+        id: &str,
+        archived: bool,
+        dry_run: bool,
+        by_user: bool,
+    ) -> Result<Archive> {
+        let graph = read_whole_graph(&self.tracker).await?;
+        if !graph.nodes.iter().any(|n| n.id == id) {
+            return Ok(Archive::Unknown);
         }
-    }
-    let tracker = s.tracker.clone();
-    let ids = answer.ids.clone();
-    let archived = b.archived;
-    match tokio::task::spawn_blocking(move || tracker.set_archived(&ids, archived))
-        .await
-        .context("writing to the tracker")?
-    {
-        Ok(()) => Ok(Json(answer).into_response()),
-        Err(e) => Ok((StatusCode::CONFLICT, format!("{e:#}\n")).into_response()),
+        let ids = graph.subtree(id);
+        let in_tree: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
+        let open = graph
+            .nodes
+            .iter()
+            .filter(|n| in_tree.contains(n.id.as_str()) && n.status != "closed")
+            .map(|n| n.id.clone())
+            .collect();
+        let answer = Archived { ids, open };
+        if dry_run {
+            return Ok(Archive::Done(answer));
+        }
+        if !archived {
+            // before the label comes off: placement must find them without a position once they are live again
+            let was_archived: Vec<&String> = answer
+                .ids
+                .iter()
+                .filter(|id| graph.nodes.iter().any(|n| &n.id == *id && n.archived()))
+                .collect();
+            let (_, changes) = self
+                .layout
+                .update(|layout| {
+                    LayoutChange::positions(
+                        was_archived
+                            .iter()
+                            .filter(|id| layout.positions.contains_key(id.as_str()))
+                            .map(|id| ((*id).clone(), None))
+                            .collect(),
+                    )
+                })
+                .await?;
+            if !changes.is_empty() {
+                self.layout_changed(&changes, false);
+            }
+        }
+        let tracker = self.tracker.clone();
+        let ids = answer.ids.clone();
+        match tokio::task::spawn_blocking(move || tracker.set_archived(&ids, archived, by_user))
+            .await
+            .context("writing to the tracker")?
+        {
+            Ok(()) => Ok(Archive::Done(answer)),
+            Err(e) => Ok(Archive::Refused(e)),
+        }
     }
 }
 

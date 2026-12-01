@@ -172,14 +172,16 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
   padding: 8px 12px; box-shadow: var(--shadow); display: grid; gap: 3px; max-width: min(260px, calc(100vw - 20px)); box-sizing: border-box;
 }
 #legend[hidden] { display: none; }
-#reorder-menu {
+#reorder-menu, #auto-archive-menu {
   position: fixed; bottom: var(--zoombar-top, 46px); left: 10px; max-height: calc(100vh - var(--zoombar-top, 46px) - 10px); overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
   padding: 8px 12px; box-shadow: var(--shadow); display: grid; gap: 6px; max-width: min(320px, calc(100vw - 20px)); box-sizing: border-box; z-index: 5;
 }
-#reorder-menu[hidden] { display: none; }
-#reorder-menu .title { font-weight: 600; }
-#reorder-menu label { display: block; cursor: pointer; }
-#reorder-menu .actions { display: flex; gap: 6px; }
+#reorder-menu[hidden], #auto-archive-menu[hidden] { display: none; }
+#reorder-menu .title, #auto-archive-menu .title { font-weight: 600; }
+#reorder-menu label, #auto-archive-menu label { display: block; cursor: pointer; }
+#reorder-menu .actions, #auto-archive-menu .actions { display: flex; gap: 6px; }
+/* The confirmation before archiving a subtree that holds open issues (aim-fal.83.1). */
+.archive-ask { display: grid; gap: 6px; margin-top: 6px; }
 .sw { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 8px; vertical-align: -1px; }
 .sw.v-ready { background: var(--ready); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ready) 22%, transparent); }
 .sw.v-active { background: var(--active); }

@@ -17,7 +17,9 @@ export type PlacerJob =
   | { kind: "placement"; ids: string[] }
   | { kind: "reorder"; scope: string; level?: ReorderLevel; steering?: string; restructure?: boolean; store?: BrStore }
   | { kind: "icons"; ids: string[] }
-  | { kind: "redraw-icon"; id: string; request: string };
+  | { kind: "redraw-icon"; id: string; request: string }
+  /** aim-fal.83.1, Auto-archive: archive finished work in a scope. */
+  | { kind: "archive"; scope: string };
 
 /**
  * How deep a reorder goes (aim-fal.59): `all` may move every node of the scope; `areas` moves
@@ -76,6 +78,7 @@ export const NO_ICON_MODEL = "No icon model is set: set Icon model in the beads-
 /** One placer at a time per job key: one for new nodes, one per reorder scope. */
 export function jobKey(job: PlacerJob): string {
   if (job.kind === "redraw-icon") return `icon:${job.id}`;
+  if (job.kind === "archive") return `archive:${job.scope}`;
   return job.kind === "reorder" ? `reorder:${job.scope}` : job.kind;
 }
 
@@ -90,7 +93,7 @@ export function placerTitle(job: PlacerJob): string {
   if (job.kind === "placement") return `Placer (${job.ids.length === 1 ? job.ids[0] : `${job.ids.length} new nodes`})`;
   const scope = parseScope(job.scope);
   const what = !scope || scope.kind === "everything" ? "whole graph" : scope.kind === "repo" ? scope.repo : scope.id;
-  return `Placer (${what})`;
+  return job.kind === "archive" ? `Auto-archive (${what})` : `Placer (${what})`;
 }
 
 /** Where the rest of the guidance is: Claude Code cuts MCP server instructions at 4,096 characters (aim-fal.61). */
@@ -105,6 +108,7 @@ const TOOL_GUIDANCE =
 export function placerPrompt(job: PlacerJob, rules: string | null = null): string {
   if (job.kind === "icons") return iconPrompt(job.ids);
   if (job.kind === "redraw-icon") return redrawPrompt(job.id, job.request);
+  if (job.kind === "archive") return archivePrompt(job.scope);
   if (job.kind === "placement") {
     return withGuidance(rules, null, [
       `New issues in the beads graph need a place in its layout: ${job.ids.join(", ")}.`,
@@ -140,6 +144,28 @@ export function placerPrompt(job: PlacerJob, rules: string | null = null): strin
     `Place every node of ${what} that layout_unplaced lists, too: new nodes may wait in an area beside the graph until someone places them.`,
     `Leave nodes outside ${what} where they are: the core holds a lock on ${what} for you while you work and refuses a write outside it, naming the nodes outside. And ${restructure ? "change nothing in br beyond the structure above" : "don't change the issues themselves"}. At the end, measure again with the same selector. ${restructure ? `${CHANGES_REPORT} Then report` : "Report"} each section: its top node or its nodes, the scheme you chose and the reason for it. Then the bounds, overlaps and crossings before and after.`,
   ]);
+}
+
+/**
+ * The prompt of an Auto-archive agent (aim-fal.83.1, Anders: "Nobody's going to go through all nodes to archive
+ * them. That needs to be a job for an agent."): it archives finished work in the scope through the core's
+ * graph_archive tool, whole projects or epics rather than single leaves, by its own judgement, and reports each
+ * subtree it archived. Undo is the view's archive: Unarchive.
+ */
+export function archivePrompt(scopeName: string): string {
+  const scope = parseScope(scopeName);
+  const [what, selector] =
+    !scope || scope.kind === "everything"
+      ? ["the whole graph", `{"all": true}`]
+      : scope.kind === "repo"
+        ? [`the part of the graph that belongs to ${scope.repo}`, `{"repo": "${scope.repo}"}`]
+        : [`${scope.id} and its descendants`, `{"subtree": "${scope.id}"}`];
+  return [
+    `Archive the finished work in ${what} in the beads graph, so done issues stop crowding it. Use the beads-graph MCP server: layout_read with ${selector} lists the issues of the scope with their status, type and parent (page through it when it says there is more); \`br show <id>\` gives the text of an issue when you need it.`,
+    "Archive with graph_archive: it archives an issue together with its whole subtree. Archive finished work as a whole: a project or an epic whose work is done, at the highest issue where that holds, rather than single leaves. Leave a closed issue whose parent still has open work where it is; it goes with its parent later. A subtree that still holds open issues stays, unless the open ones are clearly finished or abandoned (a done epic left open after its children closed); when in doubt, leave it. Check each candidate with `dryRun: true` first: `open` lists what in it isn't closed.",
+    `Stay inside ${what}. Change nothing else: no status, text, edges or layout, and don't close or reopen issues. Archiving is undone in the view: the Archive button beside the search finds an archived issue, and Unarchive puts it back.`,
+    "Report each subtree you archived, one per line: its top issue's ID and title, how many issues it held, and in a few words why it counted as finished (say so where it held open issues). Then the candidates you left and why. Say so when you archived nothing.",
+  ].join("\n\n");
 }
 
 /** How a restructuring placer reports what it changed in br, so the user can review it and undo it. */
@@ -202,7 +228,9 @@ function fence(text: string): string {
  * The lock a job takes in the core (aim-fal.73), under a placeholder holder until the agent has an ID: a rearrangement
  * its scope, a placement its nodes (the core adds their siblings), icon agents their project roots.
  */
-export function lockRequest(job: PlacerJob, holder: string): LockRequest {
+export function lockRequest(job: PlacerJob, holder: string): LockRequest | null {
+  // Archiving writes no layout, and a lock of its own would be a new kind in the core's /api/locks.
+  if (job.kind === "archive") return null;
   const name = placerTitle(job);
   if (job.kind === "reorder") return { holder, name, job: "rearrange", scope: job.scope };
   if (job.kind === "placement") return { holder, name, job: "placement", scope: "nodes", ids: job.ids };
@@ -249,7 +277,8 @@ export class Placers {
     const config = icon ? agentConfig({ ...settings, provider: settings.iconProvider }) : agentConfig(settings);
     // Read on every start (aim-fal.59), so an edit of the file applies to the next placer.
     let rules: string | null = null;
-    if (!icon) {
+    // The standing rules are arranging preferences: an Auto-archive agent arranges nothing.
+    if (!icon && job.kind !== "archive") {
       const read = await readStandingRules(settings.rulesFile);
       if (read.problem) this.log(read.problem);
       rules = read.text;
@@ -265,8 +294,8 @@ export class Placers {
     const workspace = await workspaceFor(paseo, where, "Starting a placer");
     // The lock first: a refusal throws LockBusy before any agent starts.
     let lock: Held | null = null;
-    if (this.locks) {
-      const request = lockRequest(job, `pending:${key}:${Date.now().toString(36)}`);
+    const request = this.locks ? lockRequest(job, `pending:${key}:${Date.now().toString(36)}`) : null;
+    if (this.locks && request) {
       lock = { lockId: (await this.locks.take(request)).id, request };
       this.pending.set(key, lock);
     }

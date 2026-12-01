@@ -1,6 +1,6 @@
 import { useRpc, useSubscription } from "@getpaseo/plugin/client";
 import { useEffect, useMemo, useRef } from "react";
-import { answerRpc, changeIconRpc, modelsRpc, reorderRpc, sendMessageRpc, sessionsSubscription, startSessionRpc } from "../shared/contracts";
+import { answerRpc, autoArchiveRpc, changeIconRpc, modelsRpc, reorderRpc, sendMessageRpc, sessionsSubscription, startSessionRpc } from "../shared/contracts";
 import { type HostBridge, createHostBridge } from "./bridge";
 import type { Capability, ThemeMode } from "./protocol";
 
@@ -21,6 +21,7 @@ export function useHostBridge(config: HostBridgeConfig) {
   const startSession = useRpc(startSessionRpc);
   const sendMessage = useRpc(sendMessageRpc);
   const reorder = useRpc(reorderRpc);
+  const autoArchive = useRpc(autoArchiveRpc);
   const answer = useRpc(answerRpc);
   const changeIcon = useRpc(changeIconRpc);
   const models = useRpc(modelsRpc);
@@ -31,7 +32,7 @@ export function useHostBridge(config: HostBridgeConfig) {
   const capabilities = useMemo(() => {
     const list: Capability[] = ["sessions", "send-message", "answer", "change-icon"];
     if (config.openAgent) list.push("open-session");
-    if (config.startIn) list.push("start-session", "reorder");
+    if (config.startIn) list.push("start-session", "reorder", "auto-archive");
     return list;
   }, [config.openAgent !== undefined, config.startIn !== null]);
 
@@ -55,6 +56,12 @@ export function useHostBridge(config: HostBridgeConfig) {
         if (!where) return;
         // The placer shows up in Paseo; the view moves its nodes as they are placed.
         await reorder({ scope, ...options, ...where });
+      },
+      autoArchive: async (scope) => {
+        const where = latest.current.startIn;
+        if (!where) return;
+        // The agent shows up in Paseo; what it archives leaves the view as it goes.
+        await autoArchive({ scope, ...where });
       },
       onError: (error) => latest.current.onError?.(error),
     });

@@ -156,7 +156,7 @@ export class Panel {
       el("header", {}, el("div", { class: "id" }, n.id), close),
       this.editor.titleBlock(id, n.title),
       chips,
-      this.editor.stateBlock(id, n.status, link),
+      this.editor.stateBlock(id, n.status, link, !!n.labels?.includes("archived")),
       // The parent with its project's icon and its title (Anders, 2026-11-30: "And here").
       n.parent
         ? el("p", { class: "muted parent" }, "Parent: ", this.actions.icon?.(n.parent) ?? null, link(n.parent), model.nodes.has(n.parent) ? el("span", { class: "ptitle" }, model.nodes.get(n.parent)!.node.title) : null)

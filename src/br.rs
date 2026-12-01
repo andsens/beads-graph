@@ -604,11 +604,11 @@ impl Tracker for BrTracker {
         })
     }
 
-    /// br's label writes, as the user, in one connection and one flush; a deleted or unknown issue refuses them all
-    /// before any is written.
-    fn set_archived(&self, ids: &[String], archived: bool) -> Result<()> {
+    /// br's label writes, in one connection and one flush; a deleted or unknown issue refuses them all before any is
+    /// written.
+    fn set_archived(&self, ids: &[String], archived: bool, by_user: bool) -> Result<()> {
         on_big_stack(|| {
-            self.mutate_as_user(|res, actor, _| {
+            let write = |res: &mut OpenStorageResult, actor: &str, _: &PolicyDocument| -> Result<()> {
                 let storage = &mut res.storage;
                 for id in ids {
                     require_issue(storage, id)?;
@@ -626,7 +626,12 @@ impl Tracker for BrTracker {
                     }
                 }
                 Ok(())
-            })
+            };
+            if by_user {
+                self.mutate_as_user(write)
+            } else {
+                self.mutate(write)
+            }
         })
     }
 }

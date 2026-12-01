@@ -37,6 +37,7 @@
     <button id="marker" title="Marker: click to leave a note for whoever works on the view (m)" aria-pressed="false" hidden>✎ Note</button>
     <button id="everything" title="Back to the whole graph" hidden>Everything</button>
     <button id="reorder" title="Have an agent lay out this part of the graph again" hidden>Rearrange…</button>
+    <button id="auto-archive" title="Have an agent archive the finished work in part of the graph" hidden>Auto-archive…</button>
   </span>
   <span class="group">
     <button id="zoombar-more" title="More" aria-label="More" aria-haspopup="true" aria-controls="zoombar-menu" aria-expanded="false" hidden>…</button>
@@ -54,6 +55,12 @@
   <label title="First add or remove blocks and related dependencies, create epics as bases and move issues under them in br; issues keep their text"><input type="checkbox" id="reorder-restructure"> Allow restructure</label>
   <div id="reorder-steering"></div>
   <div class="actions"><button type="submit">Start</button> <button type="button" id="reorder-cancel" class="secondary">Cancel</button></div>
+</form>
+<form id="auto-archive-menu" hidden>
+  <div class="title">Archive the finished work in</div>
+  <div id="auto-archive-scopes"></div>
+  <div class="muted small">An agent archives whole projects and epics that are done, and reports each. Unarchive from the Archive search.</div>
+  <div class="actions"><button type="submit">Start</button> <button type="button" id="auto-archive-cancel" class="secondary">Cancel</button></div>
 </form>
 <div id="legend" hidden>
   <div><span class="sw v-ready"></span>ready</div>

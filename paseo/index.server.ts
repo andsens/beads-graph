@@ -24,6 +24,7 @@ import {
   changeIconRpc,
   modelsRpc,
   reorderRpc,
+  autoArchiveRpc,
   rulesStatusRpc,
   sendMessageRpc,
   sessionsSubscription,
@@ -277,6 +278,17 @@ export default function contribute(server: PluginServerContext) {
     const store = restructure ? { db: state.values.db.trim() || undefined, dir: await coreDir() } : undefined;
     const job = { kind: "reorder" as const, scope, level, steering, restructure, store };
     const sessionId = await placers.dispatch(context.paseo, state.values, job, { workspaceId, cwd });
+    return { sessionId };
+  });
+
+  // aim-fal.83.1, Auto-archive: an agent that archives finished work in a scope, started the way placers are.
+  server.handle(autoArchiveRpc, async ({ scope, workspaceId, cwd }, context) => {
+    latest = context.paseo;
+    const state = await settings.read();
+    if (state.status !== "ready") throw new Error(`beads-graph settings: ${state.error}`);
+    await coreBase();
+    const sessionId = await placers.dispatch(context.paseo, state.values, { kind: "archive", scope }, { workspaceId, cwd });
+    if (sessionId) log(`auto-archive agent ${sessionId} started for ${scope}`);
     return { sessionId };
   });
 

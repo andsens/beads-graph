@@ -2,7 +2,7 @@
 // its state (e.g. close it)"): in the side panel, the title edits in place and the status changes to what br's
 // workflow allows, closing with a reason, reopening a closed issue. Every write goes through the core into br, as the
 // user (contract section 2). The title field and the close reason are the shared text input (aim-fal.74).
-import { closeIssue, fetchStatusOptions, renameIssue, reopenIssue, setIssueStatus, type StatusOptions } from "./api";
+import { closeIssue, fetchStatusOptions, postArchive, renameIssue, reopenIssue, setIssueStatus, type StatusOptions } from "./api";
 import { el } from "./dom";
 import { statusLabel, titleHint } from "./edit-text";
 import type { Model } from "./model";
@@ -29,6 +29,8 @@ export class IssueEditor {
   private pendingTitles = new Map<string, string>();
   /** The close reason's text, per issue, while the close box is open */
   private closeDrafts = new Map<string, string>();
+  /** A subtree that holds open issues, waiting for the archive to be confirmed (aim-fal.83.1) */
+  private archiveAsks = new Map<string, { ids: string[]; open: string[] }>();
   /** Writes on their way: `title:<id>`, `state:<id>` */
   private busy = new Set<string>();
   private notices = new Map<string, Notice>();
@@ -128,7 +130,7 @@ export class IssueEditor {
 
   /** The status as a choice of what the workflow allows from here, Close… with its reason box, or Reopen on a closed
    *  issue; why it can't start when blockers keep it. */
-  stateBlock(id: string, status: string, link: (id: string) => HTMLElement): HTMLElement {
+  stateBlock(id: string, status: string, link: (id: string) => HTMLElement, archived = false): HTMLElement {
     // Options read for another status than the graph shows are on their way out: a write just changed it.
     const held = this.options?.id === id ? this.options.value : undefined;
     const opts = held?.status === status ? held : undefined;
@@ -173,11 +175,53 @@ export class IssueEditor {
       }
     }
 
+    // aim-fal.83.1: archive the node with its subtree; with open issues in it, a confirmation first. An archived node
+    // (the archive's clean view) comes back through Unarchive at the top instead.
+    if (!archived && !this.archiveAsks.has(id)) {
+      const archive = el("button", { class: "secondary", title: "Take it and everything under it off the graph, into the archive" }, "Archive");
+      if (busy) archive.setAttribute("disabled", "");
+      archive.addEventListener("click", () => this.archive(id));
+      row.append(archive);
+    }
+
     const blockers = closed ? [] : (opts?.blockers ?? []);
     const why = blockers.length
       ? el("p", { class: "muted small" }, "Can't start while ", ...blockers.flatMap((b, i) => [i ? ", " : "", link(b)]), blockers.length > 1 ? " are open." : " is open.")
       : null;
-    return el("section", { class: "state" }, row, why, this.closeBox(id, busy, closed), this.noticeOf(`state:${id}`));
+    return el("section", { class: "state" }, row, why, this.closeBox(id, busy, closed), this.archiveBox(id, busy, link), this.noticeOf(`state:${id}`));
+  }
+
+  /** Archive: a dry run first; without open issues in the subtree it archives at once, with some it asks. */
+  private archive(id: string): void {
+    this.write(id, async () => {
+      const tree = await postArchive(id, true, true);
+      if (tree.open.length) this.archiveAsks.set(id, tree);
+      else await postArchive(id, true);
+    }, "It couldn't be archived");
+  }
+
+  private archiveBox(id: string, busy: boolean, link: (id: string) => HTMLElement): HTMLElement | null {
+    const ask = this.archiveAsks.get(id);
+    if (!ask) return null;
+    const n = ask.open.length;
+    const shown = ask.open.slice(0, 5);
+    const text = el(
+      "p",
+      { class: "small" },
+      `${n} of the ${ask.ids.length} issues it takes along ${n === 1 ? "is" : "are"} still open: `,
+      ...shown.flatMap((o, i) => [i ? ", " : "", link(o)]),
+      n > shown.length ? ` and ${n - shown.length} more` : "",
+      ". Archive anyway?",
+    );
+    const yes = el("button", { title: "Archive it with its subtree, open issues included" }, busy ? "Archiving…" : "Archive anyway");
+    const no = el("button", { class: "secondary", title: "Keep it on the graph" }, "Cancel");
+    if (busy) yes.setAttribute("disabled", "");
+    yes.addEventListener("click", () => this.write(id, () => postArchive(id, true).then(() => undefined), "It couldn't be archived", () => this.archiveAsks.delete(id)));
+    no.addEventListener("click", () => {
+      this.archiveAsks.delete(id);
+      this.changed();
+    });
+    return el("div", { class: "archive-ask" }, text, el("div", { class: "state-row" }, yes, no));
   }
 
   private closeBox(id: string, busy: boolean, closed: boolean): HTMLElement | null {

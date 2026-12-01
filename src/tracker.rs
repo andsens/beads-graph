@@ -187,9 +187,9 @@ pub trait Tracker {
     /// Answers an open decision (Anders, on aim-fal.53): the text as a comment by the user's actor (aim-fal.75),
     /// then the [`OPEN_DECISION`] label off. Refuses an issue that isn't a decision or carries no such label.
     fn answer_decision(&self, id: &str, text: &str) -> anyhow::Result<Comment>;
-    /// Puts the [`ARCHIVED`] label on each of `ids` (`archived`) or takes it off, as the user (aim-fal.83.1); IDs that
-    /// already are that way stay as they are.
-    fn set_archived(&self, ids: &[String], archived: bool) -> anyhow::Result<()>;
+    /// Puts the [`ARCHIVED`] label on each of `ids` (`archived`) or takes it off (aim-fal.83.1), as the user when
+    /// `by_user` (the view), else as the configured actor (an agent); IDs that already are that way stay as they are.
+    fn set_archived(&self, ids: &[String], archived: bool, by_user: bool) -> anyhow::Result<()>;
 }
 
 /// The label of an archived issue (aim-fal.83.1): the main graph leaves it out, the archive lists it.

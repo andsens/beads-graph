@@ -153,6 +153,21 @@ export const reorderRpc = defineRpc({
 });
 
 /**
+ * Start an agent that archives finished work in a scope (aim-fal.83.1, Auto-archive): whole
+ * projects or epics, by its own judgement, through the core's graph_archive tool. Same scopes and
+ * where as a reorder. Answers null for the session when one for the same scope still runs.
+ */
+export const autoArchiveRpc = defineRpc({
+  name: "graph.auto-archive",
+  input: z.object({
+    scope: z.string().min(1),
+    workspaceId: z.string().min(1).optional(),
+    cwd: z.string().min(1).optional(),
+  }),
+  output: z.object({ sessionId: z.string().nullable() }),
+});
+
+/**
  * Redraw the icon of a project (aim-fal.60): one icon agent for that project root, with the job
  * prompt and the user's request, on the Icon model setting. Refuses with an error saying so when
  * that setting is empty. Answers null for the session when a redraw of that icon still runs.

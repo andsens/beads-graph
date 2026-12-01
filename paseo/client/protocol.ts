@@ -6,7 +6,7 @@ import { AnswerSchema, type ModelCatalog, type Session } from "../shared/contrac
 export const SOURCE = "beads-graph";
 export const VERSION = 1;
 
-export const CAPABILITIES = ["open-session", "start-session", "send-message", "sessions", "reorder", "answer", "change-icon"] as const;
+export const CAPABILITIES = ["open-session", "start-session", "send-message", "sessions", "reorder", "answer", "change-icon", "auto-archive"] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
 export type ThemeMode = "light" | "dark";
@@ -45,6 +45,8 @@ const ViewMessageSchema = z.discriminatedUnion("type", [
     steering: z.string().optional(),
     restructure: z.boolean().optional(),
   }),
+  /** aim-fal.83.1: start an agent that archives finished work in a scope. */
+  z.object({ type: z.literal("auto-archive"), scope: z.string().min(1) }),
   AnswerSchema.extend({ type: z.literal("answer") }),
   z.object({ type: z.literal("change-icon"), nodeId: z.string().min(1), text: z.string().trim().min(1) }),
 ]);

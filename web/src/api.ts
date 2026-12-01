@@ -17,10 +17,11 @@ export async function fetchArchiveText(): Promise<string> {
   return res.text();
 }
 
-/** Archives an issue with its subtree, or brings it back (`archived` false), as the user (aim-fal.83.1). Answers the
- *  IDs it wrote and those of them still open; throws with the core's words when it refuses. */
-export async function postArchive(id: string, archived: boolean): Promise<{ ids: string[]; open: string[] }> {
-  const res = await fetch("api/archive", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, archived }) });
+/** Archives an issue with its subtree, or brings it back (`archived` false), as the user (aim-fal.83.1); with
+ *  `dryRun` it only answers. Answers the IDs of the subtree and those of them still open; throws with the core's words
+ *  when it refuses. */
+export async function postArchive(id: string, archived: boolean, dryRun = false): Promise<{ ids: string[]; open: string[] }> {
+  const res = await fetch("api/archive", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id, archived, ...(dryRun ? { dryRun } : {}) }) });
   if (!res.ok) throw new Error((await res.text()).trim() || `POST api/archive: ${res.status}`);
   return (await res.json()) as { ids: string[]; open: string[] };
 }

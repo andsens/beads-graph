@@ -2,7 +2,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { NO_ICON_MODEL, type PlacerJob, Placers, SseParser, followPlacement, jobKey, parseScope, placerPrompt, placerTitle, readStandingRules } from "../server/placer";
+import { NO_ICON_MODEL, type PlacerJob, Placers, SseParser, followPlacement, jobKey, lockRequest, parseScope, placerPrompt, placerTitle, readStandingRules } from "../server/placer";
 import { NODE_LABEL, PLACER_LABEL } from "../shared/contracts";
 import { LockBusy } from "../server/locks";
 
@@ -15,6 +15,21 @@ describe("parseScope", () => {
     expect(parseScope("idea:aim-fal")).toEqual({ kind: "idea", id: "aim-fal" });
     expect(parseScope("repo:nope")).toBeNull();
     expect(parseScope("anything")).toBeNull();
+  });
+});
+
+describe("auto-archive (aim-fal.83.1)", () => {
+  it("is its own job per scope, without a lock or the standing rules", () => {
+    const job: PlacerJob = { kind: "archive", scope: "idea:aim-fal" };
+    expect(jobKey(job)).toBe("archive:idea:aim-fal");
+    expect(placerTitle(job)).toBe("Auto-archive (aim-fal)");
+    expect(placerTitle({ kind: "archive", scope: "everything" })).toBe("Auto-archive (whole graph)");
+    expect(lockRequest(job, "x")).toBeNull();
+    const prompt = placerPrompt(job, "keep decisions left");
+    expect(prompt).toContain(`{"subtree": "aim-fal"}`);
+    expect(prompt).toContain("graph_archive");
+    expect(prompt).toContain("dryRun");
+    expect(prompt).not.toContain("keep decisions left");
   });
 });
 

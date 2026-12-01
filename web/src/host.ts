@@ -3,7 +3,7 @@ import type { Answer, Capability, ModelCatalog, ModelChoice, Session, Suggest, T
 
 const SOURCE = "beads-graph";
 const VERSION = 1;
-const KNOWN_CAPS: Capability[] = ["open-session", "start-session", "send-message", "sessions", "reorder", "answer", "change-icon"];
+const KNOWN_CAPS: Capability[] = ["open-session", "start-session", "send-message", "sessions", "reorder", "answer", "change-icon", "auto-archive"];
 
 export interface HostEvents {
   hello(host: string, caps: Set<Capability>): void;
@@ -67,6 +67,11 @@ export class Host {
     if (!this.can("reorder")) return;
     const text = steering.trim();
     this.post("reorder", { scope, level, ...(text ? { steering: text } : {}), ...(restructure ? { restructure: true } : {}) });
+  }
+
+  /** Ask the host for an agent that archives finished work in a scope (aim-fal.83.1, Auto-archive). */
+  autoArchive(scope: string): void {
+    if (this.can("auto-archive")) this.post("auto-archive", { scope });
   }
 
   /** Ask the host to redraw a project icon following the user's request (aim-fal.60). False without the capability. */

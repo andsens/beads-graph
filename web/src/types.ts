@@ -147,6 +147,6 @@ export interface Answer {
   actionId?: string;
 }
 
-export type Capability = "open-session" | "start-session" | "send-message" | "sessions" | "reorder" | "answer" | "change-icon";
+export type Capability = "open-session" | "start-session" | "send-message" | "sessions" | "reorder" | "answer" | "change-icon" | "auto-archive";
 
 export type ThemeMode = "light" | "dark";

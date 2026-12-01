@@ -510,6 +510,25 @@ fn tools() -> Value {
             "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
         },
         {
+            "name": "graph_archive",
+            "title": "Archive a finished subtree",
+            "description": "\
+    Archives the issue `id` with its whole subtree (every issue below it by parent): each gets the label `archived`, \
+    and the graph leaves them out from then on (aim-fal.83.1). Archive finished work as a whole, a project or an \
+    epic, not single leaves. The answer lists the subtree (`ids`) and those of it that aren't closed (`open`). \
+    `dryRun: true` answers the same and archives nothing: use it to check a subtree first. Nothing is lost: Anders \
+    brings a subtree back from the view's archive. Changes no issue but its labels, and no layout.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "The issue at the top of the subtree"},
+                    "dryRun": {"type": "boolean", "description": "Only answer what it would archive"}
+                },
+                "required": ["id"]
+            },
+            "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
+        },
+        {
             "name": "layout_unplaced",
             "title": "List unplaced nodes",
             "description": "\
@@ -724,6 +743,7 @@ where
                 | "layout_section_clear"
                 | "layout_route"
                 | "graph_highlight"
+                | "graph_archive"
                 | "graph_icon_set" => match call(s, name, args, agent).await {
                     Ok(Answer::Json(v)) => ok(id, text_result(&v, false)),
                     Ok(Answer::Text(t)) => ok(
@@ -1119,6 +1139,15 @@ fn short(text: &str, max: usize) -> String {
     }
 }
 
+/// graph_archive (aim-fal.83.1)
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ArchiveArgs {
+    id: String,
+    #[serde(default)]
+    dry_run: bool,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct IconArgs {
@@ -1421,6 +1450,21 @@ where
                 })
                 .collect();
             Ok(Answer::Json(json!({"unplaced": nodes})))
+        }
+        "graph_archive" => {
+            let a: ArchiveArgs = args(raw)?;
+            if !shape.contains(&a.id) {
+                return Err(unknown(&[a.id]));
+            }
+            match s.archive(&a.id, true, a.dry_run, false).await? {
+                crate::serve::Archive::Done(answer) => Ok(Answer::Json(json!({
+                    "ids": answer.ids,
+                    "open": answer.open,
+                    "archived": !a.dry_run,
+                }))),
+                crate::serve::Archive::Unknown => Err(unknown(&[a.id])),
+                crate::serve::Archive::Refused(e) => Err(Failure::Tool(format!("{e:#}"))),
+            }
         }
         "graph_highlight" => {
             let a: HighlightArgs = args(raw)?;

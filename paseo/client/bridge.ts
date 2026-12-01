@@ -29,6 +29,8 @@ export interface HostBridgeOptions {
   sendMessage(sessionId: string, text: string): Promise<unknown>;
   /** Starts a placer that reorders the layout of a scope (contract section 4). */
   reorder(scope: string, options?: ReorderOptions): Promise<unknown>;
+  /** Starts an agent that archives finished work in a scope (aim-fal.83.1). */
+  autoArchive(scope: string): Promise<unknown>;
   /** Answers a pending question or permission of a session (aim-fal.53). */
   answer(answer: Answer): Promise<unknown>;
   /** Starts an agent that redraws a project icon (aim-fal.60); null when a redraw of it still runs. */
@@ -108,6 +110,9 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
           return;
         case "reorder":
           if (offers("reorder")) options.reorder(message.scope, { level: message.level, steering: message.steering, restructure: message.restructure }).catch(fail);
+          return;
+        case "auto-archive":
+          if (offers("auto-archive")) options.autoArchive(message.scope).catch(fail);
           return;
         case "change-icon":
           if (offers("change-icon")) {

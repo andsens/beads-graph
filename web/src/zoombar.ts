@@ -104,7 +104,7 @@ export class ZoomBar {
 }
 
 /** What folds into the overflow menu, least used first; the legend toggle goes last. − and + never fold. */
-const FOLD_ORDER = ["marker", "everything", "reorder", "fit", "legend-toggle"];
+const FOLD_ORDER = ["marker", "everything", "auto-archive", "reorder", "fit", "legend-toggle"];
 
 /**
  * Keeps every button of the bar reachable however narrow the view (aim-fal.77). The bar gets the width left of the

@@ -85,6 +85,7 @@ function setup(
     startSession: vi.fn(async () => {}),
     sendMessage: vi.fn(async () => {}),
     reorder: vi.fn(async () => {}),
+    autoArchive: vi.fn(async () => {}),
     answer: vi.fn(async () => {}),
     changeIcon: vi.fn(async (_nodeId: string, _text: string): Promise<{ sessionId: string | null }> => ({ sessionId: "a1" })),
     onError: vi.fn(),

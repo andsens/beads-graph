@@ -841,6 +841,7 @@ async fn mcp_handshake() {
             "layout_metrics",
             "layout_render",
             "graph_icon_set",
+            "graph_archive",
             "layout_unplaced",
             "layout_lock",
             "graph_highlight"
@@ -2820,6 +2821,29 @@ async fn rename_and_state_by_hand_through_br() {
     let (status, _) = post_json(&app, "/api/issues/reopen", serde_json::json!({"id": a})).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(node(&graph().await, &a)["status"], "open");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn archive_tool_archives_a_subtree_as_the_agent() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let epic = create(t, "epic", |_| {});
+    let a = create(t, "a", |i| i.parent = Some(epic.clone()));
+    t.close(&a, "done").unwrap();
+    let app = app(&ws);
+    let (err, r) = raw_tool(&app, "graph_archive", serde_json::json!({"id": epic, "dryRun": true})).await;
+    assert!(!err, "{r}");
+    assert_eq!(r["open"], serde_json::json!([epic]));
+    assert_eq!(r["archived"], false);
+    assert!(t.graph().unwrap().nodes.iter().all(|n| !n.archived()), "a dry run wrote");
+    // no lock needed: it writes no layout
+    let (err, r) = raw_tool(&app, "graph_archive", serde_json::json!({"id": epic})).await;
+    assert!(!err, "{r}");
+    assert_eq!(r["ids"], serde_json::json!([epic, a]));
+    assert!(t.graph().unwrap().nodes.iter().all(|n| n.archived()));
+    // archived: no longer in the graph the tools see
+    let (err, r) = raw_tool(&app, "graph_archive", serde_json::json!({"id": a})).await;
+    assert!(err, "{r}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

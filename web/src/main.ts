@@ -79,6 +79,7 @@ applyTheme();
 const host = new Host({
   hello() {
     document.getElementById("reorder")!.hidden = !host.can("reorder");
+    document.getElementById("auto-archive")!.hidden = !host.can("auto-archive");
     refreshPanel();
   },
   sessions(list) {
@@ -793,6 +794,7 @@ function scopeState(): void {
   document.getElementById("everything")!.hidden = params.scope === "everything" || !!archiveView;
   document.getElementById("archive-bar")!.hidden = !archiveView;
   document.getElementById("reorder")!.hidden = !!archiveView || !host.can("reorder");
+  document.getElementById("auto-archive")!.hidden = !!archiveView || !host.can("auto-archive");
 }
 
 function showError(msg: string | undefined, quiet = false): void {
@@ -1213,6 +1215,7 @@ function reorderScopes(): { scope: string; label: string }[] {
 document.getElementById("reorder-scopes")!.addEventListener("change", () => syncReorderLevel());
 
 function openReorder(): void {
+  autoArchiveMenu.hidden = true;
   const box = document.getElementById("reorder-scopes")!;
   box.replaceChildren(
     ...reorderScopes().map((o, i) => {
@@ -1257,6 +1260,36 @@ reorderMenu.addEventListener("submit", (e) => {
   reorderSteering.clear();
   restructure.checked = false;
   // The agent shows up in the host; its placements move the nodes here as they land.
+});
+
+// Auto-archive (aim-fal.83.1, Anders: "Yes, but call it Auto-archive or something."): an agent archives the finished
+// work of a scope, the same scopes as Rearrange, whole projects or epics by its own judgement, and reports each.
+const autoArchiveMenu = document.getElementById("auto-archive-menu") as HTMLFormElement;
+function openAutoArchive(): void {
+  document.getElementById("auto-archive-scopes")!.replaceChildren(
+    ...reorderScopes().map((o, i) => {
+      const input = el("input", { type: "radio", name: "scope", value: o.scope });
+      input.checked = i === 0;
+      return el("label", {}, input, " ", o.label);
+    }),
+  );
+  reorderMenu.hidden = true;
+  autoArchiveMenu.hidden = false;
+}
+document.getElementById("auto-archive")!.addEventListener("click", () => {
+  if (autoArchiveMenu.hidden) openAutoArchive();
+  else autoArchiveMenu.hidden = true;
+});
+document.getElementById("auto-archive-cancel")!.addEventListener("click", () => (autoArchiveMenu.hidden = true));
+autoArchiveMenu.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") autoArchiveMenu.hidden = true;
+});
+autoArchiveMenu.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const scope = (autoArchiveMenu.querySelector("input[name=scope]:checked") as HTMLInputElement | null)?.value;
+  autoArchiveMenu.hidden = true;
+  // The agent shows up in the host; what it archives leaves the graph as it goes.
+  if (scope) host.autoArchive(scope);
 });
 
 document.getElementById("legend-toggle")!.addEventListener("click", () => {
