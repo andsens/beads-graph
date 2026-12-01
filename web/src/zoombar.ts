@@ -2,8 +2,9 @@
 // toggle. The pips run from the farthest zoom out to the closest in, one per step of the zoom keys and buttons (0.8),
 // counted from 100%; those up to the current zoom are filled, the one nearest it stands out (no 100% marker:
 // Anders, it isn't the actual size of anything). A click on the pips zooms there, centred where the view is, with the fly-to animation; a drag along them
-// zooms as it goes.
+// zooms as it goes. Under the pointer the pips swell like a dock (aim-fal.89): most at the pointer, less with distance.
 import { ZOOM_MAX, ZOOM_MIN, type Camera } from "./camera";
+import { swell } from "./pip-swell";
 
 /** One step of the zoom keys and buttons. */
 export const ZOOM_STEP = 1.25;
@@ -47,7 +48,13 @@ export class ZoomBar {
       this.onMove();
       e.stopPropagation();
     });
+    // The swell follows the pointer along the bar and settles when it leaves; the heights are in style.css.
     track.addEventListener("pointermove", (e) => {
+      for (const p of this.pips) {
+        const r = p.getBoundingClientRect();
+        const v = swell(e.clientX - (r.left + r.right) / 2);
+        p.style.setProperty("--swell", v ? v.toFixed(3) : "0");
+      }
       if (!down) return;
       const k = at(e);
       if (Math.abs(Math.log(k / this.cam.k)) < 1e-6) return;
@@ -57,6 +64,9 @@ export class ZoomBar {
     const up = () => (down = false);
     track.addEventListener("pointerup", up);
     track.addEventListener("pointercancel", up);
+    track.addEventListener("pointerleave", () => {
+      for (const p of this.pips) p.style.removeProperty("--swell");
+    });
   }
 
   /** Shows the zoom of the camera; cheap when it hasn't changed. */
