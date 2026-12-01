@@ -12,7 +12,7 @@ import type { Note } from "./dev";
 import type { Motion, Rect, Sprites } from "./sprites";
 import { activeRank } from "./active-labels";
 import { boxAt, boxFont, boxIsBig, boxPath, boxPlain, boxTextShows, isBox, lineHeight, rimAlong, type Box } from "./boxes";
-import { ARCH, ARCH_LEVELS, archAt, archDashes, archDepth, archLevelDepth, CrossingIndex, drawShadow, RISE, RISE_LEVELS, riseHeight, riseLevelHeight, riseLine, risePointAt, riseRuns, overSplit, ShapeGrid, type ArchFrame, type Lift, type Shape, type Stroke, type WorldEdge } from "./depth";
+import { ARCH, ARCH_LEVELS, archAt, archDashes, archDepth, archLevelDepth, CrossingIndex, drawShadow, RISE, RISE_LEVELS, riseHeight, riseLevelHeight, riseLine, risePointAt, riseRuns, overSplit, FADE_STEPS, ShapeGrid, type ArchFrame, type Lift, type Shape, type Stroke, type WorldEdge } from "./depth";
 
 export interface RenderState {
   selected?: string;
@@ -321,7 +321,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   const lifted = new Map<string, LiftGroup>();
   // From the zoom at which box titles read, a lifted edge fades where it passes over a box it doesn't end at
   // (aim-fal.88), as the boxes show on screen.
-  const over = st.lift && boxTextShows(cam.k) ? overGrid(scene, cam, order, S, width, height) : undefined;
+  const over = st.lift && boxTextShows(cam.k) ? overGrid(ctx, scene, cam, order, S, width, height, st) : undefined;
   // An edge at a node on a collapsed idea ends at the idea's node instead (aim-fal.55); one inside it isn't drawn, and
   // several between the same two ends are drawn once.
   const folded = new Set<string>();
@@ -704,8 +704,8 @@ interface LiftGroup {
   alpha: number;
   width: number;
   runs: Point[][][];
-  /** The runs over a box (aim-fal.88), drawn faint. */
-  faint: Point[][][];
+  /** The runs over a box (aim-fal.88), by fade step (0 to FADE_STEPS − 1), then by height level; made when needed. */
+  faint: Point[][][][];
   shadows: Point[][][];
   arrows: number[];
 }
@@ -750,11 +750,21 @@ function gatherLift(
   let g = lifted.get(key);
   if (!g) {
     const levels = () => Array.from({ length: RISE_LEVELS }, () => [] as Point[][]);
-    lifted.set(key, (g = { hot, alpha: al, width, runs: levels(), faint: levels(), shadows: levels(), arrows: [] }));
+    lifted.set(key, (g = { hot, alpha: al, width, runs: levels(), faint: [], shadows: levels(), arrows: [] }));
   }
   const group = g;
   const cut = over && overSplit(r.pts, r.u, over, a, b);
-  if (cut) riseRuns(cut.pts, cut.u, (run, level, o) => (o ? group.faint : group.runs)[level]!.push(run), cut.over);
+  if (cut)
+    riseRuns(
+      cut.pts,
+      cut.u,
+      (run, level, fade) => {
+        if (fade >= FADE_STEPS) return void group.runs[level]!.push(run);
+        const f = (group.faint[fade] ??= Array.from({ length: RISE_LEVELS }, () => []));
+        f[level]!.push(run);
+      },
+      cut.fade,
+    );
   else riseRuns(r.pts, r.u, (run, level) => group.runs[level]!.push(run));
   if (RISE.shadow > 0) riseRuns(r.shadow, r.u, (run, level) => group.shadows[level]!.push(run));
   if (!arrow) return;
@@ -826,18 +836,21 @@ function drawLifted(ctx: CanvasRenderingContext2D, pal: Palette, lifted: Map<str
       traceRuns(ctx, runs);
       ctx.stroke();
     }
-    // Over a box, faint (aim-fal.88): butt ends, so nothing of the line pokes into the box at full strength.
+    // Over a box, fading in steps (aim-fal.88): butt ends, so the pieces meet without overlapping darker.
     ctx.lineCap = "butt";
-    for (let level = 0; level < RISE_LEVELS; level++) {
-      const runs = g.faint[level]!;
-      if (!runs.length) continue;
-      const u = riseLevelHeight(level);
-      ctx.globalAlpha = Math.min(1, g.alpha * (1 + RISE.bright * u)) * OVER_BOX;
-      ctx.lineWidth = g.width * (1 + RISE.grow * u);
-      ctx.beginPath();
-      traceRuns(ctx, runs);
-      ctx.stroke();
-    }
+    g.faint.forEach((byLevel, step) => {
+      const share = overBoxShare(step);
+      for (let level = 0; level < RISE_LEVELS; level++) {
+        const runs = byLevel[level]!;
+        if (!runs.length) continue;
+        const u = riseLevelHeight(level);
+        ctx.globalAlpha = Math.min(1, g.alpha * (1 + RISE.bright * u)) * share;
+        ctx.lineWidth = g.width * (1 + RISE.grow * u);
+        ctx.beginPath();
+        traceRuns(ctx, runs);
+        ctx.stroke();
+      }
+    });
     if (g.arrows.length) {
       ctx.globalAlpha = g.alpha;
       ctx.fillStyle = color;
@@ -857,12 +870,21 @@ function drawLifted(ctx: CanvasRenderingContext2D, pal: Palette, lifted: Map<str
   ctx.lineJoin = "miter";
 }
 
-/** How strong a lifted edge shows where it passes over a box (aim-fal.88), as a share of its opacity elsewhere. */
+/** How strong a lifted edge shows where it passes over the text of a box (aim-fal.88), as a share of its opacity
+ *  elsewhere. */
 const OVER_BOX = 0.2;
 
-/** The boxes on screen this frame that lifted edges fade over (aim-fal.88): every box but project roots (drawn as
- *  their bases). Diamonds keep their titles below them, in labels drawn over the edges. */
-function overGrid(scene: Scene, cam: Camera, order: string[], S: (id: string) => Point, width: number, height: number): ShapeGrid {
+/** The share of its opacity a lifted edge keeps at fade step `step` over a box: full at the border, eased down to
+ *  OVER_BOX where the text starts (Anders, 2026-12-01: "a fading progression that starts at the border and reaches
+ *  max when the actual text starts"). */
+function overBoxShare(step: number): number {
+  const f = step / FADE_STEPS;
+  return OVER_BOX + (1 - OVER_BOX) * f * f * (3 - 2 * f);
+}
+
+/** The boxes on screen this frame that lifted edges fade over (aim-fal.88), each with where its content starts: every
+ *  box but project roots (drawn as their bases). Diamonds keep their titles below them, in labels drawn over the edges. */
+function overGrid(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, order: string[], S: (id: string) => Point, width: number, height: number, st: RenderState): ShapeGrid {
   const shapes = new Map<string, Shape>();
   for (const id of order) {
     const m = scene.model!.nodes.get(id)!;
@@ -871,9 +893,31 @@ function overGrid(scene: Scene, cam: Camera, order: string[], S: (id: string) =>
     if (!box) continue;
     const c = S(id);
     if (c.x + box.hw < 0 || c.y + box.hh < 0 || c.x - box.hw > width || c.y - box.hh > height) continue;
-    shapes.set(id, { c, hw: box.hw, hh: box.hh, diamond: false });
+    shapes.set(id, { c, hw: box.hw, hh: box.hh, diamond: false, text: boxContent(ctx, m, c, box, st) });
   }
   return new ShapeGrid(shapes);
+}
+
+/** Where the content of a box starts and ends on screen, as drawBoxTitle and drawCollapsed draw it: the block of its
+ *  title lines (their widest line by the glyphs' height), with a collapsed idea's icon on the left. Its centre when
+ *  nothing is drawn inside. */
+function boxContent(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, box: Box, st: RenderState): [number, number, number, number] {
+  const shown = box.lines?.length && (m.collapsed || !m.dim || st.selected === m.node.id) ? box.lines : undefined;
+  const px = box.fontPx ?? 0;
+  const half = shown ? ((shown.length - 1) * lineHeight(px)) / 2 + px * 0.4 : 0;
+  let wide = 0;
+  if (shown) {
+    const font = boxFont(px, m.collapsed ? !m.faded : boxIsBig(m));
+    for (const t of shown) wide = Math.max(wide, Math.min(textWidth(ctx, font, t), box.maxW ?? Infinity));
+  }
+  if (m.collapsed) {
+    const s = box.icon ?? 0;
+    const pad = Math.min((box.hh * 2 - s) / 2, s * 0.2);
+    const x0 = c.x - box.hw + pad;
+    const top = Math.max(half, s / 2);
+    return [x0, c.y - top, x0 + s + pad + wide, c.y + top];
+  }
+  return [c.x - wide / 2, c.y - half, c.x + wide / 2, c.y + half];
 }
 
 const crossings = new CrossingIndex();

@@ -155,8 +155,11 @@ Depth that carries meaning, trials (`src/depth.ts`); each has a switch in the UR
   (six levels); nothing is drawn at rest. While aim-fal.85 is open, share, limit, shadow opacity and shadow drop are
   dev controls.
 - Fade over boxes (aim-fal.88; Anders, 2026-12-01: "#1 at 0.686"): from the zoom at which box titles read (title
-  font 6 px less one zoom step, zoom 0.686), a lifted edge draws at 0.2 of its opacity where it passes, as drawn on
-  screen, over a box it doesn't end at, with a hard edge at the box outline, so the title reads through it. Below
+  font 6 px less one zoom step, zoom 0.686), a lifted edge fades where it passes, as drawn on screen, over a box it
+  doesn't end at, so the title reads through it: from full strength at the box outline down to 0.2 of its opacity
+  where the box's content starts (its title lines as laid out at that zoom, a collapsed idea's icon too), and back
+  up on the way out (Anders, 2026-12-01: "a fading progression that starts at the border and reaches max when the
+  actual text starts"). The ramp goes in ten steps, eased, the line cut every 1.5 px over a box. Below
   that zoom nothing fades. Flat edges need none: they draw under the boxes and break around them (crossings), and
   arches lie under every box.
 

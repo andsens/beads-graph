@@ -115,6 +115,9 @@ export interface Shape {
   hw: number;
   hh: number;
   diamond: boolean;
+  /** Where its text starts and ends on screen (aim-fal.88): the rectangle x0, y0, x1, y1 of the title lines, for the
+   *  fade of a lifted edge over the box. */
+  text?: [number, number, number, number];
 }
 
 /** Gap between an edge and what it passes under, in CSS pixels on either side. */
@@ -281,15 +284,15 @@ export class ShapeGrid {
   }
 
   /** Calls `f` with the stretch [t0, t1] of segment pq inside each shape it runs through, but the shapes of `a` and
-   *  `b`. Stretches may overlap. */
-  spans(p: Point, q: Point, a: string, b: string, f: (t0: number, t1: number) => void): void {
+   *  `b`, and the shape. Stretches may overlap. */
+  spans(p: Point, q: Point, a: string, b: string, f: (t0: number, t1: number, sh: Shape) => void): void {
     // Most segments of a sampled line lie in one cell: no walk, nothing to see twice.
     const cx = Math.floor(p.x / CELL), cy = Math.floor(p.y / CELL);
     if (cx === Math.floor(q.x / CELL) && cy === Math.floor(q.y / CELL)) {
       for (const [id, sh] of this.cells.get(cellKey(cx, cy)) ?? []) {
         if (id === a || id === b) continue;
         const r = clip(p, q, sh, 0);
-        if (r) f(r[0], r[1]);
+        if (r) f(r[0], r[1], sh);
       }
       return;
     }
@@ -299,47 +302,83 @@ export class ShapeGrid {
         if (id === a || id === b || seen.has(id)) continue;
         seen.add(id);
         const r = clip(p, q, sh, 0);
-        if (r) f(r[0], r[1]);
+        if (r) f(r[0], r[1], sh);
       }
     });
   }
 }
 
-/** A lifted line (points `pts` at height shares `u`) cut where it passes over a shape of `grid` on screen other than
- *  those of its ends `a` and `b` (aim-fal.88): the points with a point added at each border crossed, and for each
- *  segment whether it lies over a shape. None when it passes over none. */
-export function overSplit(pts: Point[], u: number[], grid: ShapeGrid, a: string, b: string): { pts: Point[]; u: number[]; over: boolean[] } | undefined {
-  let out: { pts: Point[]; u: number[]; over: boolean[] } | undefined;
-  const spans: [number, number][] = [];
+/** Steps of the fade of a lifted edge over a box (aim-fal.88): a segment's fade runs from 0, as faint as it gets, to
+ *  FADE_STEPS, full strength (not over a box). Fine enough that the steps don't show along the ramp. */
+export const FADE_STEPS = 10;
+/** Longest piece of a line over a box, in pixels, that takes one fade step. */
+const FADE_PIECE = 1.5;
+
+/** How far point `p` inside shape `sh` is from fading out (aim-fal.88): 1 at its border, down to 0 where its text
+ *  starts, in x or y, whichever is nearer the border; 0 throughout without text. */
+export function fadeAt(p: Point, sh: Shape): number {
+  const t = sh.text;
+  if (!t) return 0;
+  const along = (v: number, lo: number, hi: number, a: number, b: number) =>
+    v < a ? (a - lo > 1e-6 ? (a - v) / (a - lo) : 1) : v > b ? (hi - b > 1e-6 ? (v - b) / (hi - b) : 1) : 0;
+  const f = Math.max(along(p.x, sh.c.x - sh.hw, sh.c.x + sh.hw, t[0], t[2]), along(p.y, sh.c.y - sh.hh, sh.c.y + sh.hh, t[1], t[3]));
+  return Math.min(1, f);
+}
+
+/** A lifted line (points `pts` at height shares `u`) where it passes over a shape of `grid` on screen other than those
+ *  of its ends `a` and `b` (aim-fal.88): the points with points added at each border crossed and every FADE_PIECE
+ *  pixels over a shape, and for each segment its fade step (FADE_STEPS where it lies over none; over several, the
+ *  faintest). None when it passes over none. */
+export function overSplit(pts: Point[], u: number[], grid: ShapeGrid, a: string, b: string): { pts: Point[]; u: number[]; fade: number[] } | undefined {
+  let out: { pts: Point[]; u: number[]; fade: number[] } | undefined;
+  const spans: [number, number, Shape][] = [];
+  const cuts: number[] = [];
   for (let i = 0; i + 1 < pts.length; i++) {
     const p = pts[i]!, q = pts[i + 1]!;
     spans.length = 0;
-    grid.spans(p, q, a, b, (t0, t1) => spans.push([t0, t1]));
+    grid.spans(p, q, a, b, (t0, t1, sh) => spans.push([t0, t1, sh]));
     if (!spans.length) {
       if (out) {
         out.pts.push(q);
         out.u.push(u[i + 1]!);
-        out.over.push(false);
+        out.fade.push(FADE_STEPS);
       }
       continue;
     }
-    if (!out) out = { pts: pts.slice(0, i + 1), u: u.slice(0, i + 1), over: new Array<boolean>(i).fill(false) };
+    if (!out) out = { pts: pts.slice(0, i + 1), u: u.slice(0, i + 1), fade: new Array<number>(i).fill(FADE_STEPS) };
     const o = out;
-    const add = (t: number, over: boolean) => {
+    const add = (t: number, fade: number) => {
       if (t <= 0) return;
       o.pts.push(t >= 1 ? q : { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
       o.u.push(t >= 1 ? u[i + 1]! : u[i]! + (u[i + 1]! - u[i]!) * t);
-      o.over.push(over);
+      o.fade.push(fade);
     };
-    spans.sort((g, h) => g[0] - h[0]);
-    let t = 0;
-    for (const [t0, t1] of spans) {
-      if (t1 <= t) continue;
-      if (t0 > t) add(t0, false);
-      add(t1, true);
-      t = t1;
+    // Between the borders crossed the shapes over the segment stay the same; each such stretch over one goes in
+    // pieces, each of the faintest step at its middle.
+    cuts.length = 0;
+    cuts.push(0, 1);
+    for (const [t0, t1] of spans) cuts.push(Math.max(0, t0), Math.min(1, t1));
+    cuts.sort((g, h) => g - h);
+    const len = Math.hypot(q.x - p.x, q.y - p.y);
+    for (let c = 0; c + 1 < cuts.length; c++) {
+      const s0 = cuts[c]!, s1 = cuts[c + 1]!;
+      if (s1 - s0 <= 1e-9) continue;
+      const m = (s0 + s1) / 2;
+      const under = spans.filter(([t0, t1]) => t0 <= m && m <= t1);
+      if (!under.length) {
+        add(s1, FADE_STEPS);
+        continue;
+      }
+      const n = Math.max(1, Math.ceil(((s1 - s0) * len) / FADE_PIECE));
+      for (let j = 1; j <= n; j++) {
+        const tm = s0 + ((j - 0.5) / n) * (s1 - s0);
+        const pm = { x: p.x + (q.x - p.x) * tm, y: p.y + (q.y - p.y) * tm };
+        let f = 1;
+        for (const [, , sh] of under) f = Math.min(f, fadeAt(pm, sh));
+        // Never full strength over a box, so a piece there keeps its butt ends.
+        add(j === n ? s1 : s0 + (j / n) * (s1 - s0), Math.min(FADE_STEPS - 1, Math.round(f * FADE_STEPS)));
+      }
     }
-    if (t < 1) add(1, false);
   }
   return out;
 }
@@ -658,16 +697,17 @@ export function risePointAt(line: Point[], m: number, f: ArchFrame): Point {
   return line[0]!;
 }
 
-/** Cuts a lifted line into runs by height level (0 at the surface to RISE_LEVELS − 1 at the top), and where `over`
- *  (one per segment) changes, each passed to `out`; neighbouring runs share their end point, so the line stays whole. */
-export function riseRuns(pts: Point[], u: number[], out: (run: Point[], level: number, over: boolean) => void, over?: boolean[]): void {
+/** Cuts a lifted line into runs by height level (0 at the surface to RISE_LEVELS − 1 at the top), and where its fade
+ *  step `fade` (one per segment, FADE_STEPS without) changes, each passed to `out`; neighbouring runs share their end
+ *  point, so the line stays whole. */
+export function riseRuns(pts: Point[], u: number[], out: (run: Point[], level: number, fade: number) => void, fade?: number[]): void {
   const lv = (w: number) => Math.min(RISE_LEVELS - 1, Math.floor(w * RISE_LEVELS));
   let run: Point[] = [pts[0]!];
   let level = lv((u[0]! + (u[1] ?? u[0]!)) / 2);
-  let on = !!over?.[0];
+  let on = fade?.[0] ?? FADE_STEPS;
   for (let i = 1; i < pts.length; i++) {
     const l = lv((u[i - 1]! + u[i]!) / 2);
-    const o = !!over?.[i - 1];
+    const o = fade?.[i - 1] ?? FADE_STEPS;
     if (l !== level || o !== on) {
       if (run.length > 1) out(run, level, on);
       run = [pts[i - 1]!];
