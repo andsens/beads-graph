@@ -4,7 +4,8 @@
 // Anders, it isn't the actual size of anything). A click on the pips zooms there, centred where the view is, with the fly-to animation; a drag along them
 // zooms as it goes. Under the pointer the pips swell like a dock (aim-fal.89): most at the pointer, less with distance.
 import { ZOOM_MAX, ZOOM_MIN, type Camera } from "./camera";
-import { swell } from "./pip-swell";
+import { SWELL, swell } from "./pip-swell";
+import { devControl } from "./dev-controls";
 
 /** One step of the zoom keys and buttons. */
 export const ZOOM_STEP = 1.25;
@@ -206,3 +207,11 @@ export class BarFit {
     if (this.spots.size === 0) this.open(false);
   }
 }
+
+// Dev controls for Anders to tune the swell while aim-fal.89 is open (aim-fal.78). The peaks go to style.css as
+// --pip-peak and --pip-here-peak; the defaults match its fallbacks. Once he settles, the values become the defaults
+// and these go.
+const pipPeak = (name: string) => (v: number) => document.documentElement.style.setProperty(name, `${v}px`);
+devControl({ kind: "slider", id: "swell.reach", job: "aim-fal.89", label: "Swell: reach either side (px)", min: 4, max: 60, step: 1, default: SWELL.reach, set: (v) => (SWELL.reach = v) });
+devControl({ kind: "slider", id: "swell.peak", job: "aim-fal.89", label: "Swell: pip height under the pointer (px, rest 6)", min: 6, max: 22, step: 0.5, default: 16, set: pipPeak("--pip-peak") });
+devControl({ kind: "slider", id: "swell.here", job: "aim-fal.89", label: "Swell: current pip at its peak (px, rest 12)", min: 12, max: 22, step: 0.5, default: 20, set: pipPeak("--pip-here-peak") });
