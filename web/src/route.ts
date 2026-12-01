@@ -1,9 +1,118 @@
 // Edge routes (aim-fal.23): the placing agent stores bend points (waypoints) per edge beside the positions; the view
-// draws an edge through them as a polyline with rounded corners, and straight where it has none.
+// draws an edge through them as a smooth curve (aim-fal.82.1: a centripetal Catmull-Rom spline, one cubic Bezier per
+// leg between two points), and straight where it has none. The curve is sampled into a polyline, so what works on
+// lines (the crossing gaps, the arrow heads, the lift) works on it unchanged.
 import type { Point } from "./layout";
 
-/** Radius of a rounded corner on screen, in CSS pixels, at most: a corner on short segments gets less. */
-export const CORNER = 10;
+/** How far apart the samples of a curve lie, in layout units, at most: the crossing index works on these. On screen
+ *  each sample step is cut into `sub` steps when zoomed in (`subSteps`), so a segment of the index maps onto `sub`
+ *  segments of the screen line. */
+export const STEP = 8;
+/** Samples per leg, at least and at most. */
+const MIN_SAMPLES = 2;
+const MAX_SAMPLES = 64;
+/** On screen, a sample step at most about this long, in CSS pixels. */
+const SCREEN_STEP = 10;
+
+/** How a routed edge curves, per leg of its polyline: samples, and how far the curve may swing out (1 the full
+ *  spline, 0 the straight leg), less where the full one would run into a node the leg clears. */
+export interface Bends {
+  counts: number[];
+  scales: number[];
+}
+
+/** Screen steps per sample step at zoom `k`. */
+export function subSteps(k: number): number {
+  return Math.max(1, Math.ceil((k * STEP) / SCREEN_STEP));
+}
+
+function samplesFor(p: Point, q: Point): number {
+  return Math.max(MIN_SAMPLES, Math.min(MAX_SAMPLES, Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / STEP)));
+}
+
+/** The two inner control points of leg `i` (from `pts[i]` to `pts[i + 1]`) of the centripetal Catmull-Rom spline
+ *  through `pts`, pulled towards the leg ends by `scale`. At an end of the line the tangent runs along the leg, so an
+ *  edge still leaves a node square to a box side where it attaches there. */
+function handles(pts: readonly Point[], i: number, scale: number): [Point, Point] {
+  const n = pts.length;
+  const p1 = pts[i]!, p2 = pts[i + 1]!;
+  const p0 = i > 0 ? pts[i - 1]! : { x: 2 * p1.x - p2.x, y: 2 * p1.y - p2.y };
+  const p3 = i + 2 < n ? pts[i + 2]! : { x: 2 * p2.x - p1.x, y: 2 * p2.y - p1.y };
+  const d1 = Math.sqrt(Math.hypot(p1.x - p0.x, p1.y - p0.y));
+  const d2 = Math.sqrt(Math.hypot(p2.x - p1.x, p2.y - p1.y));
+  const d3 = Math.sqrt(Math.hypot(p3.x - p2.x, p3.y - p2.y));
+  if (d2 < 1e-6) return [p1, p2];
+  // Yuksel et al., "Parameterization and applications of Catmull-Rom curves" (2011), the Bezier form with alpha 1/2.
+  const b1 = (c: "x" | "y") => (d1 < 1e-6 ? p1[c] : (d1 * d1 * p2[c] - d2 * d2 * p0[c] + (2 * d1 * d1 + 3 * d1 * d2 + d2 * d2) * p1[c]) / (3 * d1 * (d1 + d2)));
+  const b2 = (c: "x" | "y") => (d3 < 1e-6 ? p2[c] : (d3 * d3 * p1[c] - d2 * d2 * p3[c] + (2 * d3 * d3 + 3 * d3 * d2 + d2 * d2) * p2[c]) / (3 * d3 * (d3 + d2)));
+  return [
+    { x: p1.x + (b1("x") - p1.x) * scale, y: p1.y + (b1("y") - p1.y) * scale },
+    { x: p2.x + (b2("x") - p2.x) * scale, y: p2.y + (b2("y") - p2.y) * scale },
+  ];
+}
+
+/** Leg `i` of the curve through `pts` as `count` steps, its points after the first pushed onto `out`. */
+function sampleLeg(out: Point[], pts: readonly Point[], i: number, scale: number, count: number): void {
+  const p = pts[i]!, q = pts[i + 1]!;
+  const [h1, h2] = handles(pts, i, scale);
+  for (let k = 1; k <= count; k++) {
+    const t = k / count, s = 1 - t;
+    const a = s * s * s, b = 3 * s * s * t, c = 3 * s * t * t, d = t * t * t;
+    out.push({ x: a * p.x + b * h1.x + c * h2.x + d * q.x, y: a * p.y + b * h1.y + c * h2.y + d * q.y });
+  }
+}
+
+/** How the routed edge through `pts` (in layout units) curves. `clears` says whether the samples of a leg keep out of
+ *  every node its straight leg keeps out of; where they don't, the leg swings out less (half, a quarter, straight). */
+export function bends(pts: readonly Point[], clears?: (curve: Point[], i: number) => boolean): Bends {
+  const counts: number[] = [], scales: number[] = [];
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const count = samplesFor(pts[i]!, pts[i + 1]!);
+    let scale = 1;
+    if (clears && pts.length > 2) {
+      for (scale of [1, 0.5, 0.25, 0]) {
+        if (scale === 0) break;
+        const curve = [pts[i]!];
+        sampleLeg(curve, pts, i, scale, count);
+        if (clears(curve, i)) break;
+      }
+    }
+    counts.push(count);
+    scales.push(scale);
+  }
+  return { counts, scales };
+}
+
+/** The same bends for the line drawn the other way. */
+export function reversed(b: Bends): Bends {
+  return { counts: [...b.counts].reverse(), scales: [...b.scales].reverse() };
+}
+
+/** The curve through `pts` as a polyline: each leg in `b.counts` steps, each cut into `sub` (on screen, `subSteps`).
+ *  Without `b`, or with bends for another number of legs, the full spline at the default sample counts. A line of two
+ *  points stays as it is. */
+export function spline(pts: readonly Point[], b?: Bends, sub = 1): Point[] {
+  const n = pts.length;
+  if (n < 3) return pts.map((p) => ({ x: p.x, y: p.y }));
+  const ok = b && b.counts.length === n - 1;
+  const out: Point[] = [{ x: pts[0]!.x, y: pts[0]!.y }];
+  for (let i = 0; i + 1 < n; i++) sampleLeg(out, pts, i, ok ? b.scales[i]! : 1, (ok ? b.counts[i]! : samplesFor(pts[i]!, pts[i + 1]!)) * sub);
+  return out;
+}
+
+/** The direction the line ends in, as a unit vector: from the point about `back` units before its end, so an arrow
+ *  head follows the curve. Undefined for a line shorter than half a unit. */
+export function endDirection(line: readonly Point[], back: number): [number, number] | undefined {
+  const end = line[line.length - 1]!;
+  let from = line[line.length - 2]!;
+  for (let i = line.length - 2; i >= 0; i--) {
+    from = line[i]!;
+    if (Math.hypot(end.x - from.x, end.y - from.y) >= back) break;
+  }
+  const dx = end.x - from.x, dy = end.y - from.y;
+  const len = Math.hypot(dx, dy);
+  return len < 0.5 ? undefined : [dx / len, dy / len];
+}
 
 /** The key of an edge in the stored routes (contract section 2): its two ends as in graph JSON, `from` first. */
 export function routeKey(from: string, to: string): string {
@@ -52,21 +161,12 @@ export function trim(pts: readonly Point[], ta: number, tb: number): Point[] | u
   return out;
 }
 
-/** Adds the polyline to the current path: straight segments, each inner point a rounded corner of at most `corner`
- *  pixels, less where a neighbouring segment is short. */
-export function trace(ctx: CanvasRenderingContext2D | Path2D, pts: readonly Point[], corner = CORNER): void {
+/** Adds the polyline to the current path. */
+export function trace(ctx: CanvasRenderingContext2D | Path2D, pts: readonly Point[]): void {
   const n = pts.length;
   if (n < 2) return;
   ctx.moveTo(pts[0]!.x, pts[0]!.y);
-  for (let i = 1; i < n - 1; i++) {
-    const p = pts[i - 1]!, q = pts[i]!, r = pts[i + 1]!;
-    const l1 = Math.hypot(q.x - p.x, q.y - p.y);
-    const l2 = Math.hypot(r.x - q.x, r.y - q.y);
-    const rad = Math.min(corner, l1 / 2, l2 / 2);
-    if (rad < 0.5) ctx.lineTo(q.x, q.y);
-    else ctx.arcTo(q.x, q.y, r.x, r.y, rad);
-  }
-  ctx.lineTo(pts[n - 1]!.x, pts[n - 1]!.y);
+  for (let i = 1; i < n; i++) ctx.lineTo(pts[i]!.x, pts[i]!.y);
 }
 
 /** Whether any segment of the polyline may show on a `width` by `height` canvas with `pad` around it. */
@@ -79,31 +179,4 @@ export function visible(pts: readonly Point[], width: number, height: number, pa
     y1 = Math.max(y1, p.y);
   }
   return !(x1 < -pad || y1 < -pad || x0 > width + pad || y0 > height + pad);
-}
-
-/** The polyline with its corners rounded as `trace` rounds them, as points (each corner a few points along a curve):
- *  for a line that is moved point by point afterwards, as a lifted edge is (aim-fal.85). */
-export function rounded(pts: readonly Point[], corner = CORNER): Point[] {
-  const n = pts.length;
-  if (n < 3) return [...pts];
-  const out: Point[] = [pts[0]!];
-  for (let i = 1; i < n - 1; i++) {
-    const p = pts[i - 1]!, q = pts[i]!, r = pts[i + 1]!;
-    const l1 = Math.hypot(q.x - p.x, q.y - p.y);
-    const l2 = Math.hypot(r.x - q.x, r.y - q.y);
-    const rad = Math.min(corner, l1 / 2, l2 / 2);
-    if (rad < 0.5) {
-      out.push(q);
-      continue;
-    }
-    // A quadratic curve from `rad` before the corner to `rad` after it, the corner its control point.
-    const a = { x: q.x + ((p.x - q.x) * rad) / l1, y: q.y + ((p.y - q.y) * rad) / l1 };
-    const b = { x: q.x + ((r.x - q.x) * rad) / l2, y: q.y + ((r.y - q.y) * rad) / l2 };
-    for (let k = 0; k <= 4; k++) {
-      const t = k / 4, s = 1 - t;
-      out.push({ x: s * s * a.x + 2 * s * t * q.x + t * t * b.x, y: s * s * a.y + 2 * s * t * q.y + t * t * b.y });
-    }
-  }
-  out.push(pts[n - 1]!);
-  return out;
 }

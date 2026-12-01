@@ -95,6 +95,9 @@ export interface Stroke {
   b: string;
   /** Pixels at the end of the line that stay whole (the arrow head). */
   keepEnd: number;
+  /** Segments of the line per segment of its edge in the index: a curve sampled finer on screen than in layout units
+   *  (aim-fal.82.1). 1 when left out. */
+  sub?: number;
 }
 
 /** An edge in layout units, for the index: its key, the polyline in the order it is drawn, the nodes it joins. */
@@ -172,28 +175,12 @@ export class CrossingIndex {
         });
       }
     });
-    // Node boxes into a grid of their own, by the cells they cover; each segment checked against the boxes in the
-    // cells it passes through.
-    const nodes = new Map<number, [string, Shape][]>();
-    for (const [id, sh] of shapes) {
-      for (let cx = Math.floor((sh.c.x - sh.hw) / CELL); cx <= Math.floor((sh.c.x + sh.hw) / CELL); cx++)
-        for (let cy = Math.floor((sh.c.y - sh.hh) / CELL); cy <= Math.floor((sh.c.y + sh.hh) / CELL); cy++) {
-          const k = cellKey(cx, cy);
-          const l = nodes.get(k);
-          if (l) l.push([id, sh]);
-          else nodes.set(k, [[id, sh]]);
-        }
-    }
+    // Node boxes into a grid of their own; each segment checked against the boxes in the cells it passes through.
+    const nodes = new ShapeGrid(shapes);
     for (const e of edges) {
       for (let i = 0; i + 1 < e.pts.length; i++) {
-        const p = e.pts[i]!, q = e.pts[i + 1]!;
-        const hit = new Set<string>();
-        cellsAlong(p, q, (k) => {
-          for (const [id, sh] of nodes.get(k) ?? []) {
-            if (id === e.a || id === e.b || hit.has(id)) continue;
-            hit.add(id);
-            if (clip(p, q, sh, 1)) push(this.through, e.key, { i, node: id });
-          }
+        nodes.hits(e.pts[i]!, e.pts[i + 1]!, 1, (id) => {
+          if (id !== e.a && id !== e.b) push(this.through, e.key, { i, node: id });
         });
       }
     }
@@ -213,30 +200,37 @@ export class CrossingIndex {
       const at: number[] = [0];
       for (let i = 1; i < n; i++) at.push(at[i - 1]! + Math.hypot(s.line[i]!.x - s.line[i - 1]!.x, s.line[i]!.y - s.line[i - 1]!.y));
       const len = at[n - 1]!;
+      // A segment of the index is `sub` segments of the line on screen: each pair of those is checked.
+      const ss = s.sub ?? 1;
       for (const c of this.cross.get(s.key) ?? []) {
         const o = byKey.get(c.other);
-        if (!o || !above(o, s) || c.i + 1 >= n || c.j + 1 >= o.line.length) continue;
-        const p = s.line[c.i]!, q = s.line[c.i + 1]!, u = o.line[c.j]!, v = o.line[c.j + 1]!;
-        const x = intersect(p, q, u, v);
-        if (!x) continue;
-        const pt = { x: p.x + (q.x - p.x) * x[0], y: p.y + (q.y - p.y) * x[0] };
-        if ([s.a, s.b, o.a, o.b].some((id) => contains(shapeOf(id), pt, 2))) continue;
-        const l1 = Math.hypot(q.x - p.x, q.y - p.y), l2 = Math.hypot(v.x - u.x, v.y - u.y);
-        const sin = Math.abs(((q.x - p.x) * (v.y - u.y) - (q.y - p.y) * (v.x - u.x)) / (l1 * l2 || 1));
-        if (sin < MIN_SIN) continue;
-        const half = (o.width / 2 + GAP) / sin;
-        const m = at[c.i]! + l1 * x[0];
-        gaps.push([m - half, m + half]);
+        if (!o || !above(o, s)) continue;
+        const os = o.sub ?? 1;
+        for (let a = c.i * ss; a < (c.i + 1) * ss && a + 1 < n; a++) {
+          for (let b = c.j * os; b < (c.j + 1) * os && b + 1 < o.line.length; b++) {
+            const p = s.line[a]!, q = s.line[a + 1]!, u = o.line[b]!, v = o.line[b + 1]!;
+            const x = intersect(p, q, u, v);
+            if (!x) continue;
+            const pt = { x: p.x + (q.x - p.x) * x[0], y: p.y + (q.y - p.y) * x[0] };
+            if ([s.a, s.b, o.a, o.b].some((id) => contains(shapeOf(id), pt, 2))) continue;
+            const l1 = Math.hypot(q.x - p.x, q.y - p.y), l2 = Math.hypot(v.x - u.x, v.y - u.y);
+            const sin = Math.abs(((q.x - p.x) * (v.y - u.y) - (q.y - p.y) * (v.x - u.x)) / (l1 * l2 || 1));
+            if (sin < MIN_SIN) continue;
+            const half = (o.width / 2 + GAP) / sin;
+            const m = at[a]! + l1 * x[0];
+            gaps.push([m - half, m + half]);
+          }
+        }
       }
       for (const t of this.through.get(s.key) ?? []) {
-        if (t.i + 1 >= n) continue;
         const sh = shapeOf(t.node);
         if (!sh) continue;
-        const p = s.line[t.i]!, q = s.line[t.i + 1]!;
-        const r = clip(p, q, sh, GAP + s.width / 2);
-        if (!r) continue;
-        const l1 = at[t.i + 1]! - at[t.i]!;
-        gaps.push([at[t.i]! + l1 * r[0], at[t.i]! + l1 * r[1]]);
+        for (let a = t.i * ss; a < (t.i + 1) * ss && a + 1 < n; a++) {
+          const r = clip(s.line[a]!, s.line[a + 1]!, sh, GAP + s.width / 2);
+          if (!r) continue;
+          const l1 = at[a + 1]! - at[a]!;
+          gaps.push([at[a]! + l1 * r[0], at[a]! + l1 * r[1]]);
+        }
       }
       if (!gaps.length) {
         out.set(s, [s.line]);
@@ -255,6 +249,35 @@ export class CrossingIndex {
       out.set(s, pieces(s.line, at, merged));
     }
     return out;
+  }
+}
+
+/** Node shapes in grid cells by the cells they cover, to find those a segment runs through. */
+export class ShapeGrid {
+  private cells = new Map<number, [string, Shape][]>();
+
+  constructor(shapes: Map<string, Shape>) {
+    for (const [id, sh] of shapes) {
+      for (let cx = Math.floor((sh.c.x - sh.hw) / CELL); cx <= Math.floor((sh.c.x + sh.hw) / CELL); cx++)
+        for (let cy = Math.floor((sh.c.y - sh.hh) / CELL); cy <= Math.floor((sh.c.y + sh.hh) / CELL); cy++) {
+          const k = cellKey(cx, cy);
+          const l = this.cells.get(k);
+          if (l) l.push([id, sh]);
+          else this.cells.set(k, [[id, sh]]);
+        }
+    }
+  }
+
+  /** Calls `f` once with each node whose shape, grown by `grow`, segment pq runs through. */
+  hits(p: Point, q: Point, grow: number, f: (id: string) => void): void {
+    const seen = new Set<string>();
+    cellsAlong(p, q, (k) => {
+      for (const [id, sh] of this.cells.get(k) ?? []) {
+        if (seen.has(id)) continue;
+        seen.add(id);
+        if (clip(p, q, sh, grow)) f(id);
+      }
+    });
   }
 }
 

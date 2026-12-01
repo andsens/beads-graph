@@ -1,7 +1,7 @@
 // Drawing the scene on canvas, and hit-testing against the same geometry.
 import type { Camera } from "./camera";
 import type { Point } from "./layout";
-import { attach, polyline, rounded, routeKey, trace, trim, visible as routeVisible } from "./route";
+import { attach, bends, endDirection, polyline, reversed, routeKey, spline, subSteps, trace, trim, visible as routeVisible, type Bends } from "./route";
 import type { ModelNode } from "./model";
 import type { Scene } from "./scene";
 import { palettes, type Palette } from "./theme";
@@ -12,7 +12,7 @@ import type { Note } from "./dev";
 import type { Motion, Rect, Sprites } from "./sprites";
 import { activeRank } from "./active-labels";
 import { boxAt, boxFont, boxIsBig, boxPath, boxPlain, boxTextShows, isBox, lineHeight, rimAlong, type Box } from "./boxes";
-import { ARCH, ARCH_LEVELS, archAt, archDashes, archDepth, archLevelDepth, CrossingIndex, drawShadow, RISE, RISE_LEVELS, riseHeight, riseLevelHeight, riseLine, risePointAt, riseRuns, type ArchFrame, type Lift, type Shape, type Stroke, type WorldEdge } from "./depth";
+import { ARCH, ARCH_LEVELS, archAt, archDashes, archDepth, archLevelDepth, CrossingIndex, drawShadow, RISE, RISE_LEVELS, riseHeight, riseLevelHeight, riseLine, risePointAt, riseRuns, ShapeGrid, type ArchFrame, type Lift, type Shape, type Stroke, type WorldEdge } from "./depth";
 
 export interface RenderState {
   selected?: string;
@@ -274,6 +274,8 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   // Gathered first and stroked after the graph edges are gathered too, so either can break where it passes under the
   // other (aim-fal.58).
   const spokeGroups: { hot: boolean; dim: boolean; strokes: Stroke[] }[] = [];
+  // A routed edge draws as a curve (aim-fal.82.1), sampled finer on screen the further in the zoom.
+  const sub = subSteps(cam.k);
   for (const hot of [false, true]) {
     for (const dimPass of [false, true]) {
       const strokes: Stroke[] = [];
@@ -300,7 +302,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
         const n = pts.length;
         pts[0] = attach(a, screenBox(model.nodes.get(m.parent)!, cam), pts[1]!).at;
         pts[n - 1] = attach(b, screenBox(m, cam), pts[n - 2]!).at;
-        strokes.push({ ...stroke, line: pts });
+        strokes.push({ ...stroke, line: spline(pts, bendsFor(scene, id, m.parent), sub), sub });
       }
     }
   }
@@ -380,8 +382,9 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const [bx, by] = dir(pts[n - 2]!, pts[n - 1]!);
     const ra = sideA ? 0 : boxTo ? rimAlong(boxTo, ax, ay) : screenRadius(to, cam);
     const rb = sideB ? 0 : boxFrom ? rimAlong(boxFrom, bx, by) : screenRadius(from, cam);
-    const line = trim(pts, ra, rb + 2);
-    if (!line) continue;
+    const cutLine = trim(pts, ra, rb + 2);
+    if (!cutLine) continue;
+    const line = via?.length ? spline(cutLine, bendsFor(scene, e.from, e.to), sub) : cutLine;
     const lineWidth = look ? look.width : hot ? HOT_WIDTH : 1;
     if (lift) {
       gatherLift(lifted, frame, line, hot, al, lineWidth, look?.arrow);
@@ -399,13 +402,14 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
       a: e.to,
       b: e.from,
       keepEnd: look?.arrow ? look.arrow[0] + 2 : 0,
+      sub: via?.length ? sub : 1,
     });
-    const end = line[line.length - 1]!, prev = line[line.length - 2]!;
-    const dx = end.x - prev.x, dy = end.y - prev.y;
-    const len = Math.hypot(dx, dy);
+    // Along the end of the curve: from the point an arrow length back, so the head follows the bend.
+    const end = line[line.length - 1]!;
+    const u = look?.arrow && endDirection(line, look.arrow[0]);
     // As before for a straight edge (centres more than 14 apart); a routed one gets its arrow whatever its last leg.
-    if (look?.arrow && len > 0.5 && (via || Math.hypot(b.x - a.x, b.y - a.y) > 14)) {
-      const ux = dx / len, uy = dy / len, ex = end.x, ey = end.y;
+    if (look?.arrow && u && (via || Math.hypot(b.x - a.x, b.y - a.y) > 14)) {
+      const [ux, uy] = u, ex = end.x, ey = end.y;
       const [l, w] = look.arrow;
       g.arrows.push(ex, ey, ex - ux * l - uy * w, ey - uy * l + ux * w, ex - ux * l + uy * w, ey - uy * l - ux * w);
     }
@@ -723,8 +727,8 @@ function liftVisible(pts: Point[], f: ArchFrame, width: number, height: number, 
 /** A blocks edge (its trimmed line on screen, from the blocker to the dependent) lifted into `lifted`, with its arrow
  *  head along the end of the curve. */
 function gatherLift(lifted: Map<string, LiftGroup>, frame: ArchFrame, line: Point[], hot: boolean, al: number, width: number, arrow: [number, number] | undefined): void {
-  // Corners rounded on the plane first, as a flat route draws them.
-  const r = riseLine(rounded(line), frame);
+  // A routed line comes as its curve on the plane already (aim-fal.82.1).
+  const r = riseLine(line, frame);
   if (!r) return;
   const key = `${hot ? 1 : 0}|${al}`;
   let g = lifted.get(key);
@@ -828,16 +832,62 @@ const crossings = new CrossingIndex();
 /** The crossing index for the layout drawn now, built again when the graph or the layout changed. While nodes
  *  move (a reflow) the last one stays: every candidate is checked on screen again, so a stale index can only miss a
  *  gap, never cut a wrong one. */
-function crossingsFor(scene: Scene, arch: boolean, lift: boolean): CrossingIndex {
-  const model = scene.model!;
-  if (crossings.model === model && crossings.arch === arch && crossings.lift === lift && (crossings.version === scene.version || scene.busy)) return crossings;
+/** Node shapes in layout units, for the crossing index and the bends of routed edges; none for a project root. */
+function worldShapes(scene: Scene): Map<string, Shape> {
   const shapes = new Map<string, Shape>();
-  for (const [id, m] of model.nodes) {
+  for (const [id, m] of scene.model!.nodes) {
     const p = scene.pos.get(id);
     if (!p || m.foldedInto || scene.baseIds.has(id)) continue;
     const { hw, hh } = worldHalfSize(m);
     shapes.set(id, { c: p, hw, hh, diamond: !isBox(m) });
   }
+  return shapes;
+}
+
+/** How far a curve keeps off a node it must not run into, in layout units. */
+const BEND_CLEAR = 2;
+
+/** The bends of routed edges by route key, worked out as needed and kept as long as the crossing index keeps its
+ *  edges: until positions or routes change, never while the layout moves. */
+const bendCache: { model?: object; version: number; map: Map<string, Bends>; grid?: ShapeGrid } = { version: -1, map: new Map() };
+
+/** How the routed edge from `from` to `to` (as stored) curves, in the order it draws: from `to`. Each leg swings out
+ *  less where the full curve would run into a node its straight leg keeps out of (aim-fal.82.1). Undefined without a
+ *  route. */
+function bendsFor(scene: Scene, from: string, to: string): Bends | undefined {
+  const key = routeKey(from, to);
+  const via = scene.routes.get(key);
+  const a = scene.pos.get(to), b = scene.pos.get(from);
+  if (!via?.length || !a || !b || !scene.model) return undefined;
+  if (bendCache.model !== scene.model || (bendCache.version !== scene.version && !scene.busy)) {
+    bendCache.model = scene.model;
+    bendCache.version = scene.version;
+    bendCache.map = new Map();
+    bendCache.grid = undefined;
+  }
+  let got = bendCache.map.get(key);
+  if (got) return got;
+  const grid = (bendCache.grid ??= new ShapeGrid(worldShapes(scene)));
+  const pts = polyline(a, [...via].reverse(), b);
+  got = bends(pts, (curve, i) => {
+    const leg = new Set<string>();
+    grid.hits(pts[i]!, pts[i + 1]!, BEND_CLEAR, (id) => leg.add(id));
+    let clear = true;
+    for (let k = 0; clear && k + 1 < curve.length; k++) {
+      grid.hits(curve[k]!, curve[k + 1]!, BEND_CLEAR, (id) => {
+        if (id !== from && id !== to && !leg.has(id)) clear = false;
+      });
+    }
+    return clear;
+  });
+  bendCache.map.set(key, got);
+  return got;
+}
+
+function crossingsFor(scene: Scene, arch: boolean, lift: boolean): CrossingIndex {
+  const model = scene.model!;
+  if (crossings.model === model && crossings.arch === arch && crossings.lift === lift && (crossings.version === scene.version || scene.busy)) return crossings;
+  const shapes = worldShapes(scene);
   const edges: WorldEdge[] = [];
   const worldAnchor = (id: string, toward: Point): Point | undefined => {
     const b = scene.bases.find((x) => x.id === id);
@@ -854,7 +904,8 @@ function crossingsFor(scene: Scene, arch: boolean, lift: boolean): CrossingIndex
     const pts = polyline(a, scene.routes.get(routeKey(from, to))?.slice().reverse(), b);
     if (scene.baseIds.has(to)) pts[0] = worldAnchor(to, pts[1]!) ?? pts[0]!;
     if (scene.baseIds.has(from)) pts[pts.length - 1] = worldAnchor(from, pts[pts.length - 2]!) ?? pts[pts.length - 1]!;
-    edges.push({ key, pts, a: to, b: from });
+    // A routed edge as its curve, sampled as the screen samples it before cutting each step into `sub`.
+    edges.push({ key, pts: pts.length > 2 ? spline(pts, bendsFor(scene, from, to)) : pts, a: to, b: from });
   };
   // The same edges the scene may draw, whatever the focus: parent links and graph edges, in the order drawn.
   for (const [id, m] of model.nodes) {
@@ -2155,7 +2206,10 @@ export function edgeEnds(scene: Scene, cam: Camera, id: string): EdgeEnd[] {
     let next = via?.length ? (fromHere ? via[0]! : via[via.length - 1]!) : arch ? archAt(c, fs, archDepth(c, fs, frame), 0.08, frame) : fs;
     if (lift) {
       // A short way along the lifted curve, within its first leg: the knob sits on the chord to there.
-      const line = [c, ...(via ? (fromHere ? via : [...via].reverse()) : []), fs];
+      const pts = [c, ...(via ? (fromHere ? via : [...via].reverse()) : []), fs];
+      // Along the curve the edge draws as (aim-fal.82.1): its bends run from the far end when the route runs from here.
+      const bd = via?.length ? (fromHere ? bendsFor(scene, id, far) : bendsFor(scene, far, id)) : undefined;
+      const line = spline(pts, bd && fromHere ? reversed(bd) : bd);
       let total = 0;
       for (let i = 1; i < line.length; i++) total += Math.hypot(line[i]!.x - line[i - 1]!.x, line[i]!.y - line[i - 1]!.y);
       const leg = Math.hypot(line[1]!.x - c.x, line[1]!.y - c.y);
