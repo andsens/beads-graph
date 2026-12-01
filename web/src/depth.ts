@@ -279,6 +279,69 @@ export class ShapeGrid {
       }
     });
   }
+
+  /** Calls `f` with the stretch [t0, t1] of segment pq inside each shape it runs through, but the shapes of `a` and
+   *  `b`. Stretches may overlap. */
+  spans(p: Point, q: Point, a: string, b: string, f: (t0: number, t1: number) => void): void {
+    // Most segments of a sampled line lie in one cell: no walk, nothing to see twice.
+    const cx = Math.floor(p.x / CELL), cy = Math.floor(p.y / CELL);
+    if (cx === Math.floor(q.x / CELL) && cy === Math.floor(q.y / CELL)) {
+      for (const [id, sh] of this.cells.get(cellKey(cx, cy)) ?? []) {
+        if (id === a || id === b) continue;
+        const r = clip(p, q, sh, 0);
+        if (r) f(r[0], r[1]);
+      }
+      return;
+    }
+    const seen = new Set<string>();
+    cellsAlong(p, q, (k) => {
+      for (const [id, sh] of this.cells.get(k) ?? []) {
+        if (id === a || id === b || seen.has(id)) continue;
+        seen.add(id);
+        const r = clip(p, q, sh, 0);
+        if (r) f(r[0], r[1]);
+      }
+    });
+  }
+}
+
+/** A lifted line (points `pts` at height shares `u`) cut where it passes over a shape of `grid` on screen other than
+ *  those of its ends `a` and `b` (aim-fal.88): the points with a point added at each border crossed, and for each
+ *  segment whether it lies over a shape. None when it passes over none. */
+export function overSplit(pts: Point[], u: number[], grid: ShapeGrid, a: string, b: string): { pts: Point[]; u: number[]; over: boolean[] } | undefined {
+  let out: { pts: Point[]; u: number[]; over: boolean[] } | undefined;
+  const spans: [number, number][] = [];
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const p = pts[i]!, q = pts[i + 1]!;
+    spans.length = 0;
+    grid.spans(p, q, a, b, (t0, t1) => spans.push([t0, t1]));
+    if (!spans.length) {
+      if (out) {
+        out.pts.push(q);
+        out.u.push(u[i + 1]!);
+        out.over.push(false);
+      }
+      continue;
+    }
+    if (!out) out = { pts: pts.slice(0, i + 1), u: u.slice(0, i + 1), over: new Array<boolean>(i).fill(false) };
+    const o = out;
+    const add = (t: number, over: boolean) => {
+      if (t <= 0) return;
+      o.pts.push(t >= 1 ? q : { x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
+      o.u.push(t >= 1 ? u[i + 1]! : u[i]! + (u[i + 1]! - u[i]!) * t);
+      o.over.push(over);
+    };
+    spans.sort((g, h) => g[0] - h[0]);
+    let t = 0;
+    for (const [t0, t1] of spans) {
+      if (t1 <= t) continue;
+      if (t0 > t) add(t0, false);
+      add(t1, true);
+      t = t1;
+    }
+    if (t < 1) add(1, false);
+  }
+  return out;
 }
 
 /** Whether stroke `o` lies above stroke `s`: the higher rank, and between equals the smaller key. */
@@ -595,22 +658,25 @@ export function risePointAt(line: Point[], m: number, f: ArchFrame): Point {
   return line[0]!;
 }
 
-/** Cuts a lifted line into runs by height level (0 at the surface to RISE_LEVELS − 1 at the top), each passed to
- *  `out`; neighbouring runs share their end point, so the line stays whole. */
-export function riseRuns(pts: Point[], u: number[], out: (run: Point[], level: number) => void): void {
+/** Cuts a lifted line into runs by height level (0 at the surface to RISE_LEVELS − 1 at the top), and where `over`
+ *  (one per segment) changes, each passed to `out`; neighbouring runs share their end point, so the line stays whole. */
+export function riseRuns(pts: Point[], u: number[], out: (run: Point[], level: number, over: boolean) => void, over?: boolean[]): void {
   const lv = (w: number) => Math.min(RISE_LEVELS - 1, Math.floor(w * RISE_LEVELS));
   let run: Point[] = [pts[0]!];
   let level = lv((u[0]! + (u[1] ?? u[0]!)) / 2);
+  let on = !!over?.[0];
   for (let i = 1; i < pts.length; i++) {
     const l = lv((u[i - 1]! + u[i]!) / 2);
-    if (l !== level) {
-      if (run.length > 1) out(run, level);
+    const o = !!over?.[i - 1];
+    if (l !== level || o !== on) {
+      if (run.length > 1) out(run, level, on);
       run = [pts[i - 1]!];
       level = l;
+      on = o;
     }
     run.push(pts[i]!);
   }
-  if (run.length > 1) out(run, level);
+  if (run.length > 1) out(run, level, on);
 }
 
 /** Height share at the middle of a level, for its width, opacity and shadow. */

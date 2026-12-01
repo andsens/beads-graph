@@ -154,6 +154,11 @@ Depth that carries meaning, trials (`src/depth.ts`); each has a switch in the UR
   the dependent's end, along the curve; knobs leave along the curve. Pieces are batched by opacity and height level
   (six levels); nothing is drawn at rest. While aim-fal.85 is open, share, limit, shadow opacity and shadow drop are
   dev controls.
+- Fade over boxes (aim-fal.88; Anders, 2026-12-01: "#1 at 0.686"): from the zoom at which box titles read (title
+  font 6 px less one zoom step, zoom 0.686), a lifted edge draws at 0.2 of its opacity where it passes, as drawn on
+  screen, over a box it doesn't end at, with a hard edge at the box outline, so the title reads through it. Below
+  that zoom nothing fades. Flat edges need none: they draw under the boxes and break around them (crossings), and
+  arches lie under every box.
 
 Edge ends (aim-fal.51): at the hovered or selected node, each of its edges (parent links, blocks, and the related ones
 that show there) gets a knob, a dot of radius 3.5 px in the edge colour with a rim of the background, 14 px out along
