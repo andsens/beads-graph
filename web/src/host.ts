@@ -1,5 +1,5 @@
 // The view side of docs/contracts.md, section 4. Without a parent window there is no host: read-only.
-import type { Answer, Capability, Session, ThemeMode } from "./types";
+import type { Answer, Capability, ModelCatalog, ModelChoice, Session, Suggest, ThemeMode } from "./types";
 
 const SOURCE = "beads-graph";
 const VERSION = 1;
@@ -14,12 +14,16 @@ export interface HostEvents {
   theme(mode: ThemeMode): void;
   /** What came of a `change-icon` (aim-fal.60): started, or why not, as text for the root's details. */
   changeIconResult(nodeId: string, ok: boolean, message: string): void;
+  /** The models a start can pick from came or changed (aim-fal.87). */
+  models(catalog: ModelCatalog): void;
 }
 
 export class Host {
   readonly embedded = window.parent !== window;
   name?: string;
   caps = new Set<Capability>();
+  /** The models a start can pick from (aim-fal.87); null until the host sends them. */
+  models: ModelCatalog | null = null;
 
   constructor(private on: HostEvents) {
     if (!this.embedded) return;
@@ -39,8 +43,10 @@ export class Host {
     if (this.can("open-session")) this.post("open-session", { sessionId });
   }
 
-  startSession(nodeId: string): void {
-    if (this.can("start-session")) this.post("start-session", { nodeId });
+  /** Start a session on the node, on the picked model and effort when given (aim-fal.87). */
+  startSession(nodeId: string, pick: Suggest = {}): void {
+    if (!this.can("start-session")) return;
+    this.post("start-session", { nodeId, ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}) });
   }
 
   sendMessage(sessionId: string, text: string): void {
@@ -101,11 +107,37 @@ export class Host {
       case "theme":
         if (m.mode === "light" || m.mode === "dark") this.on.theme(m.mode);
         break;
+      case "models": {
+        const catalog = modelCatalog(m.catalog);
+        if (catalog) {
+          this.models = catalog;
+          this.on.models(catalog);
+        }
+        break;
+      }
       case "change-icon-result":
         if (typeof m.nodeId === "string") this.on.changeIconResult(m.nodeId, m.ok === true, typeof m.message === "string" ? m.message : "");
         break;
     }
   }
+}
+
+/** The catalog of a `models` message, its malformed models left out; null when it isn't one. */
+function modelCatalog(c: unknown): ModelCatalog | null {
+  if (!c || typeof c !== "object" || !Array.isArray((c as Record<string, unknown>).models)) return null;
+  const o = c as { models: unknown[]; defaultModel?: unknown };
+  const str = (v: unknown): v is string => typeof v === "string" && v !== "";
+  const models: ModelChoice[] = [];
+  for (const m of o.models) {
+    const r = (m ?? {}) as Record<string, unknown>;
+    if (!str(r.id)) continue;
+    const efforts = (Array.isArray(r.efforts) ? r.efforts : [])
+      .map((e) => (e ?? {}) as Record<string, unknown>)
+      .filter((e) => str(e.id))
+      .map((e) => ({ id: e.id as string, label: str(e.label) ? e.label : (e.id as string) }));
+    models.push({ id: r.id, label: str(r.label) ? r.label : r.id, efforts, ...(str(r.defaultEffort) ? { defaultEffort: r.defaultEffort } : {}) });
+  }
+  return { models, ...(str(o.defaultModel) ? { defaultModel: o.defaultModel } : {}) };
 }
 
 function isSession(s: unknown): s is Session {

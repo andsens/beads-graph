@@ -442,6 +442,13 @@ button[disabled] { opacity: 0.5; cursor: default; filter: none; }
   border-radius: 6px; padding: 2px 4px; margin-left: 4px;
 }
 #panel .state-row button { padding-top: 2px; padding-bottom: 2px; }
+/* The start of a session with the model and effort it uses (aim-fal.87): pickers in the side panel, a line on the card. */
+.start-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.start-choice { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.start-choice select {
+  font: inherit; font-size: 12px; color: var(--text); background: var(--bg); border: 1px solid var(--border);
+  border-radius: 6px; padding: 2px 4px; margin-left: 4px; max-width: 14em;
+}
 #panel .state p { margin: 4px 0 0; }
 /* Dev mode: the dev controls box (aim-fal.78), upper left below the search box, whose results open over it.
    Collapsed to its head until opened. */

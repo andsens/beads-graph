@@ -1069,6 +1069,7 @@ mod tests {
             parent: parent.map(Into::into),
             ready: true,
             blocked: false,
+            suggest: None,
         }
     }
 

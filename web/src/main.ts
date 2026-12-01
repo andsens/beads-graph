@@ -111,14 +111,21 @@ const host = new Host({
   changeIconResult(nodeId, ok, message) {
     controls.iconResult(nodeId, ok, message);
   },
+  models() {
+    refreshPanel();
+  },
 });
 
 // A click on a node opens its card; More opens the side panel in its place (aim-fal.33).
 let panelOpen = false;
-const controls = new SessionControls(host, (id) => {
-  panel.commentsChanged(id);
-  refreshPanel();
-});
+const controls = new SessionControls(
+  host,
+  (id) => {
+    panel.commentsChanged(id);
+    refreshPanel();
+  },
+  (id) => scene.model?.nodes.get(id)?.node.suggest,
+);
 const card = new Card(document.getElementById("card")!, controls, {
   more() {
     panelOpen = true;
@@ -816,7 +823,8 @@ canvas.addEventListener("dblclick", (e) => {
   const s = sessionToOpen(id);
   if (s) host.openSession(s.id); // sends only with open-session
   // Starts only on a ready node, the same rule as the panel's button (Anders, on aim-fal.4).
-  else if (scene.model?.nodes.get(id)?.node.ready) host.startSession(id); // sends only with start-session
+  // On the node's suggested model and effort, or what its side panel picked (aim-fal.87).
+  else if (scene.model?.nodes.get(id)?.node.ready) controls.start(id); // sends only with start-session
 });
 
 /** Of the sessions on a node, the most recent, whatever its state (Anders, on aim-fal.4): the latest updatedAt,

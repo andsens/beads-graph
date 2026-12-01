@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   type AgentEvents,
   agentConfig,
+  modelCatalog,
   firstPrompt,
   followSessions,
   sendMessage,
@@ -270,6 +271,12 @@ describe("startSession", () => {
     );
   });
 
+  it("starts on the model and effort picked for it (aim-fal.87)", async () => {
+    const fake = fakePaseo([[]]);
+    await startSession(fake.paseo, settings, { nodeId: "n", workspaceId: "w1", model: "claude/haiku", effort: "low" });
+    expect(fake.workspaceCreate).toHaveBeenCalledWith(expect.objectContaining({ config: { provider: "claude/haiku", thinkingOptionId: "low" } }));
+  });
+
   it("refuses without a provider or a place", async () => {
     const fake = fakePaseo([[]]);
     await expect(
@@ -294,6 +301,56 @@ describe("agentConfig", () => {
     expect(agentConfig({ ...base, provider: "codex/gpt", modeId: "auto" })).toEqual({ provider: "codex/gpt", modeId: "auto" });
     expect(() => agentConfig(base)).toThrow(/provider/);
     expect(() => agentConfig({ ...base, provider: "claude" })).toThrow(/provider\/model/);
+  });
+
+  it("takes a picked model and effort over the settings (aim-fal.87)", () => {
+    const set = { ...base, provider: "claude/claude-sonnet-5-5", modeId: "auto" };
+    expect(agentConfig(set, {})).toEqual({ provider: "claude/claude-sonnet-5-5", modeId: "auto" });
+    expect(agentConfig(set, { model: "claude/claude-opus-5-5", effort: "high" })).toEqual({ provider: "claude/claude-opus-5-5", modeId: "auto", thinkingOptionId: "high" });
+    expect(agentConfig(set, { effort: "low" })).toEqual({ provider: "claude/claude-sonnet-5-5", modeId: "auto", thinkingOptionId: "low" });
+    // the settings' mode belongs to the settings' provider
+    expect(agentConfig(set, { model: "codex/gpt-5" })).toEqual({ provider: "codex/gpt-5" });
+    // a pick works without a provider in the settings, but must be provider/model
+    expect(agentConfig(base, { model: "claude/claude-haiku-5-5" })).toEqual({ provider: "claude/claude-haiku-5-5" });
+    expect(() => agentConfig(set, { model: "opus" })).toThrow(/provider\/model/);
+  });
+});
+
+describe("modelCatalog (aim-fal.87)", () => {
+  const settings = { provider: " claude/claude-sonnet-5-5 ", modeId: "", viewUrl: "", binary: "", db: "", autoPlace: false, filingSkill: true, iconProvider: "", rulesFile: "" };
+  const opus = {
+    provider: "claude",
+    id: "claude-opus-5-5",
+    label: "Opus 5.5",
+    thinkingOptions: [{ id: "low", label: "Low" }, { id: "medium", label: "Medium", isDefault: true }],
+    defaultThinkingOptionId: "medium",
+  };
+  it("lists the selectable models of ready, enabled providers with their efforts", () => {
+    const catalog = modelCatalog(
+      [
+        { provider: "claude", status: "ready", label: "Claude", models: [opus, { provider: "claude", id: "hidden", label: "Hidden", isSelectable: false }] },
+        { provider: "codex", status: "unavailable", models: [{ provider: "codex", id: "gpt", label: "GPT" }] },
+        { provider: "pi", status: "ready", enabled: false, models: [{ provider: "pi", id: "x", label: "X" }] },
+      ],
+      settings,
+    );
+    expect(catalog).toEqual({
+      models: [{ id: "claude/claude-opus-5-5", label: "Opus 5.5", efforts: [{ id: "low", label: "Low" }, { id: "medium", label: "Medium" }], defaultEffort: "medium" }],
+      defaultModel: "claude/claude-sonnet-5-5",
+    });
+  });
+  it("names the provider when several are ready, and takes the default effort from the options", () => {
+    const catalog = modelCatalog(
+      [
+        { provider: "claude", status: "ready", label: "Claude", models: [{ ...opus, defaultThinkingOptionId: undefined }] },
+        { provider: "codex", status: "ready", models: [{ provider: "codex", id: "gpt", label: "GPT" }] },
+      ],
+      { ...settings, provider: "" },
+    );
+    expect(catalog.models.map((m) => m.label)).toEqual(["Claude: Opus 5.5", "codex: GPT"]);
+    expect(catalog.models[0]!.defaultEffort).toBe("medium");
+    expect(catalog.models[1]).toEqual({ id: "codex/gpt", label: "codex: GPT", efforts: [] });
+    expect(catalog.defaultModel).toBeUndefined();
   });
 });
 

@@ -54,6 +54,11 @@ What the core serves at `GET /api/graph` and what `beads-graph dump` prints. Sch
 - `ready`: the tracker's own answer to "open, unblocked, not deferred". The view never computes readiness itself.
 - `blocked`: `true` when the tracker counts the issue as held up by open blockers (br: its blocked set, as `br blocked`
   lists it); left out otherwise. The view never computes it itself either.
+- `suggest`: the model and effort whoever filed the issue suggests for a session on it (aim-fal.87), `{"model":
+  "provider/model", "effort": "<thinking option ID>"}`, either part left out when missing; the whole field left out
+  without either. br keeps it in the issue's `agent_context` JSON under the key `suggest`
+  (`br update --agent-context '{"suggest": {...}}'`), beside whatever other keys are there. A start from the view
+  preselects it (section 4).
 - An edge points from the issue that depends to the one it depends on. `type`: `blocks` (only these define
   dependency depth), `parent-child` (from child to parent; mirrors `parent`), `related`, `supersedes`,
   `duplicates`, `waits-for`, `caused-by`, or others. Unknown types are drawn like `related`. The view draws
@@ -390,6 +395,7 @@ Receivers ignore messages with another `source` or a `version` they don't know, 
 | `focus` | `nodeId` | Fly to this node and open it (e.g. a chat link, aim-fal.5). Paseo holds a focus sent before `ready` and sends it after `hello`. |
 | `theme` | `mode`: `light` or `dark` | The host's theme changed. |
 | `change-icon-result` | `nodeId`, `ok`: boolean, `message`: text | What came of a `change-icon` (aim-fal.60): `ok` when the agent started; otherwise why not (no icon model set, a redraw of that icon still running, an error). The view shows `message` under the root's Change icon field. |
+| `models` | `catalog`: `{models: [{id: "provider/model", label, efforts: [{id, label}], defaultEffort?}], defaultModel?}` | The models a start can pick from and the host's default model (aim-fal.87). Sent with `start-session`, after `hello`, once the host has them. Without it the view starts without a pick. |
 
 A session object:
 
@@ -451,7 +457,7 @@ and stops with it.
 |---|---|---|
 | `ready` | — | The view has loaded; the host answers with `hello` and `sessions`. Sent on load. |
 | `open-session` | `sessionId` | Show this session in the host. |
-| `start-session` | `nodeId` | Start a session working on this node. The host decides how (which agent, which workspace). |
+| `start-session` | `nodeId`; optional `model` (`provider/model`) and `effort` (a thinking option ID of that model) | Start a session working on this node. The host decides how (which agent, which workspace); `model` and `effort`, when given, are what the user picked (aim-fal.87): the node's `suggest` unless changed in its side panel, which offers the `models` catalog. Without them the host's defaults. |
 | `send-message` | `sessionId`, `text` | Send this text to the session (steering, without leaving the view). |
 | `reorder` | `scope`: `everything`, `repo:<owner>/<name>` or `idea:<id>` (the names of section 2's cameras); optional `level`: `all` (the default) or `areas`; optional `steering`: text; optional `restructure`: `true` | Start an agent that lays out that scope again through the MCP server (section 6). The host decides how, as for `start-session`. At `areas`, projects and roots without children move whole and nothing inside them is rearranged (as the push of section 2). `steering` goes into the agent's prompt (aim-fal.59). With `restructure`, the agent may first change the structure of that scope in the tracker (aim-fal.72, below). The type keeps the name from before the control was called Rearrange. |
 | `answer` | `sessionId`, `promptId` (a prompt's `id`), `behavior`: `allow` or `deny`; optional `answers`: question text to answer (an option label, the picked labels joined by `, ` for a multiple choice, or the typed text), optional `actionId` (an action's `id`) | Answer what the session asks (aim-fal.53). Paseo: the agent's `respondToPermission` (@getpaseo/client 0.18.0), with `answers` as `updatedInput.answers` and `actionId` as `selectedActionId`; the daemon's Claude provider refuses a question allowed without answers and keeps it pending. A refusal shows in the host. |

@@ -2,6 +2,8 @@ import type { PluginHandlerContext } from "@getpaseo/plugin/server";
 import {
   NODE_LABEL,
   type BridgeSettings,
+  type ModelCatalog,
+  type ModelChoice,
   type Session,
 } from "../shared/contracts";
 import type { Answer } from "../shared/contracts";
@@ -136,22 +138,42 @@ export interface StartInput {
   title?: string;
   workspaceId?: string;
   cwd?: string;
+  /** aim-fal.87: the model picked for this start, `provider/model`; without it the settings' provider. */
+  model?: string;
+  /** aim-fal.87: the effort picked for this start (a thinking option ID); without it the model's default. */
+  effort?: string;
+}
+
+/** The model and effort a start picked (aim-fal.87); missing parts fall back to the settings. */
+export interface Pick {
+  model?: string;
+  effort?: string;
 }
 
 /**
- * The agent config of the settings. `provider` goes to the SDK whole: its create takes
- * `provider/model` and splits it itself (parseProviderModel in @getpaseo/client 0.18.0), and
- * refuses a provider without a model.
+ * The agent config of the settings, or of the model and effort a start picked (aim-fal.87).
+ * `provider` goes to the SDK whole: its create takes `provider/model` and splits it itself
+ * (parseProviderModel in @getpaseo/client 0.18.0), and refuses a provider without a model. The
+ * settings' mode is a mode of the settings' provider: a picked model of another provider starts in
+ * that provider's default mode.
  */
-export function agentConfig(settings: BridgeSettings): { provider: string; modeId?: string } {
-  const provider = settings.provider.trim();
+export function agentConfig(
+  settings: BridgeSettings,
+  pick: Pick = {},
+): { provider: string; modeId?: string; thinkingOptionId?: string } {
+  const configured = settings.provider.trim();
+  const picked = pick.model?.trim() ?? "";
+  const provider = picked || configured;
   if (!provider) throw new Error("No provider set for new sessions (beads-graph settings).");
   const slash = provider.indexOf("/");
   if (slash <= 0 || slash === provider.length - 1) {
+    if (picked) throw new Error(`The model must be provider/model, e.g. claude/claude-sonnet-5-5 (is "${provider}")`);
     throw new Error(`beads-graph settings: provider must be provider/model, e.g. claude/claude-sonnet-5-5 (is "${provider}")`);
   }
-  const mode = settings.modeId.trim();
-  return { provider, ...(mode ? { modeId: mode } : {}) };
+  const sameProvider = !picked || provider.slice(0, slash) === configured.split("/")[0];
+  const mode = sameProvider ? settings.modeId.trim() : "";
+  const effort = pick.effort?.trim() ?? "";
+  return { provider, ...(mode ? { modeId: mode } : {}), ...(effort ? { thinkingOptionId: effort } : {}) };
 }
 
 /** Starts an agent on a node, its node ID in its label. Returns the agent ID. */
@@ -161,13 +183,59 @@ export async function startSession(
   input: StartInput,
 ): Promise<string> {
   const options = {
-    config: agentConfig(settings),
+    config: agentConfig(settings, { model: input.model, effort: input.effort }),
     title: withId(input.nodeId, input.title),
     prompt: firstPrompt(input.nodeId),
     labels: { [NODE_LABEL]: input.nodeId },
   };
   const workspace = await workspaceFor(paseo, input, "Starting a session");
   return (await workspace.agents.create(options)).id;
+}
+
+/** A provider entry of Paseo's provider snapshot, as far as the catalog reads it. */
+export interface ProviderEntryLike {
+  provider: string;
+  status: string;
+  enabled?: boolean;
+  label?: string;
+  models?: {
+    provider: string;
+    id: string;
+    label: string;
+    isSelectable?: boolean;
+    thinkingOptions?: { id: string; label: string; isDefault?: boolean }[];
+    defaultThinkingOptionId?: string;
+  }[];
+}
+
+/**
+ * The models a start can pick from (aim-fal.87): every selectable model of the enabled, ready
+ * providers in Paseo's provider snapshot, as `provider/model` with the provider's thinking
+ * options as efforts; and the settings' provider as the default model.
+ */
+export function modelCatalog(entries: readonly ProviderEntryLike[], settings: BridgeSettings): ModelCatalog {
+  const ready = entries.filter((e) => e.enabled !== false && e.status === "ready");
+  const models: ModelChoice[] = [];
+  for (const entry of ready) {
+    for (const m of entry.models ?? []) {
+      if (m.isSelectable === false) continue;
+      const defaultEffort = m.defaultThinkingOptionId ?? m.thinkingOptions?.find((t) => t.isDefault)?.id;
+      models.push({
+        id: `${m.provider || entry.provider}/${m.id}`,
+        label: ready.length > 1 ? `${entry.label ?? entry.provider}: ${m.label}` : m.label,
+        efforts: (m.thinkingOptions ?? []).map((t) => ({ id: t.id, label: t.label })),
+        ...(defaultEffort ? { defaultEffort } : {}),
+      });
+    }
+  }
+  const defaultModel = settings.provider.trim();
+  return { models, ...(defaultModel ? { defaultModel } : {}) };
+}
+
+/** {@link modelCatalog} of the daemon's provider snapshot. */
+export async function models(paseo: PaseoApi, settings: BridgeSettings): Promise<ModelCatalog> {
+  const snapshot = await paseo.providers.snapshot();
+  return modelCatalog(snapshot.entries as ProviderEntryLike[], settings);
 }
 
 /**

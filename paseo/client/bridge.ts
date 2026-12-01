@@ -1,4 +1,4 @@
-import type { Answer, Session } from "../shared/contracts";
+import type { Answer, ModelCatalog, Session } from "../shared/contracts";
 import {
   type Capability,
   type Envelope,
@@ -24,7 +24,8 @@ export interface HostBridgeOptions {
   /** What this host offers; the view gets these in `hello`, and other requests are ignored. */
   capabilities: readonly Capability[];
   openSession(sessionId: string): void;
-  startSession(nodeId: string): Promise<unknown>;
+  /** Starts a session on a node, on the model and effort picked in the view (aim-fal.87) when given. */
+  startSession(nodeId: string, pick?: { model?: string; effort?: string }): Promise<unknown>;
   sendMessage(sessionId: string, text: string): Promise<unknown>;
   /** Starts a placer that reorders the layout of a scope (contract section 4). */
   reorder(scope: string, options?: ReorderOptions): Promise<unknown>;
@@ -45,6 +46,8 @@ export interface HostBridge {
   /** Flies the view to the node; before the view is ready, on its `ready`. */
   focus(nodeId: string): void;
   theme(mode: ThemeMode): void;
+  /** The models a start can pick from (aim-fal.87); sent now if the view is ready, and on its next `ready`. */
+  setModels(catalog: ModelCatalog): void;
   /** Changes what the host offers; a ready view gets a new `hello`. */
   setCapabilities(capabilities: readonly Capability[]): void;
 }
@@ -58,6 +61,7 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
   const offers = (capability: Capability) => capabilities.includes(capability);
   let sessions: Session[] = [];
   let placers: string[] = [];
+  let models: ModelCatalog | null = null;
   let ready = false;
   // A focus sent before the view is ready (a chat link that revealed or remounted it) goes on `ready`.
   let pendingFocus: string | null = null;
@@ -66,6 +70,9 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
   const fail = (error: unknown) => options.onError?.(error);
   const postSessions = () => {
     if (ready && offers("sessions")) post({ type: "sessions", sessions });
+  };
+  const postModels = () => {
+    if (ready && models && offers("start-session")) post({ type: "models", catalog: models });
   };
   const postPlacers = () => {
     if (ready && offers("sessions")) post({ type: "placers", placers });
@@ -81,6 +88,7 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
           post({ type: "hello", host: "paseo", capabilities });
           postSessions();
           if (placers.length) postPlacers();
+          postModels();
           if (pendingFocus) post({ type: "focus", nodeId: pendingFocus });
           pendingFocus = null;
           return;
@@ -88,7 +96,10 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
           if (offers("open-session")) options.openSession(message.sessionId);
           return;
         case "start-session":
-          if (offers("start-session")) options.startSession(message.nodeId).catch(fail);
+          if (offers("start-session")) {
+            const pick = { ...(message.model ? { model: message.model } : {}), ...(message.effort ? { effort: message.effort } : {}) };
+            options.startSession(message.nodeId, pick).catch(fail);
+          }
           return;
         case "send-message":
           if (offers("send-message")) {
@@ -133,6 +144,10 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
       placers = [...next];
       postPlacers();
     },
+    setModels(next) {
+      models = next;
+      postModels();
+    },
     focus(nodeId) {
       if (ready) post({ type: "focus", nodeId });
       else pendingFocus = nodeId;
@@ -143,7 +158,10 @@ export function createHostBridge(options: HostBridgeOptions): HostBridge {
     setCapabilities(next) {
       const changed = next.length !== capabilities.length || next.some((c) => !offers(c));
       capabilities = [...next];
-      if (changed && ready) post({ type: "hello", host: "paseo", capabilities });
+      if (changed && ready) {
+        post({ type: "hello", host: "paseo", capabilities });
+        postModels();
+      }
     },
   };
 }

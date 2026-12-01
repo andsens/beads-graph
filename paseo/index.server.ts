@@ -6,7 +6,7 @@ import {
   terminateProcess,
 } from "@getpaseo/plugin/server";
 import { homedir, hostname } from "node:os";
-import { answerPrompt, followSessions, sendMessage, startSession, watchAgents } from "./server/bridge";
+import { answerPrompt, followSessions, models, sendMessage, startSession, watchAgents } from "./server/bridge";
 import { DEFAULT_BINARY } from "./server/default-binary";
 import { NO_ICON_MODEL, Placers, followLocks, followPlacement, readStandingRules } from "./server/placer";
 import { CoreLocks, PlacementQueue } from "./server/locks";
@@ -22,6 +22,7 @@ import {
   answerRpc,
   bridgeSettings,
   changeIconRpc,
+  modelsRpc,
   reorderRpc,
   rulesStatusRpc,
   sendMessageRpc,
@@ -65,6 +66,14 @@ export default function contribute(server: PluginServerContext) {
     if (state.status !== "ready") throw new Error(`beads-graph settings: ${state.error}`);
     const title = (await titles())(input.nodeId);
     return { sessionId: await startSession(paseo, state.values, { ...input, title }) };
+  });
+
+  // aim-fal.87: what a start in the view can pick from
+  server.handle(modelsRpc, async (_input, context) => {
+    const paseo = (latest = context.paseo);
+    const state = await settings.read();
+    if (state.status !== "ready") throw new Error(`beads-graph settings: ${state.error}`);
+    return models(paseo, state.values);
   });
 
   server.handle(sendMessageRpc, async ({ sessionId, text }, { paseo }) => {

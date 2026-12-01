@@ -3,8 +3,9 @@
 import { answerDecision, postComment } from "./api";
 import { el } from "./dom";
 import type { Host } from "./host";
+import { startPick } from "./start-pick";
 import { textInput } from "./text-input";
-import type { Answer, Prompt, PromptQuestion, Session } from "./types";
+import type { Answer, Prompt, PromptQuestion, Session, Suggest } from "./types";
 
 /** How long an answer shows as sent before the prompt can be answered again, should the session still ask it (the
  *  host reports a refusal on its own side). */
@@ -63,8 +64,83 @@ export class SessionControls {
   private iconNotices = new Map<string, { ok: boolean; text: string }>();
   private iconSending = new Set<string>();
 
-  /** `changed` runs after a held-back message was filed (or failed): the views showing the node render again. */
-  constructor(private host: Host, private changed: (nodeId: string) => void) {}
+  /** The model and effort picked for a start in the side panel, per node (aim-fal.87). */
+  private startPicks = new Map<string, Suggest>();
+
+  /** `changed` runs after a held-back message was filed (or failed): the views showing the node render again.
+   *  `suggestOf` gives a node's suggested model and effort (aim-fal.87). */
+  constructor(
+    private host: Host,
+    private changed: (nodeId: string) => void,
+    private suggestOf: (nodeId: string) => Suggest | undefined = () => undefined,
+  ) {}
+
+  /** Starts a session on the node, on what {@link startPick} says (aim-fal.87). */
+  start(nodeId: string): void {
+    this.host.startSession(nodeId, this.pickFor(nodeId));
+  }
+
+  private pickFor(nodeId: string): Suggest {
+    return startPick(this.suggestOf(nodeId), this.startPicks.get(nodeId), this.host.models);
+  }
+
+  /** A model's label in the catalog, else its ID. */
+  private modelLabel(id: string): string {
+    return this.host.models?.models.find((m) => m.id === id)?.label ?? id;
+  }
+
+  /** "model · effort" of a pick, or "" when it has neither. */
+  private pickText(pick: Suggest): string {
+    const model = pick.model ?? this.host.models?.defaultModel;
+    const effort = pick.effort && (this.host.models?.models.find((m) => m.id === model)?.efforts.find((e) => e.id === pick.effort)?.label ?? pick.effort);
+    return [pick.model && this.modelLabel(pick.model), effort].filter(Boolean).join(" · ");
+  }
+
+  /** The model and effort a start uses (aim-fal.87). In the side panel, with the host's models, two selects that
+   *  start on the node's suggestion (or the host's defaults) and can be changed before starting; otherwise a line
+   *  saying what the suggestion is, or null without one. */
+  private startChoice(nodeId: string, details: boolean): HTMLElement | null {
+    const pick = this.pickFor(nodeId);
+    const catalog = this.host.models;
+    if (!details || !catalog?.models.length) {
+      const text = this.pickText(pick);
+      return text ? el("span", { class: "start-pick muted small", title: "The model and effort a start uses: suggested for this issue, or picked in its details" }, text) : null;
+    }
+    const modelId = pick.model ?? catalog.defaultModel ?? "";
+    const choices = [...catalog.models];
+    // a suggested model the host doesn't offer stays visible, so the start doesn't silently change it
+    if (modelId && !choices.some((m) => m.id === modelId)) choices.unshift({ id: modelId, label: `${modelId} (not offered)`, efforts: [] });
+    const model = el("select", { "aria-label": "Model", title: "The model the new session runs on" });
+    if (!modelId) model.append(el("option", { value: "" }, "Default"));
+    for (const m of choices) {
+      const o = el("option", { value: m.id }, m.label);
+      if (m.id === modelId) o.selected = true;
+      model.append(o);
+    }
+    model.addEventListener("change", () => {
+      this.startPicks.set(nodeId, { ...this.startPicks.get(nodeId), model: model.value || undefined });
+      this.changed(nodeId);
+    });
+    const efforts = choices.find((m) => m.id === modelId)?.efforts ?? [];
+    let effort: HTMLElement | null = null;
+    if (efforts.length) {
+      const current = pick.effort ?? choices.find((m) => m.id === modelId)?.defaultEffort;
+      const select = el("select", { "aria-label": "Effort", title: "How much the new session thinks" });
+      for (const e of efforts) {
+        const o = el("option", { value: e.id }, e.label);
+        if (e.id === current) o.selected = true;
+        select.append(o);
+      }
+      select.addEventListener("change", () => {
+        this.startPicks.set(nodeId, { ...this.startPicks.get(nodeId), effort: select.value });
+        this.changed(nodeId);
+      });
+      effort = el("label", { class: "muted small" }, "Effort ", select);
+    }
+    const suggested = this.suggestOf(nodeId);
+    const note = suggested && (suggested.model || suggested.effort) ? el("span", { class: "muted small" }, `Suggested: ${this.pickText(suggested)}`) : null;
+    return el("div", { class: "start-choice" }, el("label", { class: "muted small" }, "Model ", model), effort, note);
+  }
 
   /** Compact rows whose steering box was opened, per session. */
   private expanded = new Set<string>();
@@ -276,8 +352,10 @@ export class SessionControls {
     if (this.host.can("start-session") && ready) {
       // With a live session on the node, a start makes another one: say so (Anders, on aim-fal.33).
       const live = sessions.some((x) => x.state !== "done");
-      start = el("button", {}, live ? "Start new session" : "Start a session");
-      start.addEventListener("click", () => this.host.startSession(nodeId));
+      const button = el("button", {}, live ? "Start new session" : "Start a session");
+      button.addEventListener("click", () => this.start(nodeId));
+      const choice = this.startChoice(nodeId, details);
+      start = choice ? el("div", { class: "start-row" }, button, choice) : button;
     }
     if (!items.length && !start) return null;
     return el("section", { class: "sessions" }, el("h3", {}, "Sessions"), items.length ? el("ul", {}, ...items) : null, start);

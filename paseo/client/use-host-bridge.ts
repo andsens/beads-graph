@@ -1,6 +1,6 @@
 import { useRpc, useSubscription } from "@getpaseo/plugin/client";
 import { useEffect, useMemo, useRef } from "react";
-import { answerRpc, changeIconRpc, reorderRpc, sendMessageRpc, sessionsSubscription, startSessionRpc } from "../shared/contracts";
+import { answerRpc, changeIconRpc, modelsRpc, reorderRpc, sendMessageRpc, sessionsSubscription, startSessionRpc } from "../shared/contracts";
 import { type HostBridge, createHostBridge } from "./bridge";
 import type { Capability, ThemeMode } from "./protocol";
 
@@ -23,6 +23,7 @@ export function useHostBridge(config: HostBridgeConfig) {
   const reorder = useRpc(reorderRpc);
   const answer = useRpc(answerRpc);
   const changeIcon = useRpc(changeIconRpc);
+  const models = useRpc(modelsRpc);
   const latest = useRef(config);
   latest.current = config;
   const poster = useRef<((message: unknown) => void) | null>(null);
@@ -40,11 +41,11 @@ export function useHostBridge(config: HostBridgeConfig) {
       post: (message) => poster.current?.(message),
       capabilities,
       openSession: (agentId) => latest.current.openAgent?.(agentId),
-      startSession: async (nodeId) => {
+      startSession: async (nodeId, pick) => {
         const where = latest.current.startIn;
         if (!where) return;
         // The new agent shows up through `sessions`; the user stays in the view.
-        await startSession({ nodeId, ...where });
+        await startSession({ nodeId, ...where, ...pick });
       },
       sendMessage: (sessionId, text) => sendMessage({ sessionId, text }),
       answer: (input) => answer(input),
@@ -62,6 +63,20 @@ export function useHostBridge(config: HostBridgeConfig) {
 
   useEffect(() => current.setCapabilities(capabilities), [current, capabilities]);
   useEffect(() => current.theme(config.theme), [current, config.theme]);
+  // aim-fal.87: the models a start can pick from, fetched once a start is offered; without them the
+  // view starts on its suggestion or the settings' provider.
+  const canStart = config.startIn !== null;
+  useEffect(() => {
+    if (!canStart) return;
+    let live = true;
+    models({}).then(
+      (catalog) => live && current.setModels(catalog),
+      (error: unknown) => live && latest.current.onError?.(error),
+    );
+    return () => {
+      live = false;
+    };
+  }, [current, canStart]);
 
   const subscription = useSubscription(sessionsSubscription, {}, ({ sessions, placers }) => {
     current.setSessions(sessions);

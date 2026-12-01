@@ -3,7 +3,7 @@ mod common;
 
 use std::time::Duration;
 
-use beads_graph::tracker::{Edge, Graph, Node, Tracker, repo_label};
+use beads_graph::tracker::{Edge, Graph, Node, Suggest, Tracker, repo_label};
 use common::{create, workspace};
 
 fn node<'a>(g: &'a Graph, id: &str) -> &'a Node {
@@ -19,6 +19,36 @@ fn edge(from: &str, to: &str, kind: &str) -> Edge {
         to: to.into(),
         kind: kind.into(),
     }
+}
+
+/// aim-fal.87: the `suggest` object in an issue's agent_context, set as `br update --agent-context` sets it
+#[test]
+fn suggestion_from_agent_context() {
+    let ws = workspace();
+    let t = &ws.tracker;
+    let with = create(t, "with", |_| {});
+    let without = create(t, "without", |_| {});
+    let db = ws.dir.path().join(".beads/beads.db");
+    let id = with.clone();
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(move || {
+            let mut storage = beads_rust::storage::SqliteStorage::open(&db).unwrap();
+            let update = beads_rust::storage::IssueUpdate {
+                agent_context: Some(Some(r#"{"keep":true,"suggest":{"model":"claude/claude-haiku-5-5","effort":"low"}}"#.into())),
+                ..Default::default()
+            };
+            storage.update_issue(&id, &update, "test").unwrap();
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    let g = t.graph().unwrap();
+    assert_eq!(
+        node(&g, &with).suggest,
+        Some(Suggest { model: Some("claude/claude-haiku-5-5".into()), effort: Some("low".into()) })
+    );
+    assert_eq!(node(&g, &without).suggest, None);
 }
 
 #[test]

@@ -16,6 +16,28 @@ export interface GraphNode {
   /** The acceptance criteria as the tracker holds them, usually a `- [ ]` checklist; left out when empty. */
   acceptance?: string;
   parent?: string;
+  /** The model and effort whoever filed the issue suggests for a session on it (aim-fal.87); left out without. */
+  suggest?: Suggest;
+}
+
+/** A suggested or picked model (`provider/model`) and effort (a thinking option ID of its provider), aim-fal.87. */
+export interface Suggest {
+  model?: string;
+  effort?: string;
+}
+
+/** A model a start can use (contract section 4, `models`). */
+export interface ModelChoice {
+  id: string;
+  label: string;
+  efforts: { id: string; label: string }[];
+  defaultEffort?: string;
+}
+
+/** The models a start can pick from, and the host's default model (contract section 4, `models`). */
+export interface ModelCatalog {
+  models: ModelChoice[];
+  defaultModel?: string;
 }
 
 /** A comment on an issue (contract section 2). `steering`: a message held back from a session on a blocked node. */

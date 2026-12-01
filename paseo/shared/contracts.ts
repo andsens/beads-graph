@@ -92,8 +92,40 @@ export const startSessionRpc = defineRpc({
     nodeId: z.string().min(1),
     workspaceId: z.string().min(1).optional(),
     cwd: z.string().min(1).optional(),
+    /** aim-fal.87: the model picked for this start, `provider/model`; without it the settings' provider. */
+    model: z.string().min(1).optional(),
+    /** aim-fal.87: the effort picked for this start, a thinking option ID of the model's provider. */
+    effort: z.string().min(1).optional(),
   }),
   output: z.object({ sessionId: z.string() }),
+});
+
+/** One effort a model takes: a thinking option of its provider (aim-fal.87). */
+export const EffortChoiceSchema = z.object({ id: z.string(), label: z.string() });
+
+/** A model a start can use (aim-fal.87): `provider/model`, its label, its efforts and the default one. */
+export const ModelChoiceSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  efforts: z.array(EffortChoiceSchema),
+  defaultEffort: z.string().optional(),
+});
+export type ModelChoice = z.infer<typeof ModelChoiceSchema>;
+
+/**
+ * The models a start can pick from (aim-fal.87): those of Paseo's ready providers, and the
+ * settings' provider as the model a start uses without a suggestion.
+ */
+export const ModelCatalogSchema = z.object({
+  models: z.array(ModelChoiceSchema),
+  defaultModel: z.string().optional(),
+});
+export type ModelCatalog = z.infer<typeof ModelCatalogSchema>;
+
+export const modelsRpc = defineRpc({
+  name: "sessions.models",
+  input: z.object({}),
+  output: ModelCatalogSchema,
 });
 
 /**

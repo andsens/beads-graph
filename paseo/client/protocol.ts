@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { AnswerSchema, type Session } from "../shared/contracts";
+import { AnswerSchema, type ModelCatalog, type Session } from "../shared/contracts";
 
 /** View ↔ host messages, docs/contracts.md section 4. */
 
@@ -17,14 +17,22 @@ export type HostMessage =
   | { type: "placers"; placers: string[] }
   | { type: "focus"; nodeId: string }
   | { type: "theme"; mode: ThemeMode }
-  | { type: "change-icon-result"; nodeId: string; ok: boolean; message: string };
+  | { type: "change-icon-result"; nodeId: string; ok: boolean; message: string }
+  /** aim-fal.87: the models and efforts a start can pick from, with start-session. */
+  | { type: "models"; catalog: ModelCatalog };
 
 export type Envelope<M> = M & { source: typeof SOURCE; version: typeof VERSION };
 
 const ViewMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("ready") }),
   z.object({ type: z.literal("open-session"), sessionId: z.string().min(1) }),
-  z.object({ type: z.literal("start-session"), nodeId: z.string().min(1) }),
+  z.object({
+    type: z.literal("start-session"),
+    nodeId: z.string().min(1),
+    /** aim-fal.87: the picked model (`provider/model`) and effort; without them the host's defaults. */
+    model: z.string().min(1).optional(),
+    effort: z.string().min(1).optional(),
+  }),
   z.object({
     type: z.literal("send-message"),
     sessionId: z.string().min(1),

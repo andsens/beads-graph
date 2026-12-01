@@ -32,6 +32,39 @@ pub struct Node {
     /// Held up by open blockers, as the tracker itself decides it (br's blocked set)
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub blocked: bool,
+    /// The model and effort whoever filed the issue suggests for working on it (aim-fal.87)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suggest: Option<Suggest>,
+}
+
+/// A suggested model (`provider/model`, as Paseo names them) and effort (the provider's thinking option ID) for a
+/// session on an issue; either may be missing. br holds it in the issue's `agent_context` JSON under `suggest`
+/// (aim-fal.87), next to whatever else is kept there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Suggest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+}
+
+impl Suggest {
+    /// The suggestion in an `agent_context` JSON: its `suggest` object's non-empty `model` and `effort` strings. None
+    /// for JSON that isn't an object, has no such object, or holds neither.
+    pub fn from_agent_context(json: &str) -> Option<Self> {
+        let value: serde_json::Value = serde_json::from_str(json).ok()?;
+        let suggest = value.get("suggest")?;
+        let field = |key: &str| {
+            suggest
+                .get(key)
+                .and_then(|v| v.as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        };
+        let (model, effort) = (field("model"), field("effort"));
+        (model.is_some() || effort.is_some()).then_some(Suggest { model, effort })
+    }
 }
 
 /// A comment on an issue, oldest first in a list.
@@ -228,6 +261,17 @@ impl Graph {
 mod tests {
     use super::*;
 
+    #[test]
+    fn suggest_from_agent_context() {
+        let s = Suggest::from_agent_context(r#"{"other": 1, "suggest": {"model": "claude/claude-opus-5-5", "effort": " high "}}"#);
+        assert_eq!(s, Some(Suggest { model: Some("claude/claude-opus-5-5".into()), effort: Some("high".into()) }));
+        let s = Suggest::from_agent_context(r#"{"suggest": {"effort": "low", "model": ""}}"#);
+        assert_eq!(s, Some(Suggest { model: None, effort: Some("low".into()) }));
+        for none in [r#"{"other": 1}"#, r#"{"suggest": {}}"#, r#"{"suggest": "x"}"#, "[]", "not json", r#"{"suggest": {"model": 3}}"#] {
+            assert_eq!(Suggest::from_agent_context(none), None, "{none}");
+        }
+    }
+
     fn node(id: &str, parent: Option<&str>, labels: &[&str]) -> Node {
         Node {
             id: id.into(),
@@ -243,6 +287,7 @@ mod tests {
             parent: parent.map(Into::into),
             ready: true,
             blocked: false,
+            suggest: None,
         }
     }
 

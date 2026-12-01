@@ -23,7 +23,7 @@ use beads_rust::storage::{
 };
 
 use crate::tracker::{
-    Comment, Edge, Graph, NewIssue, Node, OPEN_DECISION, StatusOptions,
+    Comment, Edge, Graph, NewIssue, Node, Suggest, OPEN_DECISION, StatusOptions,
     Tracker,
 };
 
@@ -273,6 +273,7 @@ impl Tracker for BrTracker {
                     description: issue.description.filter(|s| !s.is_empty()),
                     notes: issue.notes.filter(|s| !s.is_empty()),
                     acceptance: issue.acceptance_criteria.filter(|s| !s.trim().is_empty()),
+                    suggest: issue.agent_context.as_deref().and_then(Suggest::from_agent_context),
                     parent,
                 });
             }

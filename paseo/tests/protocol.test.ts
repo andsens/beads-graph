@@ -178,8 +178,34 @@ describe("createHostBridge", () => {
     bridge.receive(wrap({ type: "start-session", nodeId: "aim-fal.4" }));
     bridge.receive(wrap({ type: "send-message", sessionId: "a1", text: "status?" }));
     expect(options.openSession).toHaveBeenCalledWith("a1");
-    expect(options.startSession).toHaveBeenCalledWith("aim-fal.4");
+    expect(options.startSession).toHaveBeenCalledWith("aim-fal.4", {});
     expect(options.sendMessage).toHaveBeenCalledWith("a1", "status?");
+  });
+
+  it("carries the model and effort a start picked (aim-fal.87)", () => {
+    const { options, bridge } = setup();
+    bridge.receive(wrap({ type: "start-session", nodeId: "n", model: "claude/claude-haiku-5-5", effort: "low" }));
+    expect(options.startSession).toHaveBeenLastCalledWith("n", { model: "claude/claude-haiku-5-5", effort: "low" });
+    bridge.receive(wrap({ type: "start-session", nodeId: "n", effort: "high" }));
+    expect(options.startSession).toHaveBeenLastCalledWith("n", { effort: "high" });
+    bridge.receive(wrap({ type: "start-session", nodeId: "n", model: "" }));
+    expect(options.startSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends the models catalog with start-session, on ready and when it changes (aim-fal.87)", () => {
+    const catalog = { models: [{ id: "claude/claude-opus-5-5", label: "Opus 5.5", efforts: [{ id: "high", label: "High" }], defaultEffort: "medium" }], defaultModel: "claude/claude-sonnet-5-5" };
+    const { posted, bridge } = setup();
+    bridge.setModels(catalog);
+    expect(posted).toEqual([]);
+    bridge.receive(wrap({ type: "ready" }));
+    expect(posted).toContainEqual(wrap({ type: "models", catalog }));
+    posted.length = 0;
+    bridge.setModels({ models: [] });
+    expect(posted).toEqual([wrap({ type: "models", catalog: { models: [] } })]);
+    const without = setup(["sessions"]);
+    without.bridge.receive(wrap({ type: "ready" }));
+    without.bridge.setModels(catalog);
+    expect(without.posted.some((m) => (m as { type: string }).type === "models")).toBe(false);
   });
 
   it("carries a reorder only when it offers one", () => {

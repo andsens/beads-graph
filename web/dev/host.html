@@ -81,6 +81,16 @@ function send(type, fields = {}) {
   frame.contentWindow.postMessage(m, "*");
   log("→", m);
 }
+// The models a start can pick from (aim-fal.87), as Paseo 0.18.0 lists Claude's.
+const EFFORTS = ["low", "medium", "high", "xhigh", "max"].map((id) => ({ id, label: id }));
+const MODELS = {
+  models: [
+    { id: "claude/claude-opus-5-5", label: "Opus 5.5", efforts: EFFORTS, defaultEffort: "medium" },
+    { id: "claude/claude-sonnet-5-5", label: "Sonnet 5.5", efforts: EFFORTS, defaultEffort: "medium" },
+    { id: "claude/claude-haiku-5-5", label: "Haiku 5.5", efforts: EFFORTS, defaultEffort: "medium" },
+  ],
+  defaultModel: "claude/claude-sonnet-5-5",
+};
 const caps = () => [...document.querySelectorAll(".cap:checked")].map((c) => c.value);
 // Fake texts for the card (aim-fal.36): what a waiting session asks, why a failed one stopped.
 const QUESTIONS = ["Run the migration against the production database now, or wait for the backup at 02:00?", "Allow Bash: nix flake check --max-jobs 4 --cores 4"];
@@ -129,6 +139,7 @@ window.addEventListener("message", (e) => {
     case "ready":
       send("hello", { host: "stub", capabilities: caps() });
       if (caps().includes("sessions")) sendSessions();
+      if (caps().includes("start-session")) send("models", { catalog: MODELS });
       break;
     case "start-session":
       addSession(m.nodeId);
