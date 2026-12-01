@@ -2,10 +2,10 @@
 // toggle. The pips run from the farthest zoom out to the closest in, one per step of the zoom keys and buttons (0.8),
 // counted from 100%; those up to the current zoom are filled, the one nearest it stands out (no 100% marker:
 // Anders, it isn't the actual size of anything). A click on the pips zooms there, centred where the view is, with the fly-to animation; a drag along them
-// zooms as it goes. Under the pointer the pips swell like a dock (aim-fal.89): most at the pointer, less with distance.
+// zooms as it goes. Under the pointer the pips swell like a dock (aim-fal.89): most at the pointer, less with distance,
+// and the fill runs up to the pointer instead of the current zoom.
 import { ZOOM_MAX, ZOOM_MIN, type Camera } from "./camera";
-import { SWELL, swell } from "./pip-swell";
-import { devControl } from "./dev-controls";
+import { swell } from "./pip-swell";
 
 /** One step of the zoom keys and buttons. */
 export const ZOOM_STEP = 1.25;
@@ -21,6 +21,8 @@ function stepK(n: number): number {
 export class ZoomBar {
   private pips: HTMLElement[] = [];
   private shownK = NaN;
+  /** Where the pointer is over the bar (clientX), or null when it's elsewhere. */
+  private hoverX: number | null = null;
 
   constructor(private track: HTMLElement, private cam: Camera, private onMove: () => void) {
     for (let n = FIRST; n <= LAST; n++) {
@@ -50,12 +52,15 @@ export class ZoomBar {
       e.stopPropagation();
     });
     // The swell follows the pointer along the bar and settles when it leaves; the heights are in style.css.
+    // While the pointer is over the bar, the pips left of it are filled (Anders, aim-fal.89), the current one aside.
     track.addEventListener("pointermove", (e) => {
+      this.hoverX = e.clientX;
       for (const p of this.pips) {
         const r = p.getBoundingClientRect();
         const v = swell(e.clientX - (r.left + r.right) / 2);
         p.style.setProperty("--swell", v ? v.toFixed(3) : "0");
       }
+      this.fill();
       if (!down) return;
       const k = at(e);
       if (Math.abs(Math.log(k / this.cam.k)) < 1e-6) return;
@@ -66,7 +71,20 @@ export class ZoomBar {
     track.addEventListener("pointerup", up);
     track.addEventListener("pointercancel", up);
     track.addEventListener("pointerleave", () => {
+      this.hoverX = null;
       for (const p of this.pips) p.style.removeProperty("--swell");
+      this.fill();
+    });
+  }
+
+  /** Fills the pips left of the pointer while it's over the bar, else those up to the current zoom. */
+  private fill(): void {
+    const s = Math.log(this.cam.k) / Math.log(ZOOM_STEP);
+    const x = this.hoverX;
+    this.pips.forEach((p, i) => {
+      if (x === null) return void p.classList.toggle("on", FIRST + i <= s + 1e-6);
+      const r = p.getBoundingClientRect();
+      p.classList.toggle("on", (r.left + r.right) / 2 < x);
     });
   }
 
@@ -77,11 +95,8 @@ export class ZoomBar {
     this.shownK = k;
     const s = Math.log(k) / Math.log(ZOOM_STEP);
     const near = Math.round(s);
-    this.pips.forEach((p, i) => {
-      const n = FIRST + i;
-      p.classList.toggle("on", n <= s + 1e-6);
-      p.classList.toggle("here", n === near);
-    });
+    this.pips.forEach((p, i) => p.classList.toggle("here", FIRST + i === near));
+    this.fill();
     const pct = Math.round(k * 100);
     this.track.setAttribute("aria-valuenow", String(pct));
     this.track.title = `Zoom ${pct}%: click a pip to zoom there`;
@@ -207,11 +222,3 @@ export class BarFit {
     if (this.spots.size === 0) this.open(false);
   }
 }
-
-// Dev controls for Anders to tune the swell while aim-fal.89 is open (aim-fal.78). The peaks go to style.css as
-// --pip-peak and --pip-here-peak; the defaults match its fallbacks. Once he settles, the values become the defaults
-// and these go.
-const pipPeak = (name: string) => (v: number) => document.documentElement.style.setProperty(name, `${v}px`);
-devControl({ kind: "slider", id: "swell.reach", job: "aim-fal.89", label: "Swell: reach either side (px)", min: 4, max: 60, step: 1, default: SWELL.reach, set: (v) => (SWELL.reach = v) });
-devControl({ kind: "slider", id: "swell.peak", job: "aim-fal.89", label: "Swell: pip height under the pointer (px, rest 6)", min: 6, max: 22, step: 0.5, default: 16, set: pipPeak("--pip-peak") });
-devControl({ kind: "slider", id: "swell.here", job: "aim-fal.89", label: "Swell: current pip at its peak (px, rest 12)", min: 12, max: 22, step: 0.5, default: 20, set: pipPeak("--pip-here-peak") });

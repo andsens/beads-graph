@@ -109,14 +109,14 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
 #zoombar .group:not(:has(> :not([hidden]))) { display: none; }
 #zoom-pips { display: flex; align-items: center; gap: 2px; height: 22px; padding: 0 3px; cursor: pointer; touch-action: none; }
 /* --swell (0 to 1, zoombar.ts) is how near the pointer a pip is (aim-fal.89): 6px at rest to 16px under the pointer;
-   the current pip 12px to 20px, so it still stands out among swollen neighbours. The peaks are --pip-peak and
-   --pip-here-peak, set on :root by the dev controls while aim-fal.89 is open; the fallbacks are the defaults. */
+   the current pip 12px to 20px, so it still stands out among swollen neighbours. .on is the fill: up to the current
+   zoom, or up to the pointer while it's over the bar. */
 #zoom-pips .pip {
-  --swell: 0; width: 2px; height: calc(6px + (var(--pip-peak, 16px) - 6px) * var(--swell)); border-radius: 1px; background: var(--border);
+  --swell: 0; width: 2px; height: calc(6px + (16px - 6px) * var(--swell)); border-radius: 1px; background: var(--border);
   transition: background 120ms ease, height 120ms ease;
 }
 #zoom-pips .pip.on { background: color-mix(in srgb, var(--muted) 70%, transparent); }
-#zoom-pips .pip.here { background: var(--accent); height: calc(12px + (var(--pip-here-peak, 20px) - 12px) * var(--swell)); }
+#zoom-pips .pip.here { background: var(--accent); height: calc(12px + (20px - 12px) * var(--swell)); }
 /* The search box (aim-fal.48) and its dropdown of matches. */
 /* On its own in the upper left since aim-fal.54. */
 #search-box { position: fixed; top: 10px; left: 10px; display: flex; z-index: 6; }
