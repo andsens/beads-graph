@@ -6,7 +6,7 @@ import { NO_ICON_MODEL, type PlacerJob, Placers, SseParser, followPlacement, job
 import { NODE_LABEL, PLACER_LABEL } from "../shared/contracts";
 import { LockBusy } from "../server/locks";
 
-const settings = { provider: "claude/opus", modeId: "", viewUrl: "", binary: "", db: "", autoPlace: true, filingSkill: true, iconProvider: "", rulesFile: "" };
+const settings = { provider: "claude/opus", modeId: "", viewUrl: "", binary: "", db: "", autoPlace: true, filingSkill: true, iconProvider: "", rulesFile: "", me: "" };
 
 describe("parseScope", () => {
   it("takes the view's scope names", () => {
@@ -374,7 +374,7 @@ describe("steering and standing rules (aim-fal.59)", () => {
           scope: "idea:aim-0bsd1",
           restructure: true,
           steering: "This one 100% had an order. Which means dependencies. Before reordering. Figure out the order, *and then* rearrange.",
-          store: { dir: "/home/anders/Workspace/agent/agent-beads" },
+          store: { dir: "/workspace/agent-beads" },
         },
         RULES,
       ),

@@ -1,4 +1,4 @@
-// Rename and state by hand (aim-fal.75, Anders: "There should be the ability to manually rename a node, and change
+// Rename and state by hand (aim-fal.75: "There should be the ability to manually rename a node, and change
 // its state (e.g. close it)"): in the side panel, the title edits in place and the status changes to what br's
 // workflow allows, closing with a reason, reopening a closed issue. Every write goes through the core into br, as the
 // user (contract section 2). The title field and the close reason are the shared text input (aim-fal.74).

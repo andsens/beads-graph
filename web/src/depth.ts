@@ -505,22 +505,22 @@ function pieces(line: Point[], at: number[], gaps: [number, number][]): Point[][
 // get shorter and thinner and fade into the background. The deep middle is drawn under the bases, the whole arch under
 // the nodes; as it lies under every surface edge, it takes no part in the crossings.
 
-/** The arches as Anders tuned them (aim-fal.76). */
+/** The arches as tuned (aim-fal.76). */
 export const ARCH: {
   share: number; max: number; drop: number; eye: number; shrink: number; fade: number; under: number; dash: number;
 } = {
   /** Depth at the middle as a share of the chord, in layout units, easing towards the limit `max`: short arches sink by
-   *  share × chord, long ones keep sinking deeper, ever more slowly, and never past `max` (Anders: "The long arches
+   *  share × chord, long ones keep sinking deeper, ever more slowly, and never past `max` ("The long arches
    *  should hang deeper"; a hard cap of 90 sank every edge past ~320 units the same). */
-  share: 0.12, // Anders' settings from the dev controls, 2026-11-30
+  share: 0.12, // tuned with the dev controls, 2026-11-30
   max: 1500,
   /** How far down on screen a point at depth z shows, per unit of depth: an oblique view from the south. 0 since
-   *  Anders found the shape inconsistent across the window ("doesn't make sense perspective wise"): mixed with the
+   *  the shape was inconsistent across the window: mixed with the
    *  perspective an arch sagged far at one pan position and lay flat at another. Kept as a dev slider to compare. */
   drop: 0,
   /** Height of the eye above the plane, in CSS pixels: a point at depth z px is drawn nearer the window middle by the
    *  factor eye / (eye + z). 0 turns the perspective off. */
-  eye: 1220, // Anders' settings from the dev controls, 2026-11-30 (450 after "But no parallax on them?", then tuned)
+  eye: 1220, // tuned with the dev controls, 2026-11-30 (450 before)
   /** At the deepest point: line width and dash length shrink by this share, and the opacity by `fade`. */
   shrink: 0.4,
   fade: 0.55,
@@ -616,10 +616,10 @@ export function archLevelDepth(level: number): number {
 // the plane, dropped below it by a share of the height, so the height reads where the line passes over nodes. The
 // lifted edges draw over the nodes and bases; as they lie above every surface edge, they take no part in the crossings.
 
-/** Live: the dev controls below change share, max and shadow while Anders tunes them. */
+/** Live: the dev controls below change share, max and shadow while the user tunes them. */
 export const RISE: { share: number; max: number; grow: number; bright: number; shadow: number; drop: number } = {
   /** Height at the middle as a share of the length, in layout units, easing towards the limit `max` (as ARCH). */
-  share: 0.1, // Anders' final values from the dev controls, 2026-12-01
+  share: 0.1, // tuned with the dev controls, 2026-12-01
   max: 300,
   /** At the highest point: line width grows by this share, opacity by `bright` (up to full). */
   grow: 0.5,

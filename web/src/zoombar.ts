@@ -1,7 +1,7 @@
 // The zoom bar in the lower left (aim-fal.54): − and +, a pip for every zoom step between them, Fit and the legend
 // toggle. The pips run from the farthest zoom out to the closest in, one per step of the zoom keys and buttons (0.8),
 // counted from 100%; those up to the current zoom are filled, the one nearest it stands out (no 100% marker:
-// Anders, it isn't the actual size of anything). A click on the pips zooms there, centred where the view is, with the fly-to animation; a drag along them
+// it isn't the actual size of anything). A click on the pips zooms there, centred where the view is, with the fly-to animation; a drag along them
 // zooms as it goes. Under the pointer the pips swell like a dock (aim-fal.89): most at the pointer, less with distance,
 // and the fill runs up to the pointer instead of the current zoom.
 import { ZOOM_MAX, ZOOM_MIN, type Camera } from "./camera";
@@ -52,7 +52,7 @@ export class ZoomBar {
       e.stopPropagation();
     });
     // The swell follows the pointer along the bar and settles when it leaves; the heights are in style.css.
-    // While the pointer is over the bar, the pips left of it are filled (Anders, aim-fal.89), the current one aside.
+    // While the pointer is over the bar, the pips left of it are filled (aim-fal.89), the current one aside.
     track.addEventListener("pointermove", (e) => {
       this.hoverX = e.clientX;
       for (const p of this.pips) {

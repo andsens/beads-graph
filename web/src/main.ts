@@ -105,7 +105,7 @@ const host = new Host({
   focus(nodeId) {
     params.focus = nodeId;
     writeParams(params);
-    // The same fly-to as everywhere (Anders, on aim-fal.50: "Yup. Same flying"): the panel opens on arrival.
+    // The same fly-to as everywhere (aim-fal.50: "Yup. Same flying"): the panel opens on arrival.
     flyTo(nodeId);
   },
   theme(mode) {
@@ -138,7 +138,7 @@ const card = new Card(document.getElementById("card")!, controls, {
   select(id) {
     flyTo(id);
   },
-  // The project card (Anders, 2026-11-30): Focus scopes the view to the project, as "Its system alone" did in the
+  // The project card: Focus scopes the view to the project, as "Its system alone" did in the
   // side panel; in that view the same button goes back to everything.
   focus(id) {
     void setView(params.scope === "idea" && params.id === id ? { scope: "everything" } : { scope: "idea", id });
@@ -194,7 +194,7 @@ const notes = new Notes(document.getElementById("notes")!, {
 
 // The search box (aim-fal.48): a picked match opens the side panel on its node, as if More was pressed on its card,
 // and the camera moves to it. A match outside the current scope first switches the view to its idea: the system it
-// belongs to, the same root the model gives every node (Anders: "It should switch the view to that idea").
+// belongs to, the same root the model gives every node ("It should switch the view to that idea").
 const search = new Search(document.getElementById("search") as HTMLInputElement, document.getElementById("search-results")!, {
   model: () => (archiveSearch ? archiveModel : scene.model),
   icon: (id) => (archiveSearch ? el("span", { class: "picon none" }) : projectIcon(scene, scene.model!, id)),
@@ -365,7 +365,7 @@ function flyTo(id: string, approach = false): void {
   const fit = cam.fitZoom(p.x - hw / FLY_NODE_SHARE, p.y - hh / FLY_NODE_SHARE, p.x + hw / FLY_NODE_SHARE, p.y + hh / FLY_NODE_SHARE, view, 0, FLY_MAX_K);
   const k = Math.min(Math.max(cam.k, FLY_MIN_K), fit);
   // A deep link on page load has nowhere to fly from: the camera starts zoomed out round the node and zooms in to it
-  // (Anders, on aim-fal.50: "You can zoom in to it from a bit further away.").
+  // (aim-fal.50: "You can zoom in to it from a bit further away.").
   if (approach) cam.moveTo(p.x, p.y, clampZoom(k / FLY_APPROACH), { view, instant: true });
   cam.moveTo(p.x, p.y, k, {
     view,
@@ -393,7 +393,7 @@ const FLY_NODE_SHARE = 0.5;
 const FLY_APPROACH = 4;
 
 /** Fly to an area (a highlight, a lock's frame) and frame it, beside the side panel when it is open; it opens
- *  nothing (Anders, on aim-fal.50). */
+ *  nothing (aim-fal.50). */
 function flyToArea(b: { x0: number; y0: number; x1: number; y1: number }): void {
   cam.frame(b.x0, b.y0, b.x1, b.y1, false, 1.5, viewRect(panelOpen && !!state.selected));
   invalidate();
@@ -503,8 +503,8 @@ function refreshPanel(): void {
   }
 }
 
-/** Collapsed ideas opened for now fold back once something outside them is selected (aim-fal.55, Anders,
- *  2026-11-29); a click on empty canvas leaves them open. */
+/** Collapsed ideas opened for now fold back once something outside them is selected (aim-fal.55); a
+ *  click on empty canvas leaves them open. */
 function foldOthers(id: string): void {
   const m = scene.model?.nodes.get(id);
   let changed = false;
@@ -513,7 +513,7 @@ function foldOthers(id: string): void {
 }
 
 /** A click on a node: its card, also when the side panel was open on it. A click on a collapsed idea opens its card,
- *  whose button expands it (Anders, 2026-11-30). */
+ *  whose button expands it. */
 function openCard(id: string | undefined): void {
   panelOpen = false;
   select(id);
@@ -753,7 +753,7 @@ async function load(first: boolean): Promise<void> {
     const shown = (id: string | undefined) => (id && model.nodes.has(id) ? id : undefined);
     const back = initial ? readViewState() : undefined;
     if (back) {
-      // A reload or a remount puts back what was there (Anders, on aim-fal.50): the camera, the selection, and its
+      // A reload or a remount puts back what was there (aim-fal.50): the camera, the selection, and its
       // card or side panel only if one was open.
       cam.moveTo(back.x, back.y, back.k, true);
       const sel = shown(back.selected);
@@ -955,12 +955,12 @@ canvas.addEventListener("dblclick", (e) => {
   if (!id) return;
   const s = sessionToOpen(id);
   if (s) host.openSession(s.id); // sends only with open-session
-  // Starts only on a ready node, the same rule as the panel's button (Anders, on aim-fal.4).
+  // Starts only on a ready node, the same rule as the panel's button (aim-fal.4).
   // On the node's suggested model and effort, or what its side panel picked (aim-fal.87).
   else if (scene.model?.nodes.get(id)?.node.ready) controls.start(id); // sends only with start-session
 });
 
-/** Of the sessions on a node, the most recent, whatever its state (Anders, on aim-fal.4): the latest updatedAt,
+/** Of the sessions on a node, the most recent, whatever its state (aim-fal.4): the latest updatedAt,
  *  and where that's missing on either, the later in the host's list. */
 function sessionToOpen(nodeId: string): Session | undefined {
   const time = (s: Session) => (s.updatedAt ? Date.parse(s.updatedAt) : NaN);
@@ -979,7 +979,7 @@ function visibleSessions(list: Session[]): string {
   return JSON.stringify(list.map((s) => [s.id, s.nodeId, s.title, s.state, s.harness, s.where, s.questions, s.error]));
 }
 
-// Rings that stopped pulsing because their node's card or panel was opened (Anders, on aim-fal.36): waiting and
+// Rings that stopped pulsing because their node's card or panel was opened (aim-fal.36): waiting and
 // failed sessions per session and what it asks or reports (quietKey), open decisions per node. Kept in localStorage
 // so a reload doesn't start them again. A session that leaves the state, or asks or reports something new, pulses
 // again; a decision that was settled and reopened stays quiet.
@@ -1262,7 +1262,7 @@ reorderMenu.addEventListener("submit", (e) => {
   // The agent shows up in the host; its placements move the nodes here as they land.
 });
 
-// Auto-archive (aim-fal.83.1, Anders: "Yes, but call it Auto-archive or something."): an agent archives the finished
+// Auto-archive (aim-fal.83.1: "Yes, but call it Auto-archive or something."): an agent archives the finished
 // work of a scope, the same scopes as Rearrange, whole projects or epics by its own judgement, and reports each.
 const autoArchiveMenu = document.getElementById("auto-archive-menu") as HTMLFormElement;
 function openAutoArchive(): void {
@@ -1343,7 +1343,7 @@ document.addEventListener("visibilitychange", () => {
 // lost its surface) comes back blank: draw it again.
 for (const c of [canvas, overlay]) c.addEventListener("contextrestored", () => invalidate());
 
-// What a reload or a remount puts back (Anders, on aim-fal.50: "a. If possible. Assuming it's a client side state
+// What a reload or a remount puts back (aim-fal.50: "a. If possible. Assuming it's a client side state
 // save"): per view, in this tab only, the camera, the selection, whether its card or side panel was open, and the
 // focus in the URL then, which this view wrote by selecting or went to already. A focus in the URL that is neither is a
 // deep link (a chat link, a typed URL): it flies there and opens the node instead.

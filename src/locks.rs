@@ -1,4 +1,4 @@
-//! Scope locks (aim-fal.73, Anders, 2026-11-30: "sounds like a lock tbh"): a job that writes the layout holds a lock
+//! Scope locks (aim-fal.73: "sounds like a lock tbh"): a job that writes the layout holds a lock
 //! on its scope, so two jobs never arrange the same nodes at once and the view can show where work happens.
 //!
 //! A lock has a holder (the agent ID from `?agent=` on the MCP URL), a scope (the whole graph, an idea's subtree, a

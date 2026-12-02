@@ -1,5 +1,5 @@
 // The card a click on a node opens beside it: its summary and its session controls, nothing the node itself already
-// shows (title, type, status). More opens the side panel with the full description (Anders, on aim-fal.33).
+// shows (title, type, status). More opens the side panel with the full description (aim-fal.33).
 import type { Camera } from "./camera";
 import { el, keepFocus } from "./dom";
 import type { Model } from "./model";
@@ -87,7 +87,7 @@ export class Card {
       }
       const more = el("button", { class: "secondary", title: "The full description, comments and links in the side panel" }, "More");
       more.addEventListener("click", () => this.actions.more(id));
-      // A project root (Anders, 2026-11-30): Focus, and right next to it collapse or expand.
+      // A project root: Focus, and right next to it collapse or expand.
       let project: HTMLElement[] = [];
       if (isProject(m)) {
         const focused = this.actions.focused(id);
@@ -177,7 +177,7 @@ export class Card {
     const out = p.x + r < 0 || p.x - r > cam.width || p.y + r < 0 || p.y - r > cam.height;
     this.root.style.visibility = out ? "hidden" : "";
     if (out) return;
-    // Clear of the knobs of the node (aim-fal.51; Anders: "It's too close to the node, so it overlays on the edges"):
+    // Clear of the knobs of the node (aim-fal.51; too close, it overlays the edges):
     // on a side with knobs the card starts past their hit areas, so a click on a knob reaches it.
     let rightGap = GAP, leftGap = GAP;
     for (const k of edgeEnds(scene, cam, this.id)) {

@@ -199,10 +199,10 @@ pub struct Sections {
 pub struct Icons {
     #[serde(default)]
     pub icons: BTreeMap<String, String>,
-    /// The base colour chosen with each icon, `#rrggbb` (Anders, 2026-11-29: the icon model picks it)
+    /// The base colour chosen with each icon, `#rrggbb` (the icon model picks it)
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub colors: BTreeMap<String, String>,
-    /// The accent colour chosen with the base colour, `#rrggbb` (Anders, 2026-11-30: "Could we have it decide on
+    /// The accent colour chosen with the base colour, `#rrggbb` ("Could we have it decide on
     /// base and accent color?!"); icons set before it have none
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub accents: BTreeMap<String, String>,
@@ -889,9 +889,9 @@ pub(crate) struct AppState<T> {
     /// Dev mode: where the marker tool's notes go
     feedback_parent: Option<String>,
     /// What agents highlight for the user (`graph_highlight`), by number, oldest first, each until it runs out or is
-    /// dropped: in memory only, for views that open after the event. An agent may have several (Anders, aim-fal.47).
+    /// dropped: in memory only, for views that open after the event. An agent may have several (aim-fal.47).
     /// A highlight holds until a view reports the user active (`POST /api/highlights/countdown`); only then it counts
-    /// down (Anders, aim-fal.47: "It should. Mousing over the log should pause the countdown")
+    /// down (aim-fal.47: "It should. Mousing over the log should pause the countdown")
     highlights: std::sync::Mutex<Highlights>,
     /// The scope locks of the jobs that write the layout (aim-fal.73, crate::locks): in memory only
     pub(crate) locks: std::sync::Mutex<crate::locks::Locks>,
@@ -2124,7 +2124,7 @@ struct DecisionAnswer {
     text: String,
 }
 
-/// Answers an open decision (contract section 2, Anders on aim-fal.53): the text goes on the issue as a comment and
+/// Answers an open decision (contract section 2, aim-fal.53): the text goes on the issue as a comment and
 /// the `open-decision` label comes off, both through the tracker. 409 for an issue that isn't an open decision.
 async fn post_decision_answer<T>(
     State(s): State<Arc<AppState<T>>>,

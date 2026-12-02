@@ -1,7 +1,7 @@
 // Work nodes as boxes with the title inside (aim-fal.25): tasks, features and epics are drawn as rounded rectangles
 // of a fixed width per type, the title wrapped onto up to three lines inside; decisions are diamonds. A box keeps its
-// true size at every zoom (Anders on aim-fal.25, 2026-11-30); only its content simplifies: zoomed out its title shrinks
-// with it, at true scale, past readable size down to the plain step (Anders, 2026-12-01: "Mush is the point (kind
+// true size at every zoom (aim-fal.25); only its content simplifies: zoomed out its title shrinks
+// with it, at true scale, past readable size down to the plain step ("Mush is the point (kind
 // of)"), and further out it is drawn as a plain filled rectangle (render.ts). The core wraps titles with the same width table and the same rule
 // (src/boxes.rs), so its overlap checks and placement see the boxes drawn here.
 import type { ModelNode } from "./model";

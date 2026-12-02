@@ -14,7 +14,7 @@ export interface MoveOptions {
   instant?: boolean;
   /** Where on the canvas the target lands, centred; the whole canvas by default. */
   view?: ViewRect;
-  /** Called once the flight arrives; not when a pan or zoom of the user aborts it (Anders, on aim-fal.50: "It's an
+  /** Called once the flight arrives; not when a pan or zoom of the user aborts it (aim-fal.50: "It's an
    *  abort/"cancel flying"") nor when another move replaces it. */
   done?: () => void;
 }

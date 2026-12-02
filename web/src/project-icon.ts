@@ -1,5 +1,5 @@
-// The project icon small, beside a node in the DOM (aim-fal.48; Anders, 2026-11-30, on the search dropdown: "Use the
-// base icons here!", and on the side panel's parent line: "And here"). The images are the ones the scene decoded once
+// The project icon small, beside a node in the DOM (aim-fal.48): in the search dropdown and on the
+// parent line of the side panel. The images are the ones the scene decoded once
 // from the core's SVG (main.ts applyIcons): an <img> on their object URL, so typing re-parses nothing.
 import { el } from "./dom";
 import type { Model } from "./model";

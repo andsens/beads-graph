@@ -18,6 +18,16 @@ export const repoOfRpc = defineRpc({
   output: z.object({ repo: z.string().nullable() }),
 });
 
+/** The base URL with the view parameter `me` set to the configured assignee, unless empty or the URL has one. */
+export function withMe(url: string, me: string): string {
+  const name = me.trim();
+  if (!name) return url;
+  const u = new URL(url);
+  if (u.searchParams.has("me")) return url;
+  u.searchParams.set("me", name);
+  return u.toString();
+}
+
 /** The view's URL parameters that a Paseo screen carries as its own params (contract section 3); elevation,
  *  crossings and arch so a chat link can switch the depth trials (aim-fal.57, aim-fal.58, aim-fal.76). */
 export const VIEW_PARAMS = ["scope", "repo", "id", "focus", "elevation", "crossings", "related", "arch", "lift"] as const;

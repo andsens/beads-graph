@@ -1,4 +1,4 @@
-// Zoomed out, the status rings give way to colour blobs (aim-fal.36, variant A of Anders' choice): every node with a
+// Zoomed out, the status rings give way to colour blobs (aim-fal.36, variant A): every node with a
 // status colour spreads a soft spot in that colour, the spots add up and fade out softly into the background, and the
 // result lies under the nodes as a translucent glow. Where colours meet they blend by density, the stronger states
 // weighted more near a node of their own; every node keeps a small core of its own colour (the minimum
@@ -24,7 +24,7 @@ const WEIGHT = [1, 2, 3, 4, 6, 8];
 /** The fill opacity, and how much stronger the states that need you (or work) are drawn. */
 const OPACITY = { light: 0.3, dark: 0.34 };
 /** The purple of finished (closed) nodes, this much of the fill opacity: dimmer than the rest, so active work and the
- *  tinted project bases stand out (Anders, on aim-fal.36: "It's *a lot* of purple right now"; it was 1). Where purple
+ *  tinted project bases stand out (aim-fal.36: "It's *a lot* of purple right now"; it was 1). Where purple
  *  meets another colour the opacities mix by density like the colours, so the blend stays seamless. */
 const FINISHED_STRENGTH = 0.5;
 const BOOST = [FINISHED_STRENGTH, 1, 1.6, 2.2, 2.2, 2.4];
@@ -33,7 +33,7 @@ const SIGMA_WORLD = 26;
 const SIGMA_MIN_PX = 7;
 /** The blob fades in over this range of density (a lone node peaks at 1): nothing below FADE_LO, the full colour from
  *  FADE_HI up, smoothstep on the logarithm between, so the edge melts into the background over about two sigma, also
- *  round dense clusters (Anders, on aim-fal.36: the threshold edge of b99db6b and before was hard). A lone node:
+ *  round dense clusters (aim-fal.36: the threshold edge of b99db6b and before was hard). A lone node:
  *  95% at its centre, half at 1.45 sigma (where the old edge was), gone at 2.4 sigma. */
 const FADE_LO = 0.06;
 const FADE_HI = 1.6;
@@ -41,7 +41,7 @@ const LOG_LO = Math.log(FADE_LO), LOG_SPAN = Math.log(FADE_HI) - LOG_LO;
 /** The weights count only near a colour's own nodes: they ease in from where its density is CLAIM_FROM (about 2.1
  *  sigma out) to CLAIM (0.75 sigma, 20 layout units, 5 px at fit); further out the colours share the area by density
  *  alone. Where colours meet, each cell mixes them in proportion to their weighted density (in field), so one colour
- *  passes into the next over one to two sigma (Anders, on aim-fal.36: 31e4fcd mixed by the fourth power, and green
+ *  passes into the next over one to two sigma (aim-fal.36: 31e4fcd mixed by the fourth power, and green
  *  met purple at a visible seam). One orange node in a purple cluster still takes about one node of area: half its
  *  colour 24 to 39 layout units from its centre, by how dense the purple round it is (8b1c6a0 let it take far more). */
 const CLAIM_FROM = 0.1;
@@ -52,7 +52,7 @@ const CORE_WORLD = 14;
 const CORE_MIN_PX = 4;
 /** Out of the scope (aim-fal.28): faint blobs, this much of the in-scope opacity, under the in-scope ones. */
 const DIM_BLOB = 0.4;
-/** Zoomed out, a moving ring pulses as its blob (Anders, on aim-fal.36): the node's own spot (fading in from density
+/** Zoomed out, a moving ring pulses as its blob (aim-fal.36): the node's own spot (fading in from density
  *  PULSE_AT / 3 to full at PULSE_AT * 1.6) brightens and dims by up to this opacity, once per period. A CSS animation on a canvas of its own does it, so the
  *  compositor runs it and the main thread draws nothing. */
 const PULSE_AT = 0.5;
@@ -77,7 +77,7 @@ export function blobMix(k: number): number {
 }
 
 /** A node blob colour: its ring colour (waiting, failed, running, idle in blue, finished in purple; a closed node
- *  stays purple with an idle session, Anders on aim-fal.36); grey for in-progress nodes without a ring, blocked ones
+ *  stays purple with an idle session, aim-fal.36); grey for in-progress nodes without a ring, blocked ones
  *  and undecided decisions, deferred ones too; none for the rest. */
 export function blobState(m: ModelNode, ring: string | undefined): number {
   if (ring) return STATES.indexOf(ring as BlobState);

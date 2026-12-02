@@ -36,7 +36,7 @@ const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-0
 /// description at 4,096 characters (aim-fal.61), so the instructions stay short and no description grows past it;
 /// tests/serve.rs checks both. The answer to `initialize` adds [`link_instructions`].
 pub const INSTRUCTIONS: &str = "\
-beads-graph lays out the issue graph by hand: every node sits where an agent or Anders put it, and the view draws \
+beads-graph lays out the issue graph by hand: every node sits where an agent or the user put it, and the view draws \
 exactly that. Read the layout around the nodes you're about to place, place them, then read the checks in the answer \
 and fix what they report.\n\
 \n\
@@ -516,7 +516,7 @@ fn tools() -> Value {
     Archives the issue `id` with its whole subtree (every issue below it by parent): each gets the label `archived`, \
     and the graph leaves them out from then on (aim-fal.83.1). Archive finished work as a whole, a project or an \
     epic, not single leaves. The answer lists the subtree (`ids`) and those of it that aren't closed (`open`). \
-    `dryRun: true` answers the same and archives nothing: use it to check a subtree first. Nothing is lost: Anders \
+    `dryRun: true` answers the same and archives nothing: use it to check a subtree first. Nothing is lost: the user \
     brings a subtree back from the view's archive. Changes no issue but its labels, and no layout.",
             "inputSchema": {
                 "type": "object",
@@ -566,11 +566,11 @@ fn tools() -> Value {
             "name": "graph_highlight",
             "title": "Highlight part of the graph",
             "description": "\
-    Points Anders to part of the graph: the view draws a frame round the nodes `ids` and the rectangle `region` \
+    Points the user to part of the graph: the view draws a frame round the nodes `ids` and the rectangle `region` \
     (either or both), with `label` on it, e.g. the nodes you are asking about or a plan you just filed. When the \
-    frame is out of his view, an entry in the log at the upper right says who highlights what; a click on it takes him \
-    there. `from` names you in the log (a few words, e.g. `Orchestrator (aim-fal)`). The highlight stays for `seconds` (default \
-    30) once Anders is at the view, beside any others of yours; he may drop it sooner. The answer gives its `id`. \
+    frame is out of their view, an entry in the log at the upper right says who highlights what; a click on it takes \
+    them there. `from` names you in the log (a few words, e.g. `Orchestrator (aim-fal)`). The highlight stays for `seconds` (default \
+    30) once the user is at the view, beside any others of yours; they may drop it sooner. The answer gives its `id`. \
     `clear: true` drops all of yours, `clear: [<id>, …]` those of yours with these IDs. \
     Changes nothing in the graph or the layout.",
             "inputSchema": {
@@ -778,7 +778,7 @@ fn text_result(v: &Value, is_error: bool) -> Value {
 
 /// How many IDs `event: attention` lists; `more` counts the rest
 const ATTENTION_IDS: usize = 400;
-/// The longest label of a highlight, in characters (Anders, aim-fal.47: "Max chars: 20 (?)")
+/// The longest label of a highlight, in characters (aim-fal.47: "Max chars: 20 (?)")
 const LABEL_CHARS: usize = 20;
 
 /// `event: attention`: where a layout call looked (`region`, joined with the bounds of the outlines of `ids` where they

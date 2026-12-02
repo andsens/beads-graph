@@ -184,7 +184,7 @@ pub trait Tracker {
     fn comments(&self, id: &str) -> anyhow::Result<Vec<Comment>>;
     /// Adds a comment by the user's actor, with the steering marker when `steering`, and returns it.
     fn add_comment(&self, id: &str, text: &str, steering: bool) -> anyhow::Result<Comment>;
-    /// Answers an open decision (Anders, on aim-fal.53): the text as a comment by the user's actor (aim-fal.75),
+    /// Answers an open decision (aim-fal.53): the text as a comment by the user's actor (aim-fal.75),
     /// then the [`OPEN_DECISION`] label off. Refuses an issue that isn't a decision or carries no such label.
     fn answer_decision(&self, id: &str, text: &str) -> anyhow::Result<Comment>;
     /// Puts the [`ARCHIVED`] label on each of `ids` (`archived`) or takes it off (aim-fal.83.1), as the user when
@@ -413,10 +413,10 @@ mod tests {
     fn steering_marker_round_trips() {
         let stored = Comment::tracker_text("wait for aim-1", true);
         assert!(stored.starts_with(STEERING_PREFIX));
-        let c = Comment::from_tracker("anders".into(), stored, "2026-11-29T08:00:00Z".into());
+        let c = Comment::from_tracker("user".into(), stored, "2026-11-29T08:00:00Z".into());
         assert!(c.steering);
         assert_eq!(c.text, "wait for aim-1");
-        let plain = Comment::from_tracker("anders".into(), "just a note".into(), "t".into());
+        let plain = Comment::from_tracker("user".into(), "just a note".into(), "t".into());
         assert!(!plain.steering);
         assert_eq!(plain.text, "just a note");
         assert_eq!(Comment::tracker_text("x", false), "x");

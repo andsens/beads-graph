@@ -212,6 +212,7 @@ export const answerRpc = defineRpc({
  * that the plugin embeds instead of starting its own. `autoPlace` turns automatic placement on.
  * `filingSkill` appends the skill for filing issues to every interactive agent's system prompt.
  * `iconProvider` (`provider/model`, a small model) makes project icons; empty, none are made.
+ * `me` is the assignee whose open issues the view marks as waiting on you; empty, none are.
  */
 export const bridgeSettings = defineSettings({
   id: "bridge",
@@ -219,19 +220,19 @@ export const bridgeSettings = defineSettings({
   version: 1,
   schema: z.object({
     provider: z.string().default(""),
-    // Anders, 2026-11-29: sessions and placers start in Paseo's auto mode (a classifier reviews
+    // Sessions and placers start in Paseo's auto mode (a classifier reviews
     // permission prompts), so a placer can work unattended
     modeId: z.string().default("auto"),
     viewUrl: z.string().default(""),
     binary: z.string().default(""),
     db: z.string().default(""),
     /**
-     * Automatic placement (Anders, 2026-11-29): on, new nodes land beside their parent and a placer
+     * Automatic placement: on, new nodes land beside their parent and a placer
      * starts for each batch; off (the default), they wait in the core's to-be-placed area for a
      * Reorder or a placer started by hand, and no agent starts on its own.
      */
     autoPlace: z.boolean().default(false),
-    /** The skill for filing issues in agents' system prompts (Anders, 2026-11-29: a setting, on by default). */
+    /** The skill for filing issues in agents' system prompts (a setting, on by default). */
     filingSkill: z.boolean().default(true),
     /**
      * Project icons (aim-fal.46): the small model that draws them, `provider/model`. Empty (the
@@ -241,10 +242,12 @@ export const bridgeSettings = defineSettings({
     /**
      * Standing rules (aim-fal.59): the path of a text file (`~/` for the home directory) with
      * arranging preferences that every placer gets, placements and reorders alike. A file so
-     * the rules can sync, through a repo for instance (Anders, 2026-11-30). Read on every placer
+     * the rules can sync, through a repo for instance. Read on every placer
      * start; empty, missing or unreadable: placers run without rules and the log says so.
      */
     rulesFile: z.string().default(""),
+    /** The assignee the view treats as the user (`me`, contract section 3). Empty: no node waits on anyone. */
+    me: z.string().default(""),
   }),
 });
 export type BridgeSettings = z.infer<typeof bridgeSettings.schema>;

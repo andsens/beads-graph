@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { PerWorkspace } from "../client/header-buttons";
 import { viewParams, viewTitle, viewUrl } from "../client/view-url";
 import { repoFromRemote } from "../server/repo";
+import { withMe } from "../shared/view";
 import { ViewServer, listeningUrl, serveArgs } from "../server/view-server";
 
 describe("viewUrl", () => {
@@ -33,6 +34,16 @@ describe("viewUrl", () => {
     expect(viewTitle({ scope: "repo", repo: "o/n" })).toBe("o/n");
     expect(viewTitle({ scope: "idea", id: "aim-fal", focus: "aim-fal.5" })).toBe("aim-fal · aim-fal.5");
     expect(viewTitle({ focus: "aim-fal.5" })).toBe("Beads graph · aim-fal.5");
+  });
+});
+
+describe("withMe", () => {
+  it("sets me from the setting", () => {
+    expect(withMe("http://127.0.0.1:4000/", " sam ")).toBe("http://127.0.0.1:4000/?me=sam");
+  });
+  it("leaves the URL alone without a name or when it has one", () => {
+    expect(withMe("http://h/", "")).toBe("http://h/");
+    expect(withMe("http://h/?me=claude", "sam")).toBe("http://h/?me=claude");
   });
 });
 

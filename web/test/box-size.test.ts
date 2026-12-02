@@ -21,7 +21,7 @@ test("content goes in steps: title, then the title at true scale, then plain", (
   const m = node("task", "Upload retries");
   const near = boxAt(m, 1);
   assert.ok(near.lines && !near.small && boxTextShows(1) && !boxPlain(1));
-  // Past readable size the title stays at true scale (Anders, 2026-12-01), marked small so labels treat the box as empty.
+  // Past readable size the title stays at true scale, marked small so labels treat the box as empty.
   for (const k of [0.6, 0.5344, 0.4, 0.35]) {
     const b = boxAt(m, k);
     assert.ok(b.lines && b.small && !boxTextShows(k) && !boxPlain(k), `at ${k}`);

@@ -288,7 +288,7 @@ export class SessionControls {
    *  stay short instead of scrolling. */
   block(nodeId: string, ready: boolean, blocked: boolean, sessions: Session[], compact = false, details = false): HTMLElement | null {
     if (!this.host.embedded || !this.host.name) return null;
-    // Newest first (Anders, on aim-fal.4): latest updatedAt on top; without one, the later in the host's list.
+    // Newest first (aim-fal.4): latest updatedAt on top; without one, the later in the host's list.
     const time = (s: Session) => (s.updatedAt ? Date.parse(s.updatedAt) : NaN);
     const ordered = sessions
       .map((s, i) => ({ s, i }))
@@ -350,7 +350,7 @@ export class SessionControls {
     });
     let start: HTMLElement | null = null;
     if (this.host.can("start-session") && ready) {
-      // With a live session on the node, a start makes another one: say so (Anders, on aim-fal.33).
+      // With a live session on the node, a start makes another one: say so (aim-fal.33).
       const live = sessions.some((x) => x.state !== "done");
       const button = el("button", {}, live ? "Start new session" : "Start a session");
       button.addEventListener("click", () => this.start(nodeId));
@@ -371,7 +371,7 @@ export class SessionControls {
   }
 
   /** What happened to the last steering message on the node, or null. */
-  /** The answer box of an open decision (Anders, on aim-fal.53), in the side panel and, `compact`, on the card
+  /** The answer box of an open decision (aim-fal.53), in the side panel and, `compact`, on the card
    *  ("Might make sense in the card"), sharing one draft: the text goes onto the issue as a comment and the
    *  open-decision label comes off, through the core; whoever picks the issue up acts on it. With what came of the
    *  last answer sent below it, which stays after the decision is no longer `open`. Null when there is neither. */
@@ -426,15 +426,15 @@ export class SessionControls {
     this.changed(id);
   }
 
-  /** Change icon (aim-fal.60, Anders: "A base detail should get a "change icon" prompt input"): on a project root, a
+  /** Change icon (aim-fal.60: "A base detail should get a "change icon" prompt input"): on a project root, a
    *  text field and a button that ask the host for an agent that redraws the icon following the text. In the side
    *  panel and, `compact`, on the card, sharing one draft. Only with a host that offers it. */
   iconBlock(id: string, project: boolean, compact: boolean): HTMLElement | null {
     if (!project || !this.host.can("change-icon")) return null;
     const last = this.iconNotices.get(id);
     const notice = last ? el("p", { class: `notice small${last.ok ? "" : " failed"}` }, last.text) : null;
-    // On the card one line that takes the row's free width, with a placeholder that fits it (Anders, on aim-fal.71:
-    // "How the icon should what?"); in the side panel a box of several lines.
+    // On the card one line that takes the row's free width, with a placeholder that fits it (aim-fal.71); in the
+    // side panel a box of several lines.
     const busy = this.iconSending.has(id);
     const box = textInput({
       multiline: !compact,

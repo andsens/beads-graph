@@ -26,7 +26,7 @@ export interface RenderState {
   /** The everything scope is showing. */
   everything?: boolean;
   /** The camera is moving: the blobs may reuse their last raster; a full frame follows when it stops. Edges keep
-   *  their dashes while moving (Anders, on aim-fal.58: "When panning, dashed lines become solid, that seems wrong"). */
+   *  their dashes while moving (aim-fal.58: "When panning, dashed lines become solid, that seems wrong"). */
   moving?: boolean;
   /** Where placers look (aim-fal.34). */
   attention?: Attention;
@@ -106,7 +106,7 @@ export function outlinePath(ctx: CanvasRenderingContext2D, c: Point, r: number, 
   }
 }
 
-/** How far a status ring sits outside a box, in CSS pixels (tighter since Anders, on aim-fal.25), and the selection
+/** How far a status ring sits outside a box, in CSS pixels (tighter since aim-fal.25), and the selection
  *  outline outside that. */
 const BOX_RING = 3;
 const BOX_SELECTION = 6;
@@ -138,7 +138,7 @@ export function hitTest(scene: Scene, cam: Camera, sx: number, sy: number): stri
 }
 
 /** Where the base titles were drawn in the last frame, on screen: the only part of a base that takes clicks
- *  (Anders, 2026-11-29: the base itself isn't interactive; a click on its title opens the root's card). */
+ *  (the base itself isn't interactive; a click on its title opens the root's card). */
 let baseTitles: { id: string; x0: number; y0: number; x1: number; y1: number }[] = [];
 
 /** The project root whose base title is under screen point (sx, sy), if any. */
@@ -150,8 +150,7 @@ export function baseTitleAt(sx: number, sy: number): string | undefined {
   return undefined;
 }
 
-/** Where the card of a project root goes beside (aim-fal.46; Anders, 2026-11-30: "the base card should open next to
- *  the text"): the title on its base's top edge as drawn in the last frame, on screen; where the base had no room for
+/** Where the card of a project root goes beside (aim-fal.46; next to the text): the title on its base's top edge as drawn in the last frame, on screen; where the base had no room for
  *  its title, the top-most point of its outline. None for a root that isn't drawn as a base. */
 export function baseTitleBox(scene: Scene, cam: Camera, id: string): { x0: number; y0: number; x1: number; y1: number } | undefined {
   if (!scene.baseIds.has(id)) return undefined;
@@ -201,7 +200,7 @@ function baseAnchor(scene: Scene, cam: Camera, id: string, toward: Point): Point
  *  zoom (boxPlain). */
 const TINY = 2.6;
 const FADED = 0.3;
-/** Outside the scope (aim-fal.28): there for orientation, out of the way, still visible (Anders, on aim-fal.36: at
+/** Outside the scope (aim-fal.28): there for orientation, out of the way, still visible (aim-fal.36: at
  *  0.12 they could not be seen). */
 const DIM = 0.28;
 /** Edges at the hovered or selected node (aim-fal.37): line width, and the opacity of emphasised tree spokes. */
@@ -337,7 +336,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     if (e.type !== "blocks" && !st.relatedAll && !isFocused(st, e.from) && !isFocused(st, e.to)) continue;
     const from = model.nodes.get(e.from)!;
     const to = model.nodes.get(e.to)!;
-    // An edge between a project root and a node on its own base is implicit: the node sits in it (Anders, 2026-11-29).
+    // An edge between a project root and a node on its own base is implicit: the node sits in it.
     if (onOwnBase(scene, e.from, to) || onOwnBase(scene, e.to, from)) continue;
     const a = S(e.to);
     const b = S(e.from);
@@ -385,7 +384,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const [bx, by] = dir(pts[n - 2]!, pts[n - 1]!);
     const ra = sideA ? 0 : boxTo ? rimAlong(boxTo, ax, ay) : screenRadius(to, cam);
     const rb = sideB ? 0 : boxFrom ? rimAlong(boxFrom, bx, by) : screenRadius(from, cam);
-    // An arrow's tip on the outline (aim-fal.88: Anders found the heads badly drawn), at the outer edge of a border
+    // An arrow's tip on the outline (aim-fal.88: the heads were badly drawn), at the outer edge of a border
     // stroke up to 2 px wide; other ends stop short of it.
     const arrow = look?.arrow && (via || Math.hypot(b.x - a.x, b.y - a.y) > 14) ? look.arrow : undefined;
     const cutLine = trim(pts, ra, rb + (arrow ? 1 : 2));
@@ -556,7 +555,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     outlinePath(ctx, b.c, b.r, b.box, b.box ? BOX_RING : ringGrow(b.r));
     ctx.stroke();
   }
-  // Zoomed out, the project icons over the nodes (Anders, on aim-fal.46), coming in with the blobs.
+  // Zoomed out, the project icons over the nodes (aim-fal.46), coming in with the blobs.
   for (const t of topIcons) {
     ctx.globalAlpha = t.a;
     ctx.drawImage(t.img, t.x, t.y, t.s, t.s);
@@ -939,7 +938,7 @@ function liftMask(l: CanvasRenderingContext2D, g: LiftGroup): void {
 const OVER_BOX = 0.2;
 
 /** The share of its opacity a lifted edge keeps at fade step `step` over a box: full at the border, eased down to
- *  OVER_BOX where the text starts (Anders, 2026-12-01: "a fading progression that starts at the border and reaches
+ *  OVER_BOX where the text starts ("a fading progression that starts at the border and reaches
  *  max when the actual text starts"). */
 function overBoxShare(step: number): number {
   const f = step / FADE_STEPS;
@@ -1106,7 +1105,7 @@ const BASE_FILL_LIGHT = 0.1;
 const BASE_FILL_DARK = 0.13;
 const BASE_STROKE_LIGHT = 0.35;
 const BASE_STROKE_DARK = 0.4;
-/** The rim of a base in its accent colour (Anders, 2026-11-30: "Could we have it decide on base and accent color?!"),
+/** The rim of a base in its accent colour ("Could we have it decide on base and accent color?!"),
  *  by theme, and its width in CSS pixels: a little stronger than a plain border, so the pair reads together. */
 const BASE_ACCENT_LIGHT = 0.6;
 const BASE_ACCENT_DARK = 0.65;
@@ -1206,7 +1205,7 @@ interface PlacedTitle extends PendingTitle {
 }
 
 /** How wide a base title may run on one line, past its base, in CSS pixels; a longer one goes onto two lines, each at
- *  most this wide (Anders, on aim-fal.46: "Sometimes the ellipsis feel a bit overzealous"). Only a title that doesn't
+ *  most this wide (aim-fal.46: "Sometimes the ellipsis feel a bit overzealous"). Only a title that doesn't
  *  fit two such lines is cut. */
 const BASE_TITLE_MAX = 240;
 /** The line height of a base title on two lines, and the gap a title keeps from the next, in CSS pixels. */
@@ -1353,7 +1352,7 @@ function drawBases(
     const strength = (m.dim ? DIM : 1) * (m.faded ? FADED : 1);
     ctx.globalAlpha = strength;
     basePath(ctx, pts);
-    // The colour chosen with the icon, faint (Anders, 2026-11-29: "Let Haiku decide together with the icon"); the
+    // The colour chosen with the icon, faint ("Let Haiku decide together with the icon"); the
     // neutral placeholder without one.
     const color = scene.baseColors.get(b.id);
     const dark = pal === palettes.dark;
@@ -1370,10 +1369,10 @@ function drawBases(
     ctx.stroke();
     const icon = scene.icons.get(b.id);
     if (icon && x1 - x0 > 24) {
-      // As large as fits the base's bounds, centred. Not cut off at the outline (Anders, 2026-11-30: "Have them not be
+      // As large as fits the base's bounds, centred. Not cut off at the outline ("Have them not be
       // cut off by the area, but outside the area they are somewhat dimmer"): drawn dim whole, then again clipped to
       // the base, by as much as brings the inside up to the full strength over the dim copy.
-      // Zoomed out it moves over the nodes, evenly strong (Anders, on aim-fal.46: "When zooming out, there is a
+      // Zoomed out it moves over the nodes, evenly strong (aim-fal.46: "When zooming out, there is a
       // transition from them being in the background to them overlaying the nodes (and the previously mentioned
       // dimness disappearing)"): over the band where the blobs come in, the copy behind fades out and the one on top in.
       const s = Math.min(x1 - x0, y1 - y0) * 0.78;
@@ -1391,7 +1390,7 @@ function drawBases(
       }
       if (mix > 0.005) over.push({ img: icon, x: ix, y: iy, s, a: strength * ICON_TOP * mix });
     }
-    // The selected root outlines its base; hovering shows nothing (Anders, 2026-11-29).
+    // The selected root outlines its base; hovering shows nothing.
     if (st.selected === b.id) {
       ctx.globalAlpha = 1;
       ctx.strokeStyle = pal.selection;
@@ -1588,7 +1587,7 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
       ctx.globalAlpha = 1;
     } else if (t >= 0 && t < 1 && p && m) {
       const c = cam.toScreen(p);
-      // In the colour and style of the border of the node (Anders, on aim-fal.50: "unless there's an active outline,
+      // In the colour and style of the border of the node (aim-fal.50: "unless there's an active outline,
       // the highlighter should use the border color and style of the node. So purple or blue, or dashed white"):
       // its status ring where it has one (dashed while running), else its own border (dashed when deferred).
       const box = screenBox(m, cam);
@@ -1602,7 +1601,7 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
       ctx.lineWidth = 3;
       // The dash keeps its proportions at the width of the pulse.
       if (dash) ctx.setLineDash(dash.map((d) => (d * 3) / width));
-      // It grows out of the selection outline the node has and keeps its shape (Anders, on aim-fal.50: "should match
+      // It grows out of the selection outline the node has and keeps its shape (aim-fal.50: "should match
       // whatever border there is already"): a box keeps the corners of that outline, a diamond stays a diamond.
       const from = box ? BOX_SELECTION : 4;
       outlinePath(ctx, c, screenRadius(m, cam), box, from + t * 40, 4 + BOX_SELECTION);
@@ -1648,7 +1647,7 @@ function drawNotes(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal
   ctx.restore();
 }
 
-/** The status ring of a node (Anders, on aim-fal.36). Waiting (orange): a session waits for you, or the node is an
+/** The status ring of a node (aim-fal.36). Waiting (orange): a session waits for you, or the node is an
  *  open decision. Failed (red): a session failed. Running: a session runs. Finished (purple): the issue is closed.
  *  Idle (blue, the ready colour): a session waits for a prompt; a closed issue stays purple. Finished again: a session
  *  on it finished (done). In-progress nodes without a session: none. In that order of precedence. `moving`: running
@@ -1701,7 +1700,7 @@ function ringGrow(r: number): number {
 }
 
 /** The status ring (aim-fal.36). Running: dashes running along the outline. Waiting: a solid ring all round that
- *  pulses slowly and strongly (Anders: stronger than b99db6b had it). Failed: a solid ring that pulses faster. Both
+ *  pulses slowly and strongly (stronger than b99db6b had it). Failed: a solid ring that pulses faster. Both
  *  stand still once quiet. */
 function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, box: Box | undefined, ring: Ring, pal: Palette, now: number): void {
   const { state } = ring;
@@ -1768,7 +1767,7 @@ function edgePulses(scene: Scene, cam: Camera, st: RenderState): EdgePulse[] {
     const m = model.nodes.get(id);
     const ring = m && nodeRing(m, st.sessions.get(id), st.quiet);
     const p = scene.pos.get(id);
-    // Every moving ring out of view pulses in the band, in its colour (Anders, on aim-fal.36); a still one is no news.
+    // Every moving ring out of view pulses in the band, in its colour (aim-fal.36); a still one is no news.
     if (!m || m.dim || m.foldedInto || !ring?.moving || !p) continue;
     // A root drawn as its base: the band points at the title on its top edge, where its sessions show.
     const base = scene.baseIds.has(id);
@@ -2046,8 +2045,8 @@ function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: numb
   ctx.restore();
 }
 
-/** A collapsed idea's node (aim-fal.55; Anders, 2026-11-30: "When collapsed, we already have the perfect icon and
- *  color to represent that base"): a rounded box filled in the base colour and bordered like its base, the project
+/** A collapsed idea's node (aim-fal.55; the icon and colour of its base stand
+ *  for it): a rounded box filled in the base colour and bordered like its base, the project
  *  icon on its left and the root's title beside it, as a box holds its title. Without a colour the neutral base fill, without an icon a dot in
  *  the border colour. */
 const COLLAPSED_FILL_LIGHT = 0.3;
@@ -2220,7 +2219,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
     // Level of detail: the closer you zoom, the more labels show.
     const focus = isFocused(st, id);
     // Zoomed out past the small-text step, only what is active right now is labelled: a running or waiting session or an
-    // open decision (Anders on aim-fal.25, 2026-11-30: "And why do these node texts suddenly pop up", then "b").
+    // open decision (aim-fal.25: "And why do these node texts suddenly pop up", then "b").
     // Collapsed ideas keep their labels as before.
     const rank = lowZoom && !m.collapsed ? activeNow(m, st) : undefined;
     const show = focus || (lowZoom && !m.collapsed
@@ -2267,7 +2266,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
     });
     ctx.font = font;
     // Done and deferred titles are muted, faded ones fainter; a hovered or selected node's title reads like an active node's
-    // (aim-fal.39; hover only for now, selection waits on Anders).
+    // (aim-fal.39; hover only for now, selection waits on a decision).
     const muted = !isFocused(st, m.node.id) && (m.visual === "done" || m.visual === "deferred");
     ctx.globalAlpha = (scene.alpha.get(m.node.id) ?? 1) * (muted ? 0.7 : 1) * (m.faded && !focus ? 0.45 : 1);
     ctx.textAlign = "center";
@@ -2316,8 +2315,7 @@ export interface EdgeEnd {
   uy: number;
 }
 
-/** The nodes that show knobs: the selected one only, so they stay put while the pointer moves to them (Anders, on
- *  aim-fal.51: "You have to select the node first!"). */
+/** The nodes that show knobs: the selected one only, so they stay put while the pointer moves to them (aim-fal.51). */
 function knobNodes(st: RenderState): string[] {
   return st.selected ? [st.selected] : [];
 }

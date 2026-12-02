@@ -44,7 +44,7 @@ they are, so their handlers and hidden state stay. The legend, the Rearrange men
 
 ## Dev controls (aim-fal.78)
 
-In dev mode a box in the upper left, under the search box, holds controls a job put there for Anders to tune its
+In dev mode a box in the upper left, under the search box, holds controls a job put there for the user to tune its
 parameters live. It starts collapsed to its head and remembers whether it was open. A job adds a control with one call
 to `devControl` from `src/dev-controls.ts`, next to the constant it tunes:
 
@@ -116,8 +116,7 @@ compositor runs, 25 to 40 ms a frame. While the camera or the nodes move they ar
 
 Depth that carries meaning, trials (`src/depth.ts`); each has a switch in the URL to compare:
 
-- Elevation (aim-fal.57, `?elevation=0` turns it off): every node casts a small soft shadow (Anders, 2026-11-30:
-  "I'd like all nodes to have that little shadow"), one with a running session a step deeper, one with a waiting
+- Elevation (aim-fal.57, `?elevation=0` turns it off): every node casts a small soft shadow, one with a running session a step deeper, one with a waiting
   session deepest (it needs you). Under a box of full size the shadow drops 6 px with a 9 px blur at rest, 8 px with
   11.5 px running and 10 px with 14 px waiting, less on smaller ones; none below 5 px half height at rest (zoomed out,
   where most nodes are small) and 3 px running or waiting. It fades with the rings as the blobs come in. Each size
@@ -129,13 +128,12 @@ Depth that carries meaning, trials (`src/depth.ts`); each has a switch in the UR
   2.5 px out from it, so it passes under. Routed edges included; the arrow head stays whole. Which segments cross or
   run through a node is worked out in layout units once per layout change (a grid walk, about 6 ms on the real store);
   each frame checks only those candidates on screen.
-- Arches (aim-fal.76, `?arch=0` draws related edges flat): a related edge dips under the plane in an arch (Anders,
-  2026-11-30: "Can we make the related edges go *under* the plane in an arch?"). It runs straight from rim to rim,
+- Arches (aim-fal.76, `?arch=0` draws related edges flat): a related edge dips under the plane in an arch. It runs straight from rim to rim,
   ignoring any route, down to a depth at the middle of 0.28 of its length for short edges, easing towards a limit
   of 300 layout units for long ones (300 · (1 − e^(−0.28 · length / 300))), so a long arch hangs deeper than a short
   one. Seen straight from above the window middle, a point below the plane shows nearer that middle by the factor
   450 / (450 + depth in px), and is moved no other way, so the deep part moves a little less when panning and an
-  arch reads as one perspective anywhere in the window (until Anders tuned it, a point also showed 0.7 of its depth
+  arch reads as one perspective anywhere in the window (before it was tuned, a point also showed 0.7 of its depth
   lower on screen, which made an arch sag at one pan position and lie flat at another). Deeper, the dashes
   get shorter and the line thinner (both by up to 0.4) and fainter (by up to 0.55); the surface ends start at 0.8
   opacity against 0.6 for a flat related edge. The part deeper than 0.3 of the middle depth is drawn under the
@@ -143,7 +141,7 @@ Depth that carries meaning, trials (`src/depth.ts`); each has a switch in the UR
   Knobs on related edges leave along the arch. The dashes are batched into one path per opacity and depth level
   (six levels); nothing is drawn at rest. While aim-fal.76 is open, the eye, share, limit and drop are dev controls (below).
 - Lift (aim-fal.85, `?lift=0` draws blocks edges flat): a blocks edge arches up over the plane, the mirror of the
-  related arches (Anders, 2026-11-30: "The solid lines go *up* over. And we lose the gaps in the lines."). It rises
+  related arches ("The solid lines go *up* over. And we lose the gaps in the lines."). It rises
   from rim to rim, along its route if it has one (corners rounded first, as a flat route draws them), to a height at
   the middle of 0.12 of its length easing towards a limit of 1500 layout units, as the arches sink, and at most 0.6 of
   the eye. The same eye (1220 px above the window middle) sees a point at height h px further from that middle by
@@ -154,11 +152,11 @@ Depth that carries meaning, trials (`src/depth.ts`); each has a switch in the UR
   the dependent's end, along the curve; knobs leave along the curve. Pieces are batched by opacity and height level
   (six levels); nothing is drawn at rest. While aim-fal.85 is open, share, limit, shadow opacity and shadow drop are
   dev controls.
-- Fade over boxes (aim-fal.88; Anders, 2026-12-01: "#1 at 0.686"): from the zoom at which box titles read (title
+- Fade over boxes (aim-fal.88): from the zoom at which box titles read (title
   font 6 px less one zoom step, zoom 0.686), a lifted edge fades where it passes, as drawn on screen, over a box it
   doesn't end at, so the title reads through it: from full strength at the box outline down to 0.2 of its opacity
   where the box's content starts (its title lines as laid out at that zoom, a collapsed idea's icon too), and back
-  up on the way out (Anders, 2026-12-01: "a fading progression that starts at the border and reaches max when the
+  up on the way out ("a fading progression that starts at the border and reaches max when the
   actual text starts"). The ramp goes in ten steps, eased, the line cut every 1.5 px over a box. Below
   that zoom nothing fades. Flat edges need none: they draw under the boxes and break around them (crossings), and
   arches lie under every box.
@@ -169,7 +167,7 @@ the edge from the outline, past an arrow head. One knob per node at the other en
 height (zoomed out). Under the pointer (9 px) the knob grows to 6 px in the selection colour and names the far node
 beside it ("→ title"); its node stays hovered, so its edges stay. A click flies to the far node and opens it. The
 card of the node keeps clear of the knobs: on a side with knobs it starts 2 px past their hit areas instead of 12 px
-from the node, so it never covers one (Anders: "It's too close to the node, so it overlays on the edges").
+from the node, so it never covers one ("It's too close to the node, so it overlays on the edges").
 
 The address is the deep link (`history.replaceState`): `scope`, `repo`, `id` and `focus` follow as you click
 nodes, open a system ("Its system alone" in the details) or go back to "Everything".
@@ -178,7 +176,7 @@ Nodes are boxes (aim-fal.25): tasks, features and epics have a fixed width per t
 wrapped inside on up to three lines and cut after that; decisions are diamonds. Titles wrap by the character widths
 in `src/box-metrics.json`, which the core shares (`src/boxes.rs`), so its overlap checks see the boxes drawn here.
 Zoomed out, a box keeps its size and its title, which shrinks with it at true scale: past one zoom step below a 6 px
-font (4.8 px) it no longer reads, but the box still reads as text (Anders, 2026-12-01: "Mush is the point (kind of)").
+font (4.8 px) it no longer reads, but the box still reads as text ("Mush is the point (kind of)").
 Below zoom 0.34, where a box of one line is 5 px tall, every box is a plain filled rectangle. A box keeps its true size at every zoom, so edges, rings
 and the selection meet it where the core places it. Past the 4.8 px step only what is active right now gets its title as a label below: a node with a running or waiting session, an
 open decision (not a deferred or closed one), and the selected or hovered node (base titles and collapsed ideas as

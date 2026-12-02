@@ -90,9 +90,10 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
             "A br database for --db. Empty: the workspace br finds from the daemon's environment (BEADS_DIR, BEADS_DB, .beads).",
           )}
           {input("viewUrl", "View URL", "A view served elsewhere, such as serve --dev, to embed instead. Empty: start the binary.")}
+          {input("me", "Your assignee", "The assignee name in br that means you: the view marks your open issues as waiting on you. Empty: none are.")}
         </SettingsCard>
       </SettingsSection>
-      {/* Saves both sections, so it sits on its own below them rather than inside View (Anders: "weirdly placed"). */}
+      {/* Saves both sections, so it sits on its own below them rather than inside View. */}
       <SettingsCard>
         <SettingsAction
           label="Save changes"

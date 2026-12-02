@@ -1,28 +1,28 @@
 // Notes at the top: a log of highlights (aim-fal.47) and of the locks where work happens (aim-fal.73).
 //
 // The log: a highlight that comes out of view gets an entry, the newest last, and keeps it after it ran out, then
-// marked ended. One that came in view gets none, also when the user pans away from it (Anders, aim-fal.47).
+// marked ended. One that came in view gets none, also when the user pans away from it (aim-fal.47).
 // The ended entries clear 10 s after the next interaction with the graph (the mouse moving over it, a press, a wheel).
 // A click on an entry pans and zooms to its box and puts the log back to waiting: the ended entries then clear 10 s
 // after the interaction that follows. An entry's "x" drops the entry and ends its highlight in every view; "Clear all"
-// drops every entry and ends every highlight (Anders: "Everywhere", "All"). The collapse button folds the log to the
+// drops every entry and ends every highlight ("Everywhere", "All"). The collapse button folds the log to the
 // right into one button with the number of entries, which opens it again. While the pointer is over the log, the
-// countdowns pause: those of the highlights, and the clear of the ended entries (Anders: "Mousing over the log should
+// countdowns pause: those of the highlights, and the clear of the ended entries ("Mousing over the log should
 // pause the countdown").
 //
 // An entry reads "<who> is highlighting: <label> · <age>", and "· ended" after it ran out (aim-fal.71). The entries are
 // right-aligned and at most as wide as the log; a longer one cuts who first, then the label, each with an ellipsis,
-// and never the age or "ended" (Anders: "The age is relevant in the highlight. It should always be visible"). Its
+// and never the age or "ended" ("The age is relevant in the highlight. It should always be visible"). Its
 // tooltip has the whole text. The log never scrolls sideways.
 //
-// A lock gets an entry while it holds, in view or not: "Placer (aim-fal) is rearranging · 4m" (Anders, aim-fal.73), and
+// A lock gets an entry while it holds, in view or not: "Placer (aim-fal) is rearranging · 4m" (aim-fal.73), and
 // "· ended" once released, then clears like an ended highlight. These replace the "placer working" notes (aim-fal.45).
 // A lock's "x" drops its entry only: the lock holds until its job ends. "Clear all" drops lock entries too.
 import { ageText, type Target } from "./attention";
 
 /** How long a note takes to fade out (style.css, #notes .note.gone). */
 const FADE_MS = 400;
-/** Ended entries clear this long after an interaction with the graph (Anders, aim-fal.47). */
+/** Ended entries clear this long after an interaction with the graph (aim-fal.47). */
 const CLEAR_AFTER = 10_000;
 /** How often the ages in the log, and on the frames, are brought up to date. */
 export const AGE_TICK = 15_000;

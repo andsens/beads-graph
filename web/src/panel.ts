@@ -157,7 +157,7 @@ export class Panel {
       this.editor.titleBlock(id, n.title),
       chips,
       this.editor.stateBlock(id, n.status, link, !!n.labels?.includes("archived")),
-      // The parent with its project's icon and its title (Anders, 2026-11-30: "And here").
+      // The parent with its project's icon and its title ("And here").
       n.parent
         ? el("p", { class: "muted parent" }, "Parent: ", this.actions.icon?.(n.parent) ?? null, link(n.parent), model.nodes.has(n.parent) ? el("span", { class: "ptitle" }, model.nodes.get(n.parent)!.node.title) : null)
         : null,
@@ -184,7 +184,7 @@ export class Panel {
   }
 
   /** The node's comments, oldest first. A held-back steering message has a button that sends it to the session after
-   *  all (Anders, on aim-fal.29: the user keeps the power to wake it). */
+   *  all (aim-fal.29: the user keeps the power to wake it). */
   private commentBlock(nodeId: string, sessions: Session[], md: RichTextOptions): HTMLElement | null {
     const list = this.comments?.id === nodeId ? this.comments.list : undefined;
     if (!list?.length) return null;

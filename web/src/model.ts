@@ -65,7 +65,7 @@ export function buildModel(g: Graph, me: string): Model {
       sun: !node.parent && named.has(node.id),
       named: named.has(node.id),
       visual: visualOf(node),
-      waitsOnMe: node.assignee === me && node.status !== "closed",
+      waitsOnMe: me !== "" && node.assignee === me && node.status !== "closed",
       openDecision: (node.labels ?? []).includes("open-decision"),
       faded: false,
       dim: false,

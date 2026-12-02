@@ -67,8 +67,8 @@ archived issues too). Schema:
   always (aim-fal.22).
 - Labels with meaning: `acct:<account>` (whose work), `repo:<owner>--<name>` (which repository; `/` can't be in a
   label), `idea` (an idea, not yet a plan), `open-decision` (a decision waiting on someone).
-- "Waits on Anders" in the view means `assignee == "anders"` and status not `closed`. The name comes from the view's
-  configuration, not from the data.
+- "Waits on me" in the view means `assignee` equals the view parameter `me` (section 3) and status not `closed`.
+  The name comes from the view's configuration, not from the data; without one, no node waits on anyone.
 
 ## 2. Core HTTP API
 
@@ -101,9 +101,9 @@ bridge that starts it can read the URL.
 | `POST /mcp` | the layout's MCP server (section 6) |
 | `GET /api/camera?view=<view>` | `{"x": 0.0, "y": 0.0, "zoom": 1.0}`, where that view was left; 404 when none is stored |
 | `PUT /api/camera?view=<view>` | the same shape; stores it for that view, leaving the other views' cameras as they are |
-| `GET /api/comments?id=<id>` | `{"comments": [{"author": "anders", "text": "…", "createdAt": "<RFC 3339>", "steering": true}]}`, the issue's comments oldest first; 404 for an unknown issue |
+| `GET /api/comments?id=<id>` | `{"comments": [{"author": "user", "text": "…", "createdAt": "<RFC 3339>", "steering": true}]}`, the issue's comments oldest first; 404 for an unknown issue |
 | `POST /api/comments` | `{"id": "<id>", "text": "…", "steering": false}`; files the comment through the tracker as the user (section on writes by hand below) and answers it in the shape above; 400 without text, 404 for an unknown issue |
-| `POST /api/decisions/answer` | `{"id": "<id>", "text": "…"}`; answers an open decision (Anders, on aim-fal.53): files the text as a comment through the tracker as the user (section on writes by hand below), verbatim apart from surrounding whitespace, then takes the `open-decision` label off, and answers the comment in the shape above. The issue stays open: whoever picks it up acts on the answer. 400 without text, 404 for an unknown issue, 409 for an issue that isn't a decision with the `open-decision` label |
+| `POST /api/decisions/answer` | `{"id": "<id>", "text": "…"}`; answers an open decision (aim-fal.53): files the text as a comment through the tracker as the user (section on writes by hand below), verbatim apart from surrounding whitespace, then takes the `open-decision` label off, and answers the comment in the shape above. The issue stays open: whoever picks it up acts on the answer. 400 without text, 404 for an unknown issue, 409 for an issue that isn't a decision with the `open-decision` label |
 | `POST /api/issues/title` | `{"id": "<id>", "title": "…"}`; renames the issue through the tracker as the user (below), surrounding whitespace dropped; `204`. 400 without a title, 404 for an unknown issue, 409 with br's words when br refuses (longer than its 500 characters). The filing rule's 40 characters are the view's hint, not a refusal |
 | `GET /api/issues/status?id=<id>` | `{"status": "open", "targets": ["in_progress", "blocked", "deferred"], "close": true, "reopen": false, "blockers": ["<id>", …]}`: what the user may do with the issue's state now (below). `targets`, the other statuses `POST /api/issues/status` takes from here: the statuses of br's workflow policy when it enforces a set (`.beads/policy.yaml`, `workflow.strict`), else `open`, `in_progress`, `blocked` and `deferred`; only those its transition rules allow from the status now, never `closed` or `tombstone`, no `in_progress` while open blockers keep it from starting (`blockers`, left out when none); empty for a closed issue. `close`: the issue isn't closed and the workflow lets it close from here (br's close gates still decide). `reopen`: the issue is closed and the workflow lets it open again. 404 for an unknown issue |
 | `POST /api/issues/status` | `{"id": "<id>", "status": "<status>"}`; changes the status through br's storage as the user, with br's checks (the workflow's statuses and transitions, no starting blocked work); `204`. Closing and reopening have their own: 409 for `closed` or `tombstone` and for a closed issue. 400 without a status, 404 for an unknown issue, 409 with br's words when br refuses |
@@ -112,12 +112,11 @@ bridge that starts it can read the URL.
 | `GET /api/archive` | Graph JSON of the archived issues and the edges between them (aim-fal.83.1) |
 | `POST /api/archive` | `{"id": "<id>", "archived": true, "dryRun": false}` (`archived` and `dryRun` optional); archives the issue with its whole subtree (every issue below it by parent), or with `archived: false` brings the subtree back, by putting the `archived` label on every issue of it or taking it off, as the user; `200` with `{"ids": [...], "open": [...]}`: the subtree, and those of it that aren't closed, for a confirmation before archiving work that isn't done. `dryRun` answers the same and writes nothing. Archived issues keep their stored positions; bringing them back drops those first, so the core places the subtree again beside its parent like new issues and announces it to a placer. 404 for an unknown issue, 409 with br's words when br refuses |
 
-Writes by hand (aim-fal.75, Anders, 2026-11-30: "There should be the ability to manually rename a node, and change
+Writes by hand (aim-fal.75: "There should be the ability to manually rename a node, and change
 its state (e.g. close it)"): the side panel renames an issue and changes its state through the four `/api/issues/`
 calls above, and every one goes through br, so its audit trail and policies apply. They carry the user as their actor
 in br's audit trail: `$USER` of the core, else br's configured actor. Comments and decision answers from the view carry
-the same actor (Anders, 2026-12-01, on aim-fal.75: "Assuming you didn't hard code my name into the code and this is
-simply something you do without instruction that's fine"), so a decision answer no longer starts with the `User: ` of
+the same actor (aim-fal.75), so a decision answer no longer starts with the `User: ` of
 aim-fal.53; answers filed before that keep it as plain text. New issues from the marker tool keep br's configured
 actor. In the panel the title opens a field on a click
 or on its pencil (Enter saves, Esc cancels) with a count against the filing rule's 40 characters that turns orange past
@@ -128,7 +127,7 @@ refusal shows in br's words under the control and the panel keeps what it showed
 
 Positions are the view's state, not the tracker's: the core keeps them in its own file, keyed by issue ID.
 
-Scope locks (aim-fal.73, Anders, 2026-11-30: "sounds like a lock tbh", "And it replaces those "manual" highlights by
+Scope locks (aim-fal.73: "sounds like a lock tbh", "And it replaces those "manual" highlights by
 the agent"): every job that writes the layout holds a lock on its scope in the core, so two jobs never arrange the
 same nodes at once, and the view shows each lock as where work happens (section 6). A lock has a holder (the agent ID
 from `?agent=` on the MCP URL), a scope and a lease of 120 s. Scopes: `everything`; `idea:<id>`, the issue and its
@@ -148,7 +147,7 @@ or, for a lock that ran out, when and how to take it again), the nodes outside, 
 The core's own writes (new nodes beside their parent, the push of neighbours, aim-fal.46) and the view's
 (`PUT`/`PATCH /api/layout`, the user's hand) need none either.
 
-The graph files (aim-fal.62, Anders, 2026-11-30: "Go for it"): what describes the graph lives in the repository
+The graph files (aim-fal.62: "Go for it"): what describes the graph lives in the repository
 beside the br store, in `.beads/graph/`, so it travels with the issues between machines and users: `layout.json`
 (positions and routes), `icons.json` (section 2, project icons), `placement.json` (the placement mode) and
 `sections.json`. They sit where the store sits, with no absolute path in them. The core writes them atomically (a temporary
@@ -168,12 +167,12 @@ and tries again every 2 s, after it keeps the positions it has. The cameras stay
 directory with `%` and `/` percent-encoded. Before aim-fal.62 the graph files were there too (`<name>.json`,
 `<name>.icons.json`, `<name>.placement.json`, `<name>.sections.json`); on start the core copies each into
 `.beads/graph/` where that file is missing there and the old one exists, and leaves the old one as a backup. Committing
-the graph files is the job of whoever commits `issues.jsonl` (on the machines of Anders the unit `agent-beads-commit`).
+the graph files is the job of whoever commits `issues.jsonl` (a systemd unit, for instance).
 Coordinates are in layout units, x to the right and y downwards. `pinned` says someone placed the node (through MCP;
 the view writes no positions, aim-fal.24), as opposed to a position nobody chose. `auto: true` (left out when false) marks a
 spot the core chose by its simple rule (below).
 
-Edge routes (aim-fal.23, Anders, 2026-11-29): the agent that places nodes also routes edges, by storing bend points
+Edge routes (aim-fal.23): the agent that places nodes also routes edges, by storing bend points
 (waypoints) per edge in the same file, keyed `"<from> <to>"` with the edge's ends as in graph JSON (a parent link runs
 from the child). The view draws an edge from `from` through the waypoints in order to `to` as a polyline with rounded
 corners, and straight where it has none; either way it ends at the node outlines. A straight edge meets them along
@@ -191,10 +190,10 @@ neither end is on (a collapsed idea: its node); the answer names them in `unrout
 already ran through something stays. What followed is part of the write's change, in its `event: layout`. Routes of edges that left the graph
 stay stored, and nobody reads them.
 
-Unplaced nodes (Anders, A and B, 2026-11-29): a node is unplaced when it has no stored position or its position has
+Unplaced nodes: a node is unplaced when it has no stored position or its position has
 `auto: true`. The 1341 positions stored before this (radial output, `pinned: false`, no `auto`) count as placed. After
 every change to the graph, and once at its start, the core gives every node without a stored position a spot of its
-own with `auto: true`. Where depends on the placement mode (Anders, 2026-11-29; `PUT /api/placement`, true when never
+own with `auto: true`. Where depends on the placement mode (`PUT /api/placement`, true when never
 set):
 
 - Automatic placement on: beside its parent, else beside a node it shares an edge with, else on an island in free
@@ -222,41 +221,40 @@ change back too. An `event: layout` with an empty data line means the client mis
 stream) and fetches `GET /api/layout` whole. A client applies layout events to what it shows and keeps them: a view
 that is open while an agent places nodes moves them there and never writes its older positions back over them.
 
-Project bases (aim-fal.46, Anders, 2026-11-29): a node at the top of a tree (no parent in the graph) that some node
+Project bases (aim-fal.46): a node at the top of a tree (no parent in the graph) that some node
 names as its parent is the root of a project. The view draws it as the project's base, a smooth shape under all its
 descendants, instead of as a box, and draws no edges between it and the nodes on its base, parent links or any other
-(Anders, 2026-11-29: they are in the base, the edge is implicit); edges from outside the project end on the base's rim. A root
+(they are in the base, the edge is implicit); edges from outside the project end on the base's rim. A root
 without children stays a box. The core works the outline out from the positions and never stores it: an iso line of
 a blended field round the placed descendants (the root's own box while none is placed), with no straight runs
-(Anders, 2026-11-29): each node adds an elliptical blob, its box grown by 30 units, reaching 1.7 times that far, so a
+: each node adds an elliptical blob, its box grown by 30 units, reaching 1.7 times that far, so a
 lone node gets 30 units all round, near nodes blend into one shape that bulges round each and dips between them, and
 groups too far apart to blend are joined by necks along the shortest links between them: each bows a little to one side
 (12 % of its length, at most 90 units, alternating) and narrows from about 48 units wide at its ends to about 34 in
-its middle (Anders, 2026-11-29). The
+its middle. The
 outline is its outer contour at even spacing (about 5 units), lightly smoothed; the push tests a coarser copy of the
 same line (about 12 units). `GET /api/bases` serves the outlines; the view
 fetches them again shortly after every `event: graph` and `event: layout`. The root keeps its stored position: it
 moves with its project, and is where new children land, but is not drawn. The view draws a base under the edges and
 nodes in the base colour chosen with the icon (below), faint (fill 10 % in light, 13 % in dark, border 35 % and 40 %),
 or a neutral fill without one, with the project icon large and translucent over it (20 %; where it reaches past the
-outline it isn't cut off but shows dimmer, at 0.4 of that: Anders, 2026-11-30) and the root's title on its top edge.
-The title reads in full (Anders, 2026-11-30: "Sometimes the ellipsis feel a bit overzealous"): past a narrow base,
+outline it isn't cut off but shows dimmer, at 0.4 of that) and the root's title on its top edge.
+The title reads in full ("Sometimes the ellipsis feel a bit overzealous"): past a narrow base,
 centred over it, up to 240 px on one line, else on two lines (the second on the edge, the first above it), each up to
 240 px; where that would run into the title of another base, slid aside by up to a third of its width, else wrapped
 onto two lines within its own base. Only what still doesn't fit is cut with "…".
 Zoomed out, over the band where the status rings give way to colour blobs (zoom 1.19 to 0.38), the icon moves from
 under the edges and nodes to over them, evenly at 45 % with the dimming past the outline gone, so the blobs and their
 pulses still show through it.
-A base takes its root's scope (dim, faded). The base itself takes no clicks and shows nothing on hover (Anders,
-2026-11-29): a click there is a click on empty canvas. A click on its title selects the root and opens its card,
-beside the title (Anders, 2026-11-30: "the base card should open next to the text"): right of it, or left where the
+A base takes its root's scope (dim, faded). The base itself takes no clicks and shows nothing on hover: a click there is a click on empty canvas. A click on its title selects the root and opens its card,
+beside the title ("the base card should open next to the text"): right of it, or left where the
 canvas ends, its bottom level with the bottom of the title; the selected root outlines its base.
 
-Collapsed ideas (aim-fal.55, Anders, 2026-11-29): an idea collapses on its own once everything in it is closed, the
+Collapsed ideas (aim-fal.55): an idea collapses on its own once everything in it is closed, the
 root and every node below it, and a new open issue in it expands it again. The core decides it from the statuses and
 serves it with the base (`collapsed`, `GET /api/bases`); `layout_read` marks the root `collapsed: true` and each node
 on it `folded_into` the root. The view draws a collapsed idea as one node in place of its base and the nodes on it
-(Anders, 2026-11-30: "When collapsed, we already have the perfect icon and color to represent that base"): a rounded
+("When collapsed, we already have the perfect icon and color to represent that base"): a rounded
 box filled with the base colour (30 % into the background in light, 32 % in dark, the neutral base fill without
 one), bordered like its base (the accent colour where there is one), the project icon on its left and the title of the root beside it, bold, wrapped as in the box of a
 sun epic; 118 units wide (4 + a 22-unit icon + 4 + 84 for the text + 4) and as tall as the title needs, at least 29
@@ -266,7 +264,7 @@ outside ends at the collapsed node; edges inside it aren't drawn, and several be
 The nodes on it keep their stored positions, and its base keeps its room in the checks and the push (section 6) as if
 it were open, so it opens exactly as it was, clear of its neighbours.
 
-A click on a collapsed node opens the card of its root, as on any node (Anders, 2026-11-30); it no longer opens the
+A click on a collapsed node opens the card of its root, as on any node; it no longer opens the
 idea. The card of a project root (collapsed or not) has two buttons beside More: Focus, which scopes the view to the
 project (scope=idea with the root as its sun; in that view the button reads "← Everything" and goes back), and
 Collapse or Expand. Expand opens a collapsed idea and Collapse folds an open one into its node, also a project that
@@ -291,9 +289,8 @@ The moves are part of the write: one `PATCH` with one `event: layout`; routes in
 between it and the rest are dropped (section 2).
 
 Project icons (aim-fal.46, aim-cxzq): one SVG per root (an issue at the top of a tree), and with it the colour of the
-base (`#rrggbb`, Anders, 2026-11-29: the icon model picks it) and an accent colour that goes with it (`#rrggbb`,
-Anders, 2026-11-30: "Could we have it decide on base and accent color?!"; the icon may use both, the view draws the
-rim of the base in it), stored by the core in a graph file
+base (`#rrggbb`, the icon model picks it) and an accent colour that goes with it (`#rrggbb`, picked with it; the
+icon may use both, the view draws the rim of the base in it), stored by the core in a graph file
 (`icons.json`, above), set and dropped only through `graph_icon_set` (section 6). The core
 accepts one `<svg>` element with a viewBox, at most 12 kB, without scripts, event handlers, foreign objects, images,
 entities or links outside the file. The view shows it as an image (which runs and loads nothing) on the project's
@@ -351,12 +348,12 @@ show the open notes as pins. Without `--dev` neither endpoint exists (404), and 
 
 | Parameter | Values | Default |
 |---|---|---|
-| `scope` | `everything`, `repo`, `idea`; a scope highlights its nodes and draws every other node very dim (Anders, aim-fal.28), and the status line counts the issues in scope. `repo` naming the repo of the issue store (`GET /api/workspace`) opens as `everything`; a repo without issues shows everything dim. The status line says which | `everything` |
+| `scope` | `everything`, `repo`, `idea`; a scope highlights its nodes and draws every other node very dim (aim-fal.28), and the status line counts the issues in scope. `repo` naming the repo of the issue store (`GET /api/workspace`) opens as `everything`; a repo without issues shows everything dim. The status line says which | `everything` |
 | `repo` | `<owner>/<name>`, with `scope=repo` | — |
 | `id` | an issue ID, with `scope=idea`: that issue's system (it, its descendants, and the nodes they share edges with, faded); the rest dim | — |
 | `focus` | an issue ID to fly to and open (below) | — |
 | `theme` | `light`, `dark` | the browser's `prefers-color-scheme` |
-| `me` | the name "waits on me" matches against `assignee` | `anders` |
+| `me` | the name "waits on me" matches against `assignee`; the Paseo bridge sets it from its `me` setting | none: no node waits on anyone |
 | `elevation` | `0` turns off the shadows under nodes, deeper under those with a running or waiting session (a trial, aim-fal.57) | on |
 | `crossings` | `0` turns off the gaps where an edge passes under another edge or under a box (a trial, aim-fal.58) | on |
 | `arch` | `0` draws related edges flat on the surface instead of as arches that dip under the plane (a trial, aim-fal.76) | on |
@@ -366,7 +363,7 @@ The view's URL is its deep link: the view keeps `scope`, `repo`, `id` and `focus
 (`history.replaceState`) as you navigate, so a copied URL opens the same view on the same node. A host turns that into
 its own deep link (Paseo: a plugin screen opened with the same parameters).
 
-A reload or a remount puts back what the view showed (Anders, on aim-fal.50): the camera, the selection, and its card
+A reload or a remount puts back what the view showed (aim-fal.50): the camera, the selection, and its card
 or side panel only if one was open. The view keeps that per view in `sessionStorage`, with the `focus` the URL had then
 and the one the page loaded with. A `focus` in the URL of a page that wasn't reloaded (a new frame: the Paseo screen
 opened on a node from a "Show on graph" pill or a chat link, also again on the node it showed last; aim-fal.70), or
@@ -444,14 +441,14 @@ An open decision (a decision with the label `open-decision`) gets an answer box 
 on its card (two rows, the size of a session message box; one draft for both), with or without a host: the typed
 answer goes to `POST /api/decisions/answer` (section 2).
 
-Status rings (Anders, on aim-fal.36, 2026-11-29): the ring round a node says its status, and no badge or corner
+Status rings (aim-fal.36): the ring round a node says its status, and no badge or corner
 marker does; the inside of the node is left for other things. In order of precedence: waiting (orange), a session
 waits for you or the node is an open decision; failed (red), a session failed; running, dashes running along the
 outline; finished (purple), the issue is closed or a session on it is `done`. Idle sessions and in-progress nodes
 without a session have no ring. Orange and red rings pulse until the node's card or panel has been opened, then stand
 still; the view remembers that per session and what it asks or reports (a new question or error pulses again), and
 per open decision. Finished never moves. The ring follows the outline of the node: the box, 3 px outside it
-(tighter since Anders, on aim-fal.25), or the diamond of a decision. A moving ring out of view pulses in the canvas edge band, in its colour,
+(tighter since aim-fal.25), or the diamond of a decision. A moving ring out of view pulses in the canvas edge band, in its colour,
 and stops with it.
 
 ### View → host
@@ -469,12 +466,11 @@ and stops with it.
 
 The view sends only types the host listed in `capabilities`.
 
-Rearrange (Anders, C, 2026-11-29; called Reorder until aim-fal.72, Anders, 2026-11-30: "A single order is not always
-possible, 'arranging' is more generic."): the view's Rearrange control offers its scopes as options, the current
+Rearrange (called Reorder until aim-fal.72, since a single order is not always possible and arranging is more
+generic): the view's Rearrange control offers its scopes as options, the current
 view first and chosen by default, then the selected node with its descendants (`idea:<selected>`), then
-`everything`, without repeats; Start sends `reorder` with the one chosen. Below the scopes (aim-fal.59, Anders,
-2026-11-30): the level, All nodes (chosen by default) or Only areas, and a text field for steering, sent when not
-blank. Then (aim-fal.72, Anders, 2026-11-30) a checkbox Allow restructure, off by default and after every Start,
+`everything`, without repeats; Start sends `reorder` with the one chosen. Below the scopes (aim-fal.59): the level, All nodes (chosen by default) or Only areas, and a text field for steering, sent when not
+blank. Then (aim-fal.72) a checkbox Allow restructure, off by default and after every Start,
 sent as `restructure: true` when ticked.
 
 Allow restructure (aim-fal.72): the same placer first fixes the structure of the scope in the tracker, following the
@@ -485,7 +481,7 @@ status, priority, assignee or label of an existing one. The host tells it where 
 setting when set, else the core's br workspace directory). Its report starts with every change it made in br, each
 with the command that undoes it. Unticked, the prompt is the one from before: the placer changes nothing in br.
 
-Standing rules (aim-fal.59, Anders, 2026-11-30): a host setting names a text file with the user's arranging
+Standing rules (aim-fal.59): a host setting names a text file with the user's arranging
 preferences in free text, a file so they can sync. The host reads it whenever it starts a placer (placements and
 reorders, not icon agents) and puts the text in the prompt; empty, missing or unreadable, the placer runs without
 rules and the host says so. Standing rules and steering rank above the scheme catalogue (`layout_metrics`) and
@@ -500,13 +496,13 @@ three with `graph_icon_set`. In Paseo it
 carries the placer label `beads-graph.placer` with `icons`, in the core's workspace, with the core's MCP server as for
 a placer.
 
-Change icon (aim-fal.60, Anders, 2026-11-30: "A base detail should get a "change icon" prompt input"): with the
+Change icon (aim-fal.60: "A base detail should get a "change icon" prompt input"): with the
 `change-icon` capability, the details of a project root (the side panel, and one row on the card) have a text field
 and a Change icon button that send `change-icon`. In Paseo the redraw agent carries the placer label with
 `icon:<root ID>` (one at a time per project) and the node label with the root ID, so it shows as a session on the
 root's card and panel while it runs; the new icon arrives through `event: icons` as any other.
 
-Placers (Anders, B, 2026-11-29): the host dispatches agents for the layout, when its automatic placement is on (a
+Placers: the host dispatches agents for the layout, when its automatic placement is on (a
 host setting, off by default; the host sets the core's mode to match, section 2). Nothing in a placer's prompt relies
 on the user's own agent setup. It follows the core's unplaced nodes
 (section 2: `GET /api/placement` when it connects, then `event: placement`) and starts one placer per announcement,
@@ -529,13 +525,13 @@ the provider of the plugin's settings, as a start does.
 Steering on a node that is `blocked` (section 1) doesn't go to the session: the view files the text as a comment with
 `steering: true` (section 2) and says so, and the session isn't woken. The node's comments show in the view, and a
 held-back one has a control that sends it to the session after all (`send-message`, to the live session that most
-needs a look, by the order below without `done`). On any other node steering sends `send-message` as before (Anders,
-on aim-fal.29). The view shows the state `waiting` as "needs you", apart from "blocked", which is a node's.
+needs a look, by the order below without `done`). On any other node steering sends `send-message` as before
+(aim-fal.29). The view shows the state `waiting` as "needs you", apart from "blocked", which is a node's.
 
 A double click on a node sends `open-session` for its session; of several, the one that most needs a look: `waiting`,
 then `running`, then `idle`, before `done` and `failed`, and within a state the latest `updatedAt` (where that's
 missing, the later in the host's `sessions` list). So a node whose sessions are all done opens the latest of them
-instead of starting a new one (Anders, on aim-fal.4). A double click on a ready node without a session sends
+instead of starting a new one (aim-fal.4). A double click on a ready node without a session sends
 `start-session` for it, the same rule as the view's own start control; on a node that isn't ready it does nothing.
 Without the capability the type needs, a double click does nothing beyond what the single click does.
 
@@ -558,11 +554,11 @@ with an `Origin` header other than `http://127.0.0.1`, `http://localhost` or `ht
 `2025-06-18`, `2025-03-26`, `2024-11-05`; the server answers `initialize` with the client's when it is one of these,
 else the newest.
 
-The layout guidance lives with the server (Anders, 2026-11-28): in the server instructions (`initialize`) and in the
+The layout guidance lives with the server: in the server instructions (`initialize`) and in the
 tool descriptions. They are the place to change how agents lay out the graph; `src/mcp.rs` holds both. Claude Code
 cuts server instructions, and the description of a tool it loads upfront, at 4,096 characters
 (`CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH`; Claude Code docs, MCP, "Tool search for MCP server authors"), so the
-guidance is split (aim-fal.61; Anders, 2026-11-30): the instructions keep what the server is, the core rules (sizes,
+guidance is split (aim-fal.61): the instructions keep what the server is, the core rules (sizes,
 edge direction, keeping a project's scheme, standing rules and steering, fitting the layout to the subject matter)
 and which description holds the rest; `layout_read` holds projects and bases, sections and the rearrange steps,
 `layout_place` rules 1 to 7 and the checks, `layout_route` rule 8, `layout_metrics` the scheme catalogue and
@@ -576,7 +572,7 @@ core the agent talks to.
 | `layout_read` | any of `ids` (issue IDs), `around` (an issue ID) with `depth` (edges out, default 1, at most 6; parent links count), `subtree` (an issue ID: it and its descendants through `parent`), `repo` (`owner/name`: the nodes `GET /api/graph?repo=` answers), `all` (`true`: every node), `region` (`{x0, y0, x1, y1}`: every placed node inside); `margin` (default 150); `offset` (default 0) and `limit` (1 to 150, default 150): the page of the named nodes (aim-fal.69) | `nodes`: the named nodes with `x`, `y` (absent when not stored), `pinned`, `width` and `height` (the outline, below), `title`, `type`, `status`, `parent`, and `base: true` for a project root (section 2), `collapsed: true` for the root of a collapsed idea and `folded_into` (the root) for a node on one; `edges`: those with an end among them, each `from`, `to`, `type` and its route's `waypoints` when it has one; `outside`: where the far ends of those edges are placed; `nearby`: other placed nodes in the named nodes' bounds grown by `margin`; `bounds`; `checks`; `sections` (on hold, absent): the stored sections (section 2) with any of the named nodes, whole; `page` when the named nodes are more than one page or `offset` is set: `offset`, `total` (named nodes), `remaining` (after this page) and `next` (the next page's `offset`, absent on the last page). A page holds the named nodes `offset` to `offset + limit`, and each edge and check item of the whole scope once, on the page of its first named node; `outside` holds the far ends of the page's edges, `bounds` are the whole scope's, `nearby` comes on the first page. Tool results are compact JSON (aim-fal.69): a node costs about 250 characters with its edges, so a full page stays near 45 kB, under Claude Code's 25k-token default |
 | `layout_place` | `positions`: issue ID to `{x, y}` | stores them with `pinned: true` and no `auto`, and pushes neighbours of the projects whose bases that changed (section 2); `placed` (a count), `checks` for those nodes, `unrouted`, the routes the place dropped (section 2: an end moved on its own, or the route now runs through a node or base), and `pushed`, the units the push moved (`id`, `dx`, `dy`, `nodes`), each left out when none |
 | `layout_move` | `ids`, `dx`, `dy`, `subtree` (default false: with it, each node's descendants through `parent` move too) | adds `dx`, `dy` to their stored positions, `pinned: true` and no `auto`, and pushes as a place does; `moved` (a count), `skipped` (named nodes without a position), `checks` for the moved nodes, `unrouted` and `pushed` as for a place. Routes with both ends among the moved nodes move along |
-| `layout_arrange` | `pattern` (`timeline`, `layered`, `spine`, `lanes`, `tree`, `matrix`, `cluster`, `decisions`, `hub`); the nodes by `ids` and/or `children` (an issue ID: its children), and as the pattern takes them: `rows` (matrix: lists of IDs or `null`), `groups` (cluster, lanes: lists of IDs), `roots` (tree; alone, their subtrees), `spine` (spine: the main thread), `hub` (an issue ID, which stays), `arc` (`{from, to}`, degrees clockwise from the right); `direction` (`right`, `down`, `left`, `up`), `order` (`crossings` or `given`), `gap` (default 25), `layer_gap` (default 60), `at` (`{x, y}`: the top left corner of the outlines; hub: the centre), `place` (default false). At most 400 nodes; a project root among them is a tool error | an optional shortcut (aim-fal.42; Anders, 2026-11-30: the placer keeps a free hand, the tool does well-known, often repeated geometry quicker): `positions` (issue ID to `{x, y}`), `routes` (`"<from> <to>"` to waypoints: `layered`/`timeline` edges that skip a column, one bend per column passed), `bounds` of the outlines, `left_out` (spine: no edge to the spine or its branches; tree: not reached), `radius` (hub), `checks` for the nodes as the layout would be with them, and `unrouted`, the routes of edges from them to other nodes the arrangement drops. Without `at` it keeps the top left corner of the named nodes placed now (hub: round the hub's position; decisions: right of, or with `left` left of, the issues they govern: parent, else `related`, else what it blocks). Writes nothing unless `place: true`: then stores positions and routes as a place does (also dropping other routes at the nodes), pushes, and adds `placed` and `pushed`, with `checks` of the layout after it. Same input, same answer |
+| `layout_arrange` | `pattern` (`timeline`, `layered`, `spine`, `lanes`, `tree`, `matrix`, `cluster`, `decisions`, `hub`); the nodes by `ids` and/or `children` (an issue ID: its children), and as the pattern takes them: `rows` (matrix: lists of IDs or `null`), `groups` (cluster, lanes: lists of IDs), `roots` (tree; alone, their subtrees), `spine` (spine: the main thread), `hub` (an issue ID, which stays), `arc` (`{from, to}`, degrees clockwise from the right); `direction` (`right`, `down`, `left`, `up`), `order` (`crossings` or `given`), `gap` (default 25), `layer_gap` (default 60), `at` (`{x, y}`: the top left corner of the outlines; hub: the centre), `place` (default false). At most 400 nodes; a project root among them is a tool error | an optional shortcut (aim-fal.42: the placer keeps a free hand, the tool does well-known, often repeated geometry quicker): `positions` (issue ID to `{x, y}`), `routes` (`"<from> <to>"` to waypoints: `layered`/`timeline` edges that skip a column, one bend per column passed), `bounds` of the outlines, `left_out` (spine: no edge to the spine or its branches; tree: not reached), `radius` (hub), `checks` for the nodes as the layout would be with them, and `unrouted`, the routes of edges from them to other nodes the arrangement drops. Without `at` it keeps the top left corner of the named nodes placed now (hub: round the hub's position; decisions: right of, or with `left` left of, the issues they govern: parent, else `related`, else what it blocks). Writes nothing unless `place: true`: then stores positions and routes as a place does (also dropping other routes at the nodes), pushes, and adds `placed` and `pushed`, with `checks` of the layout after it. Same input, same answer |
 | `layout_route` | `routes`: `"<from> <to>"` (an edge as `layout_read` lists it) to a list of `{x, y}`, at most 32; `[]` clears the route | stores them (section 2); `routed` and `cleared` (counts) and `checks` for the edges' end nodes. A key that is no edge in the graph is a tool error, with a hint when the edge runs the other way |
 | `layout_lock` | `scope` (`idea:<id>`, `repo:<owner>/<name>`, `everything`, or `nodes` with `ids`); or `release: true` | takes a lock on that scope for the caller (section 2, job `manual`; a caller whose lock ran out gets its name and job back when it takes the same scope again), replacing the caller's own: `lock` (as `GET /api/locks` lists it, without `box`), `covers` (the scope in words) and a `note` on the lease; refused as a tool error with who holds what since when when it shares nodes with another holder's lock. With `release`: drops the caller's lock, `released` (its ID, or `null` with a `note` when it held none). The way for agents that aren't placers (agents on nodes, an orchestrator) to write the layout (aim-fal.73) |
 
@@ -607,7 +603,7 @@ Nothing is stored and nothing is sent at rest. The view rings the `ids` of a `mo
 events (a client that fell behind) are not made up for. It no longer draws a frame per call (aim-fal.34, aim-fal.41):
 the frames of locks show where agents work (below).
 
-Lock frames (aim-fal.73, Anders, 2026-11-30: "this would actually play right in to the highlighter showing where work
+Lock frames (aim-fal.73: "this would actually play right in to the highlighter showing where work
 is being done"): the view draws each lock of `GET /api/locks` and `event: locks` (section 2) as a viewfinder frame round
 its `box`, like a highlight's, with the tag `<who> is <doing> · <age>`: `<who>` the lock's `name` (a placer's title,
 e.g. `Placer (aim-fal)`), else `agent on <node>` for a session on a node, else `an agent`; `<doing>` `rearranging`,
@@ -618,7 +614,7 @@ edge band points at a frame out of view and a click on it frames the box. A fram
 for its age now and then. These frames, and their log entries (below), replace the attention frames and the placer
 notes of aim-fal.45; `graph_highlight` stays for pointing at things.
 
-Highlights (aim-fal.45): `graph_highlight` lets an agent (the orchestrator first) point Anders to part of the graph.
+Highlights (aim-fal.45): `graph_highlight` lets an agent (the orchestrator first) point the user to part of the graph.
 The core sends `event: highlight` to every `/api/events` client, its data line on one line:
 
 ```json
@@ -628,27 +624,27 @@ The core sends `event: highlight` to every `/api/events` client, its data line o
 - `id`: `h` and a number the core counts up from 1 at its start; it names the highlight in a `clear` and in
   `DELETE /api/highlights/{id}`.
 - `agent` as for attention (`?agent=`, else `placer`). An agent may have several highlights at once; a new one stays beside the
-  others (Anders, aim-fal.47).
+  others (aim-fal.47).
 - `box`, in layout units: the `region`, joined with the bounds of the outlines of the named nodes that are placed. `ids`: the nodes
-  named, without repeats. `label` (at most 20 characters, Anders, aim-fal.47) and `from`: on one line, trimmed, left
+  named, without repeats. `label` (at most 20 characters, aim-fal.47) and `from`: on one line, trimmed, left
   out when empty. `seconds`: how long it shows once its countdown starts. The core holds it, as the view does,
   until a view reports the user active (`POST /api/highlights/countdown` with `run: true`), pauses it while a view reports
   the pointer on the log (`run: false`), and drops it from `GET /api/highlights` once its seconds have run out
-  (Anders, aim-fal.47: "It should. Mousing over the log should pause the countdown").
+  (aim-fal.47: "It should. Mousing over the log should pause the countdown").
 - `{"clear": ["<id>", …]}`: these highlights were dropped, by their agent (`clear: true`, or `clear` with their IDs) or in a view (an `×` or
   `Clear all` in the log, through `DELETE /api/highlights[/{id}]`).
 
 The view draws a highlight as a viewfinder frame like the attention frame, opening from a little larger, with the tag
-`<from> is highlighting: <label>`, or `<from> is highlighting` without a label (Anders, aim-fal.47) (`from` defaults to `agent on <node>` for a session on a node, else
+`<from> is highlighting: <label>`, or `<from> is highlighting` without a label (aim-fal.47) (`from` defaults to `agent on <node>` for a session on a node, else
 `an agent`), followed by `· <age>`, how long ago it came (`just now` in the first minute, then `4m`, `2h`, `3d`;
-the list's `age` for a highlight that came before the view opened; Anders, aim-fal.71: "The age is relevant in the
-highlight. It should always be visible"), and rings its `ids` briefly. It holds the frame until Anders is active on the graph: the mouse moving over
+the list's `age` for a highlight that came before the view opened; always shown, aim-fal.71), and rings its `ids`
+briefly. It holds the frame until the user is active on the graph: the mouse moving over
 it, a press on it, the wheel over it, or `+`, `-` or `0`. Only then the countdown of `seconds` starts, and after it the
-frame fades (aim-fal.47, Anders: "no fade out until you move the mouse"). A highlight that comes while he is away is
+frame fades (aim-fal.47: "no fade out until you move the mouse"). A highlight that comes while the user is away is
 still there when they are back, in the view that was open, and after a reload. While the pointer is on the log, the
 countdowns pause, the clear of ended entries too, and go on from where they were when it leaves; the view tells the
-core both. The edge band points at a frame out of view; a click on it frames the box and opens nothing (Anders, on
-aim-fal.50). A held highlight
+core both. The edge band points at a frame out of view; a click on it frames the box and opens nothing
+(aim-fal.50). A held highlight
 redraws only with the scene. A `clear` fades the frames it names from where they are.
 
 The log in the upper right (aim-fal.47; left of the side panel while that is open), aligned to the right edge: every
@@ -657,9 +653,9 @@ lock gets an entry while it holds, in view or not, reading `<who> is <doing>` as
 drops the entry only (the lock holds until its job ends; the entry doesn't come back while it does), and `Clear all`
 drops lock entries too without touching the locks. A
 highlight whose box is wholly out of view when it comes gets an entry, the newest last, reading `<from> is
-highlighting` or `<from> is highlighting: <label>`; one that comes in view gets none, also when Anders pans away from
+highlighting` or `<from> is highlighting: <label>`; one that comes in view gets none, also when the user pans away from
 it while it shows (aim-fal.47). The entry stays when the box comes into view,
-and when the highlight runs out or is dropped; it is then marked `ended`. The entries ended by the time Anders is next
+and when the highlight runs out or is dropped; it is then marked `ended`. The entries ended by the time the user is next
 active on the graph (as above) clear 10 s later; until then further activity changes nothing. A click on an entry,
 ended or not, pans and zooms to its box and cancels a pending clear: the ended entries then clear 10 s after the next
 activity. An entry's `×` drops the entry and ends its highlight in every view (`DELETE /api/highlights/{id}`); `Clear
@@ -673,7 +669,7 @@ tooltip has the whole text.
 
 Placer notes (aim-fal.45) are gone: the log's lock entries (aim-fal.73) say where placers work.
 
-An image costs the agent about one token per 28 × 28 pixels (Anders, D, 2026-11-29), so `layout_metrics` is the first
+An image costs the agent about one token per 28 × 28 pixels, so `layout_metrics` is the first
 check and the render the second.
 
 | `layout_section_set` (on hold, not offered) | `id`, `label`, `scheme` (each some text), `ids` (issue IDs, at least one) | creates the section, or replaces the one with that `id` whole; duplicate IDs count once; `set` (the `id`) and `sections`: every stored section with `id`, `label`, `scheme` and `nodes` (a count) |
@@ -681,7 +677,7 @@ check and the render the second.
 | `graph_icon_set` | `id` (an issue at the top of a tree), `svg` (one `<svg>` element; empty or left out drops the icon and its colours), `color` (the base colour, `#rrggbb`; left out: none), `accent` (the accent colour, `#rrggbb`; left out: none) | stores the project icon and its colours (section 2) and sends `event: icons`; `set` or `cleared` (the ID). An ID with a parent, an SVG or a colour the core refuses, is a tool error saying why |
 | `graph_archive` | `id` (an issue in the graph), `dryRun` (optional) | archives the issue with its whole subtree as `POST /api/archive` does (section 2), as the configured actor, not the user; `ids` (the subtree), `open` (those of it not closed), `archived` (false for a dry run). Needs no lock: it writes no layout. An ID not in the graph (archived already included) is a tool error |
 | `layout_unplaced` | — | `unplaced`: the unplaced nodes with `id`, `title`, `type`, `parent`, and `x`, `y` where the core put them |
-| `graph_highlight` | `ids` (issue IDs, at most 400) and/or `region` (`{x0, y0, x1, y1}`), `label` (optional, at most 20 characters, Anders, aim-fal.47), `from` (who highlights, at most 40), `seconds` (5 to 3600, default 30, Anders, aim-fal.47); or `clear`: `true`, or a list of highlight IDs | sends `event: highlight` (below) and keeps it for `seconds` once Anders is active, beside the agent's other highlights; `id`, `highlighted` (a count), `box`, `seconds`, and `unplaced` (named nodes without a position), left out when none; `clear: true` drops every highlight of the agent, `clear` with IDs those of the agent with these IDs (Anders, aim-fal.47); it answers `cleared`, their IDs, and with IDs `missing`, those named that showed no highlight of the agent, left out when none. Neither IDs nor a region, an ID not in the graph, or nothing placed to frame is a tool error. Changes nothing in the graph or the layout |
+| `graph_highlight` | `ids` (issue IDs, at most 400) and/or `region` (`{x0, y0, x1, y1}`), `label` (optional, at most 20 characters, aim-fal.47), `from` (who highlights, at most 40), `seconds` (5 to 3600, default 30, aim-fal.47); or `clear`: `true`, or a list of highlight IDs | sends `event: highlight` (below) and keeps it for `seconds` once the user is active, beside the agent's other highlights; `id`, `highlighted` (a count), `box`, `seconds`, and `unplaced` (named nodes without a position), left out when none; `clear: true` drops every highlight of the agent, `clear` with IDs those of the agent with these IDs (aim-fal.47); it answers `cleared`, their IDs, and with IDs `missing`, those named that showed no highlight of the agent, left out when none. Neither IDs nor a region, an ID not in the graph, or nothing placed to frame is a tool error. Changes nothing in the graph or the layout |
 
 `checks`: `overlaps`, pairs of nodes (`a`, `b`, `gap`, `needed`) whose outlines are less than 20 units apart (8 between
 a decision and a node it shares an edge with): `gap` is the space between the outlines, along the axis they are apart

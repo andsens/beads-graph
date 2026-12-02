@@ -1,8 +1,8 @@
-// The dev controls box (aim-fal.78): a job drops sliders, toggles and number fields in here for Anders to tune its
+// The dev controls box (aim-fal.78): a job drops sliders, toggles and number fields in here for the user to tune its
 // parameters live, in dev mode only. Each control belongs to a job, a br issue: it shows while that issue is not
 // closed (the view knows the statuses from /api/graph) and goes away when it is, and then its stored value no longer
 // applies, the code's default does. One call to devControl per control; values persist per control in localStorage.
-// Once Anders has settled on the values, the job writes them into the code as defaults and removes the control.
+// Once the user has settled on the values, the job writes them into the code as defaults and removes the control.
 // See web/README.md, "Dev controls".
 
 interface Base<T> {
@@ -117,7 +117,7 @@ function render(root: HTMLElement, showing: Control[]): void {
   root.replaceChildren();
   root.hidden = showing.length === 0;
   if (!showing.length) return;
-  // Collapsed until opened (Anders: "Needs to be collapsible though"), then as it was left.
+  // Collapsed until opened ("Needs to be collapsible though"), then as it was left.
   let open = false;
   try {
     open = localStorage.getItem(OPEN_KEY) === "1";

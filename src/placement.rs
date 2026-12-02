@@ -82,7 +82,7 @@ impl<'a> Shape<'a> {
         shape
     }
 
-    /// Whether a project root's idea is collapsed into one node (aim-fal.55, Anders, 2026-11-29): it collapses on its
+    /// Whether a project root's idea is collapsed into one node (aim-fal.55): it collapses on its
     /// own once everything in it is closed, the root included, and a new open issue in it expands it again. The view
     /// draws it as one node in its base colour with its icon, at [`crate::bases::collapsed_node`]; the nodes on it keep
     /// their stored positions, so it expands to exactly where they were.
@@ -1224,7 +1224,7 @@ pub fn metrics(shape: &Shape, layout: &Layout, ids: &[String]) -> String {
 /// Room the core leaves between an island (a new root without placed neighbours) and the nearest placed node
 pub const ISLAND_CLEARANCE: f64 = 150.0;
 
-/// Whether a node is unplaced (Anders, A, 2026-11-29): no stored position, or one the core chose (`auto`) that no
+/// Whether a node is unplaced: no stored position, or one the core chose (`auto`) that no
 /// agent or drag has confirmed
 pub fn is_unplaced(layout: &Layout, id: &str) -> bool {
     layout
@@ -1233,7 +1233,7 @@ pub fn is_unplaced(layout: &Layout, id: &str) -> bool {
         .is_none_or(|p| p.auto || !p.is_valid())
 }
 
-/// Spots for the nodes that have no stored position, by the core's simple rule (Anders, A, 2026-11-29): beside the
+/// Spots for the nodes that have no stored position, by the core's simple rule: beside the
 /// parent, else beside a placed neighbour (any edge), else an island of its own in free space near the origin. Each
 /// spot keeps the clearance of the layout rules from everything placed, and comes back with `auto: true`, so the
 /// node stays unplaced until someone places it. Parents go before their children, so a new subtree fans out from
@@ -1310,7 +1310,7 @@ pub const WAITING_COLUMNS: usize = 6;
 pub const WAITING_DX: f64 = 160.0;
 pub const WAITING_DY: f64 = 70.0;
 
-/// Spots for the nodes that have no stored position when nobody places them automatically (Anders, 2026-11-29): a
+/// Spots for the nodes that have no stored position when nobody places them automatically: a
 /// to-be-placed area of slots, `WAITING_COLUMNS` wide, starting `WAITING_GAP` right of the rightmost node someone
 /// placed (not `auto`), level with the topmost one; each node takes the first free slot. They come back with `auto:
 /// true`, unplaced until a Reorder or a placer places them.

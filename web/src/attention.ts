@@ -6,7 +6,7 @@
 //
 // Highlights (aim-fal.45): an agent points the user to part of the graph with `graph_highlight`; the core sends
 // `event: highlight`, the overlay draws it as a viewfinder frame with the agent's label, until it runs out. Its
-// countdown starts only once the user is active on the graph (aim-fal.47, Anders: "no fade out until you move the
+// countdown starts only once the user is active on the graph (aim-fal.47: "no fade out until you move the
 // mouse"), so one that comes while they are away is still there when they are back; pointing at the log pauses it. An agent
 // may have several at once. A highlight that comes out of view gets an entry in the log at the top (aim-fal.47), and
 // every lock an entry there too (notes.ts). The band towards a frame out of view flies there on a click (aim-fal.50).
@@ -91,7 +91,7 @@ export interface Target {
   /** Where a click flies; a lock with no placed node has none. */
   box?: Box;
   /** Its box lies wholly out of view, and for a highlight also did when it came: one that came in view never gets an
-   *  entry, also when the user pans away from it (Anders, aim-fal.47). */
+   *  entry, also when the user pans away from it (aim-fal.47). */
   out: boolean;
   /** Who highlights or holds the lock, and what follows ("is highlighting: <label>", "is rearranging"); when it came
    *  (performance.now()), for the entry's age (aim-fal.71). */
@@ -186,7 +186,7 @@ export class Attention {
   /** The highlights, by their ID from the core, oldest first. */
   private highlights = new Map<string, Highlight>();
   private rings = new Map<string, number>();
-  /** The user points at the log: no countdown runs (Anders, aim-fal.47: "Mousing over the log should pause the
+  /** The user points at the log: no countdown runs (aim-fal.47: "Mousing over the log should pause the
    *  countdown"). */
   private paused = false;
 
@@ -352,7 +352,7 @@ export class Attention {
     return this.locks.size === 0 && this.rings.size === 0 && this.highlights.size === 0;
   }
 
-  /** The frames out of view, whose bands on the canvas edge fly to them on a click (Anders, on aim-fal.50): lock
+  /** The frames out of view, whose bands on the canvas edge fly to them on a click (aim-fal.50): lock
    *  frames, keyed `l:<ID>`, and highlights, keyed by their ID; the screen point the band points at, and the box a
    *  click frames. */
   framesOut(cam: Camera, now: number): { key: string; at: Point; box: Box }[] {
@@ -420,7 +420,7 @@ export class Attention {
         offscreen({ x: cx, y: cy }, strength, key);
         continue;
       }
-      // The tag says how long ago it came, too (Anders, aim-fal.71: "The age is relevant in the highlight").
+      // The tag says how long ago it came, too (aim-fal.71: "The age is relevant in the highlight").
       drawFrame(ctx, cx - hw, cy - hh, 2 * hw, 2 * hh, `${highlightText(h, sessions)} \u00B7 ${ageText(now - h.came)}`, pal.attention, pal.bg, strength);
     }
     for (const [id, t] of this.rings) {
@@ -454,7 +454,7 @@ function offscreen(cam: Camera, b: Box): boolean {
   return z.x < 0 || z.y < 0 || a.x > cam.width || a.y > cam.height;
 }
 
-/** What a highlight says, on its frame and in its log entry (Anders, aim-fal.47): "X is highlighting", with the
+/** What a highlight says, on its frame and in its log entry (aim-fal.47): "X is highlighting", with the
  *  agent's text when it gave one ("An area should be possible too"). */
 function highlightText(h: Highlight, sessions: Session[]): string {
   return h.label ? `${who(h, sessions)} is highlighting: ${h.label}` : `${who(h, sessions)} is highlighting`;
@@ -514,7 +514,7 @@ function lockWho(l: LockInfo, sessions: Session[]): string {
   return l.name ?? speaker(l.holder, sessions);
 }
 
-/** What a lock's job does, after "is" (Anders, aim-fal.73: "Placer (aim-0bsd1) is rearranging"). */
+/** What a lock's job does, after "is" (aim-fal.73: "Placer (aim-0bsd1) is rearranging"). */
 export function lockVerb(job: string): string {
   switch (job) {
     case "rearrange":

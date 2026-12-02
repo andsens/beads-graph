@@ -188,7 +188,7 @@ fn kernel(r2: f64) -> f64 {
     if t > 0.0 { t * t } else { 0.0 }
 }
 
-/// The outline as an iso line of a blended field (Anders, 2026-11-29: no straight lines, organic): each node adds an
+/// The outline as an iso line of a blended field (no straight lines, organic): each node adds an
 /// elliptical blob, its box grown by the margin, so a lone node gets the margin all round and its base is an ellipse;
 /// near nodes blend into one shape that bulges round each node and dips between them, filling narrow gaps. Groups
 /// too far apart to blend are joined by necks along the shortest links between them (a spanning tree), so a base is
@@ -243,7 +243,7 @@ fn compute_outline(rects: &[Rect]) -> Outline {
         let groups: Vec<i32> = rects.iter().map(group).collect();
         for (k, (p, q)) in spanning_links(rects, &groups).into_iter().enumerate() {
             // A neck curves a little to one side (alternating), and narrows towards its middle before widening
-            // again (Anders, 2026-11-29): a quadratic curve between the two nodes, its half width NECK at the ends
+            // again: a quadratic curve between the two nodes, its half width NECK at the ends
             // and NECK * (1 - WAIST) in the middle
             let (a, b) = (
                 Pt {
@@ -1009,7 +1009,7 @@ fn search(
         })
     };
     // score: the length of the move, weighed up the farther its direction is off straight away from the pusher, so a
-    // unit moves the way the project grows unless another way is clearly shorter (Anders: "if it grows to the right,
+    // unit moves the way the project grows unless another way is clearly shorter ("if it grows to the right,
     // move everything it would intersect with that much to the right")
     let weight = |dot: f64| 1.0 + OFF_LINE * (1.0 - dot);
     let mut best: Option<(f64, f64, f64)> = None; // score, dx, dy

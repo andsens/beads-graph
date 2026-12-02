@@ -40,7 +40,7 @@ function scene(): InstanceType<typeof Scene> {
       q: { x: 1000, y: 1000, pinned: true },
     },
   });
-  s.setModel(buildModel(graph, "anders"), true);
+  s.setModel(buildModel(graph, "user"), true);
   return s;
 }
 

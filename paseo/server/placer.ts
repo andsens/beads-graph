@@ -147,7 +147,7 @@ export function placerPrompt(job: PlacerJob, rules: string | null = null): strin
 }
 
 /**
- * The prompt of an Auto-archive agent (aim-fal.83.1, Anders: "Nobody's going to go through all nodes to archive
+ * The prompt of an Auto-archive agent (aim-fal.83.1: "Nobody's going to go through all nodes to archive
  * them. That needs to be a job for an agent."): it archives finished work in the scope through the core's
  * graph_archive tool, whole projects or epics rather than single leaves, by its own judgement, and reports each
  * subtree it archived. Undo is the view's archive: Unarchive.

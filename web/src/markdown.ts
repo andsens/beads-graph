@@ -1,5 +1,5 @@
 // Markdown in issue text (aim-fal.63): descriptions, notes, acceptance criteria and comments, written by agents and
-// by Anders. A hand-written subset, parsed into a tree that `rich-text.ts` turns into DOM nodes; nothing ever goes in
+// by the user. A hand-written subset, parsed into a tree that `rich-text.ts` turns into DOM nodes; nothing ever goes in
 // as HTML, so raw HTML in the text shows as text. No imports, so node runs the tests on it directly.
 //
 // Blocks: ATX headings, fenced code, blockquotes, bullet and ordered lists (nested by indent, task items `[ ]` and
@@ -46,7 +46,7 @@ const MAX_DEPTH = 12;
 
 /** Whether a text is wrapped by hand at a fixed width: a line inside a paragraph ends on a lowercase letter or a comma
  *  and the next goes on in lowercase. About a third of the texts in the store are; their single newlines are soft, as
- *  in CommonMark. In the rest a single newline is a line break, as in GitHub issues, so lines Anders wrote one by one
+ *  in CommonMark. In the rest a single newline is a line break, as in GitHub issues, so lines the user wrote one by one
  *  stay lines. */
 export function hardWrapped(text: string): boolean {
   return /[\p{Ll},]\n[ \t]*\p{Ll}/u.test(text.replace(/```[\s\S]*?```/g, ""));

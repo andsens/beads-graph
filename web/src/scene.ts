@@ -28,7 +28,7 @@ export class Scene {
   icons = new Map<string, HTMLImageElement>();
   /** The base colours chosen with the icons, `#rrggbb`, by root ID. */
   baseColors = new Map<string, string>();
-  /** The accent colours chosen with them, `#rrggbb`, by root ID (Anders, 2026-11-30); icons drawn before have none. */
+  /** The accent colours chosen with them, `#rrggbb`, by root ID; icons drawn before have none. */
   baseAccents = new Map<string, string>();
 
   /** Collapsed ideas opened for now by a fly-to into them (aim-fal.55), by root ID; they fold back once something
@@ -36,7 +36,7 @@ export class Scene {
   opened = new Set<string>();
   /** Ideas the core collapsed that were expanded with the button on their card: they stay open. */
   private held = new Set<string>();
-  /** Ideas collapsed with the button on their card, also projects with open issues (Anders, 2026-11-30). Kept in
+  /** Ideas collapsed with the button on their card, also projects with open issues. Kept in
    *  this view only, like `opened`. */
   private manual = new Set<string>();
   /** Where the root of a collapsed idea that isn't open is drawn: the centre of its collapsed node. */
@@ -157,7 +157,7 @@ export class Scene {
     return true;
   }
 
-  /** The collapse and expand button on a project card (Anders, 2026-11-30): collapses the idea into one node, also a
+  /** The collapse and expand button on a project card: collapses the idea into one node, also a
    *  project with open issues, or expands it, until the button is pressed again. True when that changed anything. */
   setCollapsed(root: string, collapse: boolean): boolean {
     const b = this.bases.find((x) => x.id === root);

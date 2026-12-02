@@ -204,7 +204,7 @@ button.icon { background: transparent; color: var(--muted); font-size: 18px; lin
 #error.quiet { background: var(--surface); color: var(--muted); border: 1px solid var(--border); }
 #error[hidden] { display: none; }
 /* Notes at the top (aim-fal.45): highlights and working placers out of view. */
-/* Upper right (Anders, aim-fal.47), everything aligned to the right edge so the log could later collapse that way;
+/* Upper right (aim-fal.47), everything aligned to the right edge so the log could later collapse that way;
    left of the side panel while it is open. */
 /* Never under the search box (aim-fal.71): beside it, the log keeps clear of where the focused box ends (280 px);
    where that leaves it less than 240 px, it moves below the box. With the side panel open and less than 240 px left
@@ -260,7 +260,7 @@ body:has(#panel:not([hidden])) #notes { right: 400px; max-width: min(480px, calc
 #notes .log .bar { display: flex; align-items: center; gap: 4px; pointer-events: auto; }
 #notes .clear-all { font-size: 12px; padding: 1px 10px; white-space: nowrap; }
 #notes .log .collapse { font-size: 20px; padding: 0 6px; }
-/* Folded to the right (Anders, aim-fal.47): one button with the number of entries opens it again. */
+/* Folded to the right (aim-fal.47): one button with the number of entries opens it again. */
 #notes .log .expand { display: none; }
 #notes .log.folded .entries, #notes .log.folded .bar { display: none; }
 #notes .log.folded .expand {

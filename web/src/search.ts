@@ -1,5 +1,5 @@
 // The search box (aim-fal.48): any text of the loaded graph, bead IDs especially, listed best first in a dropdown
-// (Anders: "Highlighting is useless unless completely zoomed out. Soo fuzzy search basically."). An exact ID is the top
+// ("Highlighting is useless unless completely zoomed out. Soo fuzzy search basically."). An exact ID is the top
 // match; picking a match, by Enter or a click, selects that node and opens its side panel ("more").
 import { el } from "./dom";
 import type { Model, ModelNode } from "./model";
@@ -89,7 +89,7 @@ function scoreToken(m: ModelNode, t: string): { score: number; field?: string; t
   return inside ?? { score: 0 };
 }
 
-/** The nodes that match every word of the query, best first: an exact ID on top, even of a done issue (Anders: "keep
+/** The nodes that match every word of the query, best first: an exact ID on top, even of a done issue ("keep
  *  it top"), then every one in the current scope before every one outside it ("Inside current project matches
  *  higher"; a done one inside above an open one outside: "Closed wins"), then within each, every issue that isn't done
  *  before every done one ("way lower than anything else"), then by score and graph order. Without a match of all words, the IDs and titles that hold the query's characters in
@@ -170,7 +170,7 @@ export class Search {
       }, 150);
     });
     // A paste fires "input" too: a pasted ID fills the box and lists matches like typing, the exact ID on top
-    // (Anders: "exact ID is just the top match now").
+    // ("exact ID is just the top match now").
     input.addEventListener("keydown", (e) => this.key(e));
     list.addEventListener("mousedown", (e) => e.preventDefault());
   }

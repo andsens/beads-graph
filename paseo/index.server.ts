@@ -30,7 +30,7 @@ import {
   sessionsSubscription,
   startSessionRpc,
 } from "./shared/contracts";
-import { repoOfRpc, viewUrlRpc } from "./shared/view";
+import { repoOfRpc, viewUrlRpc, withMe } from "./shared/view";
 
 type PaseoApi = PluginHandlerContext["paseo"];
 
@@ -128,7 +128,7 @@ export default function contribute(server: PluginServerContext) {
       };
     }
     void syncPlacementMode(base, state.values.autoPlace);
-    return url;
+    return withMe(url, state.values.me);
   };
 
   // Issue titles from the core, for naming the sessions the plugin starts on nodes. Without a core, none.
