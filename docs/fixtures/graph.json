@@ -1,0 +1,2775 @@
+{
+  "nodes": [
+    {
+      "id": "bg-fal",
+      "title": "Seedling garden planner",
+      "type": "epic",
+      "status": "in_progress",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "The tool library tracks loans by member number, never by name.",
+      "ready": false
+    },
+    {
+      "id": "bg-6p8",
+      "title": "Seed catalogue history",
+      "type": "epic",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "The current behaviour loses entries when two people edit the same bed at once.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. The current behaviour loses entries when two people edit the same bed at once. Nothing here needs the sync server; it is all local.",
+      "ready": false
+    },
+    {
+      "id": "bg-vtx",
+      "title": "Pest notes access control",
+      "type": "epic",
+      "status": "in_progress",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "The tool library tracks loans by member number, never by name.\n\nAcceptance: the change shows in the plot map without a reload. Nothing here needs the sync server; it is all local.\n\nAcceptance: the change shows in the plot map without a reload. Old exports from version 0.3 must still import. It should work without a network connection and catch up once one is back.",
+      "ready": false
+    },
+    {
+      "id": "bg-mr44",
+      "title": "Pest notes conflict handling",
+      "type": "epic",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "It should work without a network connection and catch up once one is back.",
+      "ready": false
+    },
+    {
+      "id": "bg-r1wy",
+      "title": "Shared shed reminders",
+      "type": "epic",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "The committee decides the rota; the app only shows and reminds.\n\nThe committee decides the rota; the app only shows and reminds. Acceptance: the change shows in the plot map without a reload. Members on the allotment waiting list asked for this at the spring meeting. A volunteer offered to translate the labels once the strings are final.",
+      "ready": false
+    },
+    {
+      "id": "bg-3tl",
+      "title": "Sowing calendar time zones",
+      "type": "epic",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Keep the change small: one screen, no new settings.",
+      "ready": false
+    },
+    {
+      "id": "bg-fal.1",
+      "title": "Tool library has no accounts of its own",
+      "type": "decision",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "The committee decides the rota; the app only shows and reminds.\n\nOld exports from version 0.3 must still import. Watering slots run from 06:00 to 21:00 in the garden's time zone. A volunteer offered to translate the labels once the strings are final.\n\nIt should work without a network connection and catch up once one is back. Acceptance: the change shows in the plot map without a reload. Compost bins report their temperature once a day at most. A volunteer offered to translate the labels once the strings are final.\n\nTest with the demo garden of 40 plots and with an empty one. Nothing here needs the sync server; it is all local. Follow the layout of the harvest log, which members already know. Keep the change small: one screen, no new settings. A volunteer offered to translate the labels once the strings are final.",
+      "ready": false,
+      "assignee": "claude",
+      "parent": "bg-fal"
+    },
+    {
+      "id": "bg-fal.2",
+      "title": "Sowing calendar large plots",
+      "type": "task",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "It should work without a network connection and catch up once one is back.",
+      "ready": false,
+      "parent": "bg-fal",
+      "notes": "A volunteer offered to translate the labels once the strings are final. Members on the allotment waiting list asked for this at the spring meeting. The weather feed already gives us hourly rain, so nothing new is needed upstream."
+    },
+    {
+      "id": "bg-fal.3",
+      "title": "Graph UI",
+      "type": "feature",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "A volunteer offered to translate the labels once the strings are final.\n\nFollow the layout of the harvest log, which members already know. Members on the allotment waiting list asked for this at the spring meeting.\n\nThe committee decides the rota; the app only shows and reminds. It should work without a network connection and catch up once one is back. Members on the allotment waiting list asked for this at the spring meeting. The current behaviour loses entries when two people edit the same bed at once. Keep the change small: one screen, no new settings.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. A volunteer offered to translate the labels once the strings are final. It should work without a network connection and catch up once one is back. The committee decides the rota; the app only shows and reminds. The weather feed already gives us hourly rain, so nothing new is needed upstream.\n\nAcceptance: the change shows in the plot map without a reload. Nothing here needs the sync server; it is all local. Keep the change small: one screen, no new settings. Members on the allotment waiting list asked for this at the spring meeting.\n\nPhotos are resized on the device before upload to keep the shared quota small. Members on the allotment waiting list asked for this at the spring meeting. The tool library tracks loans by member number, never by name. Follow the layout of the harvest log, which members already know.\n\nMembers on the allotment waiting list asked for this at the spring meeting. The weather feed already gives us hourly rain, so nothing new is needed upstream. Watering slots run from 06:00 to 21:00 in the garden's time zone. A volunteer offered to translate the labels once the strings are final.",
+      "ready": true,
+      "parent": "bg-fal"
+    },
+    {
+      "id": "bg-fal.4",
+      "title": "Pest notes undo",
+      "type": "task",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nOld exports from version 0.3 must still import. Watering slots run from 06:00 to 21:00 in the garden's time zone. Compost bins report their temperature once a day at most. Members on the allotment waiting list asked for this at the spring meeting. It should work without a network connection and catch up once one is back.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. The current behaviour loses entries when two people edit the same bed at once.\n\nTest with the demo garden of 40 plots and with an empty one. The tool library tracks loans by member number, never by name. A volunteer offered to translate the labels once the strings are final.",
+      "ready": true,
+      "parent": "bg-fal"
+    },
+    {
+      "id": "bg-fal.5",
+      "title": "Seed catalogue search",
+      "type": "feature",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "The committee decides the rota; the app only shows and reminds.\n\nThe tool library tracks loans by member number, never by name. The weather feed already gives us hourly rain, so nothing new is needed upstream. The current behaviour loses entries when two people edit the same bed at once.\n\nThe current behaviour loses entries when two people edit the same bed at once. Keep the change small: one screen, no new settings.",
+      "ready": false,
+      "parent": "bg-fal"
+    },
+    {
+      "id": "bg-fal.6",
+      "title": "Harvest log reads the plot map read-only",
+      "type": "decision",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Keep the change small: one screen, no new settings.\n\nCompost bins report their temperature once a day at most. Test with the demo garden of 40 plots and with an empty one. Members on the allotment waiting list asked for this at the spring meeting.",
+      "ready": false,
+      "parent": "bg-fal"
+    },
+    {
+      "id": "bg-fal.7",
+      "title": "Rust port of the tracker adapter",
+      "type": "decision",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Compost bins report their temperature once a day at most.\n\nThe tool library tracks loans by member number, never by name. Acceptance: the change shows in the plot map without a reload. Test with the demo garden of 40 plots and with an empty one. Nothing here needs the sync server; it is all local. The committee decides the rota; the app only shows and reminds.\n\nPhotos are resized on the device before upload to keep the shared quota small. Keep the change small: one screen, no new settings.",
+      "ready": false,
+      "parent": "bg-fal"
+    },
+    {
+      "id": "bg-fal.8",
+      "title": "Member list dark theme",
+      "type": "task",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "A volunteer offered to translate the labels once the strings are final.\n\nOld exports from version 0.3 must still import. Test with the demo garden of 40 plots and with an empty one. The committee decides the rota; the app only shows and reminds. Compost bins report their temperature once a day at most.\n\nOld exports from version 0.3 must still import. Keep the change small: one screen, no new settings.\n\nThe committee decides the rota; the app only shows and reminds. Follow the layout of the harvest log, which members already know. Watering slots run from 06:00 to 21:00 in the garden's time zone. The current behaviour loses entries when two people edit the same bed at once.\n\nMembers on the allotment waiting list asked for this at the spring meeting. Photos are resized on the device before upload to keep the shared quota small. Acceptance: the change shows in the plot map without a reload. The committee decides the rota; the app only shows and reminds.\n\nMembers on the allotment waiting list asked for this at the spring meeting. Test with the demo garden of 40 plots and with an empty one. The committee decides the rota; the app only shows and reminds. The current behaviour loses entries when two people edit the same bed at once.\n\nThe committee decides the rota; the app only shows and reminds. Keep the change small: one screen, no new settings. Acceptance: the change shows in the plot map without a reload. Members on the allotment waiting list asked for this at the spring meeting.",
+      "ready": true,
+      "parent": "bg-fal",
+      "notes": "Acceptance: the change shows in the plot map without a reload. Keep the change small: one screen, no new settings. Old exports from version 0.3 must still import."
+    },
+    {
+      "id": "bg-fal.9",
+      "title": "Tool library drops the legacy import",
+      "type": "decision",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Old exports from version 0.3 must still import.\n\nNothing here needs the sync server; it is all local. Compost bins report their temperature once a day at most. Old exports from version 0.3 must still import.",
+      "ready": false,
+      "parent": "bg-fal"
+    },
+    {
+      "id": "bg-fal.10",
+      "title": "Mobile app reminders",
+      "type": "task",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "The weather feed already gives us hourly rain, so nothing new is needed upstream.\n\nKeep the change small: one screen, no new settings. Photos are resized on the device before upload to keep the shared quota small. Follow the layout of the harvest log, which members already know.\n\nThe tool library tracks loans by member number, never by name. The current behaviour loses entries when two people edit the same bed at once.\n\nAcceptance: the change shows in the plot map without a reload. Old exports from version 0.3 must still import.\n\nTest with the demo garden of 40 plots and with an empty one. Keep the change small: one screen, no new settings. Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nIt should work without a network connection and catch up once one is back. Watering slots run from 06:00 to 21:00 in the garden's time zone. The current behaviour loses entries when two people edit the same bed at once. A volunteer offered to translate the labels once the strings are final.\n\nThe current behaviour loses entries when two people edit the same bed at once. Members on the allotment waiting list asked for this at the spring meeting. The committee decides the rota; the app only shows and reminds. Photos are resized on the device before upload to keep the shared quota small. Old exports from version 0.3 must still import.",
+      "ready": false,
+      "parent": "bg-fal",
+      "notes": "It should work without a network connection and catch up once one is back. Compost bins report their temperature once a day at most. Keep the change small: one screen, no new settings."
+    },
+    {
+      "id": "bg-fal.11",
+      "title": "Seed catalogue stores data as SQLite",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Nothing here needs the sync server; it is all local.\n\nAcceptance: the change shows in the plot map without a reload. The committee decides the rota; the app only shows and reminds.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. It should work without a network connection and catch up once one is back. A volunteer offered to translate the labels once the strings are final.\n\nIt should work without a network connection and catch up once one is back. Nothing here needs the sync server; it is all local. Members on the allotment waiting list asked for this at the spring meeting. Photos are resized on the device before upload to keep the shared quota small. A volunteer offered to translate the labels once the strings are final.",
+      "ready": false,
+      "parent": "bg-fal"
+    },
+    {
+      "id": "bg-fal.12",
+      "title": "Bed planner conflict handling",
+      "type": "feature",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "A volunteer offered to translate the labels once the strings are final.\n\nThe current behaviour loses entries when two people edit the same bed at once. Acceptance: the change shows in the plot map without a reload. Old exports from version 0.3 must still import. The weather feed already gives us hourly rain, so nothing new is needed upstream. Compost bins report their temperature once a day at most.\n\nThe committee decides the rota; the app only shows and reminds. The tool library tracks loans by member number, never by name. Members on the allotment waiting list asked for this at the spring meeting.\n\nNothing here needs the sync server; it is all local. Photos are resized on the device before upload to keep the shared quota small. The weather feed already gives us hourly rain, so nothing new is needed upstream. Keep the change small: one screen, no new settings. The committee decides the rota; the app only shows and reminds.\n\nMembers on the allotment waiting list asked for this at the spring meeting. Compost bins report their temperature once a day at most.\n\nFollow the layout of the harvest log, which members already know. The committee decides the rota; the app only shows and reminds. Compost bins report their temperature once a day at most. Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nAcceptance: the change shows in the plot map without a reload. The weather feed already gives us hourly rain, so nothing new is needed upstream.",
+      "ready": true,
+      "assignee": "user",
+      "parent": "bg-fal"
+    },
+    {
+      "id": "bg-fal.13",
+      "title": "Weather feed undo",
+      "type": "task",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nCompost bins report their temperature once a day at most. The weather feed already gives us hourly rain, so nothing new is needed upstream. A volunteer offered to translate the labels once the strings are final. Nothing here needs the sync server; it is all local. Acceptance: the change shows in the plot map without a reload.",
+      "ready": false,
+      "parent": "bg-fal"
+    },
+    {
+      "id": "bg-fal.14",
+      "title": "Mobile app time zones",
+      "type": "task",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "The weather feed already gives us hourly rain, so nothing new is needed upstream.",
+      "ready": false,
+      "parent": "bg-fal"
+    },
+    {
+      "id": "bg-fal.15",
+      "title": "Watering rota printing",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "The tool library tracks loans by member number, never by name.\n\nAcceptance: the change shows in the plot map without a reload. Keep the change small: one screen, no new settings. Members on the allotment waiting list asked for this at the spring meeting. Photos are resized on the device before upload to keep the shared quota small.",
+      "ready": false,
+      "parent": "bg-fal"
+    },
+    {
+      "id": "bg-fal.16",
+      "title": "Seed catalogue syncs over plain HTTP",
+      "type": "decision",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Follow the layout of the harvest log, which members already know.\n\nThe current behaviour loses entries when two people edit the same bed at once. The tool library tracks loans by member number, never by name. The committee decides the rota; the app only shows and reminds.\n\nPhotos are resized on the device before upload to keep the shared quota small. Compost bins report their temperature once a day at most. The tool library tracks loans by member number, never by name. Follow the layout of the harvest log, which members already know. The committee decides the rota; the app only shows and reminds.\n\nCompost bins report their temperature once a day at most. Follow the layout of the harvest log, which members already know.",
+      "ready": false,
+      "parent": "bg-fal"
+    },
+    {
+      "id": "bg-fal.17",
+      "title": "Watering rota large plots",
+      "type": "task",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Photos are resized on the device before upload to keep the shared quota small.\n\nThe current behaviour loses entries when two people edit the same bed at once. The weather feed already gives us hourly rain, so nothing new is needed upstream. It should work without a network connection and catch up once one is back.",
+      "ready": false,
+      "parent": "bg-fal"
+    },
+    {
+      "id": "bg-fal.18",
+      "title": "Mobile app access control",
+      "type": "task",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Acceptance: the change shows in the plot map without a reload.",
+      "ready": true,
+      "parent": "bg-fal"
+    },
+    {
+      "id": "bg-fal.19",
+      "title": "Sowing calendar access control",
+      "type": "feature",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Acceptance: the change shows in the plot map without a reload.\n\nThe tool library tracks loans by member number, never by name. Photos are resized on the device before upload to keep the shared quota small. Nothing here needs the sync server; it is all local. The current behaviour loses entries when two people edit the same bed at once.",
+      "ready": true,
+      "parent": "bg-fal"
+    },
+    {
+      "id": "bg-fal.20",
+      "title": "Rainwater gauge translations",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Acceptance: the change shows in the plot map without a reload.\n\nThe committee decides the rota; the app only shows and reminds. Old exports from version 0.3 must still import.\n\nAcceptance: the change shows in the plot map without a reload. Compost bins report their temperature once a day at most. Members on the allotment waiting list asked for this at the spring meeting. Watering slots run from 06:00 to 21:00 in the garden's time zone.",
+      "ready": false,
+      "parent": "bg-fal",
+      "notes": "Nothing here needs the sync server; it is all local. Follow the layout of the harvest log, which members already know. Keep the change small: one screen, no new settings."
+    },
+    {
+      "id": "bg-6p8.1",
+      "title": "Member list photo upload",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "The tool library tracks loans by member number, never by name.\n\nThe committee decides the rota; the app only shows and reminds. Acceptance: the change shows in the plot map without a reload. The tool library tracks loans by member number, never by name.",
+      "ready": false,
+      "parent": "bg-6p8"
+    },
+    {
+      "id": "bg-6p8.2",
+      "title": "Shared shed syncs over plain HTTP",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile",
+        "open-decision"
+      ],
+      "description": "Follow the layout of the harvest log, which members already know.\n\nA volunteer offered to translate the labels once the strings are final. Follow the layout of the harvest log, which members already know. Nothing here needs the sync server; it is all local. The weather feed already gives us hourly rain, so nothing new is needed upstream. Watering slots run from 06:00 to 21:00 in the garden's time zone.",
+      "ready": true,
+      "parent": "bg-6p8"
+    },
+    {
+      "id": "bg-6p8.3",
+      "title": "Rainwater gauge offline mode",
+      "type": "feature",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Acceptance: the change shows in the plot map without a reload.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. Test with the demo garden of 40 plots and with an empty one.",
+      "ready": false,
+      "parent": "bg-6p8"
+    },
+    {
+      "id": "bg-6p8.4",
+      "title": "Weather feed keyboard shortcuts",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Keep the change small: one screen, no new settings.\n\nTest with the demo garden of 40 plots and with an empty one. Watering slots run from 06:00 to 21:00 in the garden's time zone.",
+      "ready": false,
+      "parent": "bg-6p8"
+    },
+    {
+      "id": "bg-6p8.5",
+      "title": "Weather feed spreadsheet import",
+      "type": "task",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Acceptance: the change shows in the plot map without a reload.\n\nOld exports from version 0.3 must still import. Follow the layout of the harvest log, which members already know.\n\nThe current behaviour loses entries when two people edit the same bed at once. Watering slots run from 06:00 to 21:00 in the garden's time zone. Follow the layout of the harvest log, which members already know. Photos are resized on the device before upload to keep the shared quota small. A volunteer offered to translate the labels once the strings are final.",
+      "ready": false,
+      "parent": "bg-6p8"
+    },
+    {
+      "id": "bg-6p8.6",
+      "title": "Plot map search",
+      "type": "task",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "The committee decides the rota; the app only shows and reminds.\n\nThe current behaviour loses entries when two people edit the same bed at once. Members on the allotment waiting list asked for this at the spring meeting. Test with the demo garden of 40 plots and with an empty one. A volunteer offered to translate the labels once the strings are final. Old exports from version 0.3 must still import.",
+      "ready": true,
+      "parent": "bg-6p8"
+    },
+    {
+      "id": "bg-6p8.7",
+      "title": "Weather feed logs to the journal",
+      "type": "decision",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "The tool library tracks loans by member number, never by name.\n\nOld exports from version 0.3 must still import. It should work without a network connection and catch up once one is back.\n\nThe tool library tracks loans by member number, never by name. Watering slots run from 06:00 to 21:00 in the garden's time zone. The weather feed already gives us hourly rain, so nothing new is needed upstream. Keep the change small: one screen, no new settings.",
+      "ready": false,
+      "parent": "bg-6p8"
+    },
+    {
+      "id": "bg-6p8.8",
+      "title": "Notifications keeps metric units only",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile",
+        "open-decision"
+      ],
+      "description": "The tool library tracks loans by member number, never by name.",
+      "ready": true,
+      "parent": "bg-6p8"
+    },
+    {
+      "id": "bg-6p8.9",
+      "title": "Seed catalogue conflict handling",
+      "type": "task",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Keep the change small: one screen, no new settings.\n\nA volunteer offered to translate the labels once the strings are final. Test with the demo garden of 40 plots and with an empty one. The current behaviour loses entries when two people edit the same bed at once. The weather feed already gives us hourly rain, so nothing new is needed upstream.",
+      "ready": false,
+      "parent": "bg-6p8"
+    },
+    {
+      "id": "bg-6p8.10",
+      "title": "Compost tracker CSV export",
+      "type": "task",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Follow the layout of the harvest log, which members already know.\n\nIt should work without a network connection and catch up once one is back. Nothing here needs the sync server; it is all local.",
+      "ready": false,
+      "parent": "bg-6p8"
+    },
+    {
+      "id": "bg-6p8.11",
+      "title": "Seed catalogue empty state",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Nothing here needs the sync server; it is all local.",
+      "ready": false,
+      "parent": "bg-6p8"
+    },
+    {
+      "id": "bg-6p8.12",
+      "title": "Notifications empty state",
+      "type": "task",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "It should work without a network connection and catch up once one is back.",
+      "ready": false,
+      "parent": "bg-6p8"
+    },
+    {
+      "id": "bg-6p8.13",
+      "title": "Mobile app history",
+      "type": "task",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Compost bins report their temperature once a day at most.\n\nThe current behaviour loses entries when two people edit the same bed at once. The tool library tracks loans by member number, never by name. The committee decides the rota; the app only shows and reminds. Test with the demo garden of 40 plots and with an empty one. Members on the allotment waiting list asked for this at the spring meeting.\n\nIt should work without a network connection and catch up once one is back. A volunteer offered to translate the labels once the strings are final. Photos are resized on the device before upload to keep the shared quota small. Keep the change small: one screen, no new settings.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. The weather feed already gives us hourly rain, so nothing new is needed upstream. Test with the demo garden of 40 plots and with an empty one. Keep the change small: one screen, no new settings.",
+      "ready": false,
+      "assignee": "user",
+      "parent": "bg-6p8"
+    },
+    {
+      "id": "bg-6p8.14",
+      "title": "Member list uses server time",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling",
+        "open-decision"
+      ],
+      "description": "Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nThe tool library tracks loans by member number, never by name. It should work without a network connection and catch up once one is back. Test with the demo garden of 40 plots and with an empty one. A volunteer offered to translate the labels once the strings are final.\n\nNothing here needs the sync server; it is all local. Follow the layout of the harvest log, which members already know. It should work without a network connection and catch up once one is back. Members on the allotment waiting list asked for this at the spring meeting. Compost bins report their temperature once a day at most.\n\nTest with the demo garden of 40 plots and with an empty one. The tool library tracks loans by member number, never by name. The committee decides the rota; the app only shows and reminds. A volunteer offered to translate the labels once the strings are final.\n\nKeep the change small: one screen, no new settings. Test with the demo garden of 40 plots and with an empty one. Follow the layout of the harvest log, which members already know. The current behaviour loses entries when two people edit the same bed at once.\n\nOld exports from version 0.3 must still import. Test with the demo garden of 40 plots and with an empty one. It should work without a network connection and catch up once one is back. The current behaviour loses entries when two people edit the same bed at once. Members on the allotment waiting list asked for this at the spring meeting.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. The committee decides the rota; the app only shows and reminds.",
+      "ready": true,
+      "parent": "bg-6p8"
+    },
+    {
+      "id": "bg-vtx.1",
+      "title": "Member list sharing",
+      "type": "task",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Photos are resized on the device before upload to keep the shared quota small.\n\nThe tool library tracks loans by member number, never by name. Photos are resized on the device before upload to keep the shared quota small.\n\nMembers on the allotment waiting list asked for this at the spring meeting. It should work without a network connection and catch up once one is back. Photos are resized on the device before upload to keep the shared quota small. The current behaviour loses entries when two people edit the same bed at once. The tool library tracks loans by member number, never by name.\n\nA volunteer offered to translate the labels once the strings are final. The tool library tracks loans by member number, never by name.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. Compost bins report their temperature once a day at most. Members on the allotment waiting list asked for this at the spring meeting. Follow the layout of the harvest log, which members already know.\n\nNothing here needs the sync server; it is all local. Acceptance: the change shows in the plot map without a reload. The weather feed already gives us hourly rain, so nothing new is needed upstream. Test with the demo garden of 40 plots and with an empty one. Old exports from version 0.3 must still import.\n\nFollow the layout of the harvest log, which members already know. Keep the change small: one screen, no new settings. Watering slots run from 06:00 to 21:00 in the garden's time zone. Old exports from version 0.3 must still import.",
+      "ready": false,
+      "parent": "bg-vtx"
+    },
+    {
+      "id": "bg-vtx.2",
+      "title": "Pest notes conflict handling",
+      "type": "task",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Test with the demo garden of 40 plots and with an empty one.\n\nPhotos are resized on the device before upload to keep the shared quota small. A volunteer offered to translate the labels once the strings are final. Keep the change small: one screen, no new settings. Test with the demo garden of 40 plots and with an empty one. Follow the layout of the harvest log, which members already know.\n\nCompost bins report their temperature once a day at most. A volunteer offered to translate the labels once the strings are final.",
+      "ready": false,
+      "parent": "bg-vtx"
+    },
+    {
+      "id": "bg-vtx.3",
+      "title": "Mobile app access control",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Compost bins report their temperature once a day at most.",
+      "ready": false,
+      "parent": "bg-vtx"
+    },
+    {
+      "id": "bg-vtx.4",
+      "title": "Rainwater gauge syncs over plain HTTP",
+      "type": "decision",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "The current behaviour loses entries when two people edit the same bed at once.\n\nKeep the change small: one screen, no new settings. Members on the allotment waiting list asked for this at the spring meeting.",
+      "ready": false,
+      "parent": "bg-vtx"
+    },
+    {
+      "id": "bg-vtx.5",
+      "title": "Weather feed sharing",
+      "type": "feature",
+      "status": "in_progress",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Compost bins report their temperature once a day at most.",
+      "ready": false,
+      "parent": "bg-vtx"
+    },
+    {
+      "id": "bg-vtx.6",
+      "title": "Compost tracker spreadsheet import",
+      "type": "task",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Follow the layout of the harvest log, which members already know.\n\nA volunteer offered to translate the labels once the strings are final. Old exports from version 0.3 must still import.",
+      "ready": false,
+      "parent": "bg-vtx"
+    },
+    {
+      "id": "bg-vtx.7",
+      "title": "Pest notes history",
+      "type": "task",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "A volunteer offered to translate the labels once the strings are final.\n\nThe committee decides the rota; the app only shows and reminds. It should work without a network connection and catch up once one is back. Watering slots run from 06:00 to 21:00 in the garden's time zone. Test with the demo garden of 40 plots and with an empty one.\n\nAcceptance: the change shows in the plot map without a reload. Keep the change small: one screen, no new settings. Nothing here needs the sync server; it is all local.\n\nOld exports from version 0.3 must still import. Watering slots run from 06:00 to 21:00 in the garden's time zone. Acceptance: the change shows in the plot map without a reload.",
+      "ready": true,
+      "assignee": "user",
+      "parent": "bg-vtx"
+    },
+    {
+      "id": "bg-vtx.8",
+      "title": "Watering rota CSV export",
+      "type": "feature",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Acceptance: the change shows in the plot map without a reload.",
+      "ready": false,
+      "parent": "bg-vtx"
+    },
+    {
+      "id": "bg-vtx.9",
+      "title": "Notifications spreadsheet import",
+      "type": "feature",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Old exports from version 0.3 must still import.\n\nTest with the demo garden of 40 plots and with an empty one. Follow the layout of the harvest log, which members already know. The current behaviour loses entries when two people edit the same bed at once.",
+      "ready": false,
+      "parent": "bg-vtx"
+    },
+    {
+      "id": "bg-vtx.10",
+      "title": "Seed catalogue stores data as SQLite",
+      "type": "decision",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Compost bins report their temperature once a day at most.\n\nFollow the layout of the harvest log, which members already know. The tool library tracks loans by member number, never by name. Nothing here needs the sync server; it is all local. A volunteer offered to translate the labels once the strings are final. The committee decides the rota; the app only shows and reminds.\n\nMembers on the allotment waiting list asked for this at the spring meeting. It should work without a network connection and catch up once one is back.\n\nThe committee decides the rota; the app only shows and reminds. Photos are resized on the device before upload to keep the shared quota small. Acceptance: the change shows in the plot map without a reload.\n\nKeep the change small: one screen, no new settings. Compost bins report their temperature once a day at most. Nothing here needs the sync server; it is all local.\n\nThe tool library tracks loans by member number, never by name. Nothing here needs the sync server; it is all local.\n\nThe committee decides the rota; the app only shows and reminds. Compost bins report their temperature once a day at most.",
+      "ready": false,
+      "parent": "bg-vtx"
+    },
+    {
+      "id": "bg-vtx.11",
+      "title": "Compost tracker conflict handling",
+      "type": "feature",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "A volunteer offered to translate the labels once the strings are final.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. Nothing here needs the sync server; it is all local.\n\nKeep the change small: one screen, no new settings. It should work without a network connection and catch up once one is back. The committee decides the rota; the app only shows and reminds.\n\nThe committee decides the rota; the app only shows and reminds. Test with the demo garden of 40 plots and with an empty one. Follow the layout of the harvest log, which members already know. Acceptance: the change shows in the plot map without a reload.",
+      "ready": false,
+      "parent": "bg-vtx"
+    },
+    {
+      "id": "bg-vtx.12",
+      "title": "Notifications search",
+      "type": "task",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Follow the layout of the harvest log, which members already know.\n\nKeep the change small: one screen, no new settings. Follow the layout of the harvest log, which members already know. Photos are resized on the device before upload to keep the shared quota small. The current behaviour loses entries when two people edit the same bed at once.\n\nPhotos are resized on the device before upload to keep the shared quota small. Members on the allotment waiting list asked for this at the spring meeting. Compost bins report their temperature once a day at most.\n\nThe tool library tracks loans by member number, never by name. Nothing here needs the sync server; it is all local. The committee decides the rota; the app only shows and reminds.\n\nFollow the layout of the harvest log, which members already know. Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. Members on the allotment waiting list asked for this at the spring meeting. Old exports from version 0.3 must still import.\n\nPhotos are resized on the device before upload to keep the shared quota small. Compost bins report their temperature once a day at most. Nothing here needs the sync server; it is all local.",
+      "ready": true,
+      "parent": "bg-vtx"
+    },
+    {
+      "id": "bg-mr44.1",
+      "title": "Notifications CSV export",
+      "type": "task",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "It should work without a network connection and catch up once one is back.\n\nNothing here needs the sync server; it is all local. A volunteer offered to translate the labels once the strings are final.\n\nIt should work without a network connection and catch up once one is back. Watering slots run from 06:00 to 21:00 in the garden's time zone. The weather feed already gives us hourly rain, so nothing new is needed upstream. Acceptance: the change shows in the plot map without a reload.\n\nThe committee decides the rota; the app only shows and reminds. Keep the change small: one screen, no new settings. Photos are resized on the device before upload to keep the shared quota small. Compost bins report their temperature once a day at most.\n\nThe tool library tracks loans by member number, never by name. The weather feed already gives us hourly rain, so nothing new is needed upstream.\n\nA volunteer offered to translate the labels once the strings are final. It should work without a network connection and catch up once one is back. The tool library tracks loans by member number, never by name. The weather feed already gives us hourly rain, so nothing new is needed upstream.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. The tool library tracks loans by member number, never by name. Test with the demo garden of 40 plots and with an empty one.",
+      "ready": true,
+      "parent": "bg-mr44"
+    },
+    {
+      "id": "bg-mr44.2",
+      "title": "Sowing calendar empty state",
+      "type": "task",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Acceptance: the change shows in the plot map without a reload.\n\nTest with the demo garden of 40 plots and with an empty one. The committee decides the rota; the app only shows and reminds.\n\nTest with the demo garden of 40 plots and with an empty one. Keep the change small: one screen, no new settings. Photos are resized on the device before upload to keep the shared quota small. Members on the allotment waiting list asked for this at the spring meeting. The tool library tracks loans by member number, never by name.",
+      "ready": false,
+      "parent": "bg-mr44"
+    },
+    {
+      "id": "bg-mr44.3",
+      "title": "Seed catalogue large plots",
+      "type": "feature",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Compost bins report their temperature once a day at most.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. Follow the layout of the harvest log, which members already know.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. Compost bins report their temperature once a day at most. Photos are resized on the device before upload to keep the shared quota small.\n\nNothing here needs the sync server; it is all local. Compost bins report their temperature once a day at most. The weather feed already gives us hourly rain, so nothing new is needed upstream.",
+      "ready": true,
+      "parent": "bg-mr44"
+    },
+    {
+      "id": "bg-mr44.4",
+      "title": "Tool library large plots",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Photos are resized on the device before upload to keep the shared quota small.\n\nA volunteer offered to translate the labels once the strings are final. Keep the change small: one screen, no new settings.",
+      "ready": false,
+      "parent": "bg-mr44"
+    },
+    {
+      "id": "bg-mr44.5",
+      "title": "Bed planner history",
+      "type": "feature",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Acceptance: the change shows in the plot map without a reload.\n\nNothing here needs the sync server; it is all local. Compost bins report their temperature once a day at most. Acceptance: the change shows in the plot map without a reload.",
+      "ready": true,
+      "parent": "bg-mr44"
+    },
+    {
+      "id": "bg-mr44.6",
+      "title": "Harvest log access control",
+      "type": "feature",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Follow the layout of the harvest log, which members already know.",
+      "ready": false,
+      "parent": "bg-mr44"
+    },
+    {
+      "id": "bg-mr44.7",
+      "title": "Watering rota logs to the journal",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling",
+        "open-decision"
+      ],
+      "description": "Compost bins report their temperature once a day at most.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. The committee decides the rota; the app only shows and reminds. Old exports from version 0.3 must still import. Follow the layout of the harvest log, which members already know. Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nAcceptance: the change shows in the plot map without a reload. It should work without a network connection and catch up once one is back. The weather feed already gives us hourly rain, so nothing new is needed upstream.",
+      "ready": true,
+      "parent": "bg-mr44"
+    },
+    {
+      "id": "bg-mr44.8",
+      "title": "Pest notes undo",
+      "type": "task",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "The current behaviour loses entries when two people edit the same bed at once.",
+      "ready": false,
+      "parent": "bg-mr44"
+    },
+    {
+      "id": "bg-mr44.9",
+      "title": "Member list reads the plot map read-only",
+      "type": "decision",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Acceptance: the change shows in the plot map without a reload.\n\nThe tool library tracks loans by member number, never by name. Photos are resized on the device before upload to keep the shared quota small. Watering slots run from 06:00 to 21:00 in the garden's time zone.",
+      "ready": false,
+      "parent": "bg-mr44"
+    },
+    {
+      "id": "bg-r1wy.1",
+      "title": "Plot map undo",
+      "type": "feature",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Test with the demo garden of 40 plots and with an empty one.\n\nKeep the change small: one screen, no new settings. It should work without a network connection and catch up once one is back. Nothing here needs the sync server; it is all local. Photos are resized on the device before upload to keep the shared quota small. The weather feed already gives us hourly rain, so nothing new is needed upstream.",
+      "ready": false,
+      "parent": "bg-r1wy",
+      "notes": "Photos are resized on the device before upload to keep the shared quota small. It should work without a network connection and catch up once one is back. Watering slots run from 06:00 to 21:00 in the garden's time zone."
+    },
+    {
+      "id": "bg-r1wy.2",
+      "title": "Seed catalogue sharing",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "It should work without a network connection and catch up once one is back.\n\nKeep the change small: one screen, no new settings. Nothing here needs the sync server; it is all local. The committee decides the rota; the app only shows and reminds. The weather feed already gives us hourly rain, so nothing new is needed upstream. Photos are resized on the device before upload to keep the shared quota small.",
+      "ready": false,
+      "parent": "bg-r1wy"
+    },
+    {
+      "id": "bg-r1wy.3",
+      "title": "Weather feed translations",
+      "type": "feature",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Old exports from version 0.3 must still import.",
+      "ready": true,
+      "parent": "bg-r1wy"
+    },
+    {
+      "id": "bg-r1wy.4",
+      "title": "Shared shed logs to the journal",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "A volunteer offered to translate the labels once the strings are final.\n\nCompost bins report their temperature once a day at most. Acceptance: the change shows in the plot map without a reload.\n\nIt should work without a network connection and catch up once one is back. Members on the allotment waiting list asked for this at the spring meeting.",
+      "ready": true,
+      "parent": "bg-r1wy"
+    },
+    {
+      "id": "bg-r1wy.5",
+      "title": "Member list logs to the journal",
+      "type": "decision",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Acceptance: the change shows in the plot map without a reload.\n\nKeep the change small: one screen, no new settings. Nothing here needs the sync server; it is all local. Old exports from version 0.3 must still import. Photos are resized on the device before upload to keep the shared quota small. Follow the layout of the harvest log, which members already know.\n\nPhotos are resized on the device before upload to keep the shared quota small. The weather feed already gives us hourly rain, so nothing new is needed upstream. Members on the allotment waiting list asked for this at the spring meeting. Compost bins report their temperature once a day at most. Keep the change small: one screen, no new settings.\n\nThe current behaviour loses entries when two people edit the same bed at once. A volunteer offered to translate the labels once the strings are final.\n\nKeep the change small: one screen, no new settings. Follow the layout of the harvest log, which members already know.\n\nKeep the change small: one screen, no new settings. The committee decides the rota; the app only shows and reminds.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. Photos are resized on the device before upload to keep the shared quota small.",
+      "ready": false,
+      "parent": "bg-r1wy"
+    },
+    {
+      "id": "bg-r1wy.6",
+      "title": "Mobile app access control",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Old exports from version 0.3 must still import.\n\nOld exports from version 0.3 must still import. Acceptance: the change shows in the plot map without a reload. Photos are resized on the device before upload to keep the shared quota small. Keep the change small: one screen, no new settings. Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nNothing here needs the sync server; it is all local. The weather feed already gives us hourly rain, so nothing new is needed upstream. Follow the layout of the harvest log, which members already know. Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. Acceptance: the change shows in the plot map without a reload. The weather feed already gives us hourly rain, so nothing new is needed upstream. Nothing here needs the sync server; it is all local.",
+      "ready": false,
+      "parent": "bg-r1wy"
+    },
+    {
+      "id": "bg-r1wy.7",
+      "title": "Sowing calendar search",
+      "type": "task",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Follow the layout of the harvest log, which members already know.",
+      "ready": false,
+      "parent": "bg-r1wy"
+    },
+    {
+      "id": "bg-r1wy.8",
+      "title": "Shared shed CSV export",
+      "type": "feature",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Keep the change small: one screen, no new settings.",
+      "ready": false,
+      "parent": "bg-r1wy"
+    },
+    {
+      "id": "bg-3tl.1",
+      "title": "Plot map sharing",
+      "type": "task",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Compost bins report their temperature once a day at most.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. A volunteer offered to translate the labels once the strings are final.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. It should work without a network connection and catch up once one is back.\n\nTest with the demo garden of 40 plots and with an empty one. It should work without a network connection and catch up once one is back. Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nA volunteer offered to translate the labels once the strings are final. Photos are resized on the device before upload to keep the shared quota small. It should work without a network connection and catch up once one is back. The weather feed already gives us hourly rain, so nothing new is needed upstream. Acceptance: the change shows in the plot map without a reload.\n\nTest with the demo garden of 40 plots and with an empty one. A volunteer offered to translate the labels once the strings are final. The tool library tracks loans by member number, never by name.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. The weather feed already gives us hourly rain, so nothing new is needed upstream. Old exports from version 0.3 must still import.",
+      "ready": true,
+      "parent": "bg-3tl"
+    },
+    {
+      "id": "bg-3tl.2",
+      "title": "Bed planner waits for the mobile release",
+      "type": "decision",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nCompost bins report their temperature once a day at most. The weather feed already gives us hourly rain, so nothing new is needed upstream.",
+      "ready": false,
+      "parent": "bg-3tl"
+    },
+    {
+      "id": "bg-3tl.3",
+      "title": "Bed planner empty state",
+      "type": "feature",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "A volunteer offered to translate the labels once the strings are final.",
+      "ready": false,
+      "parent": "bg-3tl"
+    },
+    {
+      "id": "bg-3tl.4",
+      "title": "Rainwater gauge history",
+      "type": "feature",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "The current behaviour loses entries when two people edit the same bed at once.",
+      "ready": false,
+      "parent": "bg-3tl"
+    },
+    {
+      "id": "bg-3tl.5",
+      "title": "Pest notes waits for the mobile release",
+      "type": "decision",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "A volunteer offered to translate the labels once the strings are final.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. A volunteer offered to translate the labels once the strings are final. Old exports from version 0.3 must still import.\n\nThe committee decides the rota; the app only shows and reminds. Members on the allotment waiting list asked for this at the spring meeting. Acceptance: the change shows in the plot map without a reload.",
+      "ready": false,
+      "parent": "bg-3tl"
+    },
+    {
+      "id": "bg-3tl.6",
+      "title": "Harvest log translations",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nThe committee decides the rota; the app only shows and reminds. Photos are resized on the device before upload to keep the shared quota small. Watering slots run from 06:00 to 21:00 in the garden's time zone. Keep the change small: one screen, no new settings. Follow the layout of the harvest log, which members already know.",
+      "ready": false,
+      "parent": "bg-3tl"
+    },
+    {
+      "id": "bg-oqx",
+      "title": "Self-diagnostic",
+      "type": "task",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "It should work without a network connection and catch up once one is back.\n\nCompost bins report their temperature once a day at most. The tool library tracks loans by member number, never by name. Old exports from version 0.3 must still import. Follow the layout of the harvest log, which members already know.",
+      "ready": true
+    },
+    {
+      "id": "bg-qmb",
+      "title": "Bed planner large plots",
+      "type": "task",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "A volunteer offered to translate the labels once the strings are final.\n\nThe committee decides the rota; the app only shows and reminds. Members on the allotment waiting list asked for this at the spring meeting. Old exports from version 0.3 must still import. Test with the demo garden of 40 plots and with an empty one. Acceptance: the change shows in the plot map without a reload.",
+      "ready": false
+    },
+    {
+      "id": "bg-euq",
+      "title": "Rainwater gauge search",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Members on the allotment waiting list asked for this at the spring meeting.",
+      "ready": false
+    },
+    {
+      "id": "bg-1ni",
+      "title": "Mobile app drops the legacy import",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling",
+        "open-decision"
+      ],
+      "description": "Old exports from version 0.3 must still import.\n\nThe tool library tracks loans by member number, never by name. Compost bins report their temperature once a day at most.\n\nTest with the demo garden of 40 plots and with an empty one. Photos are resized on the device before upload to keep the shared quota small. The current behaviour loses entries when two people edit the same bed at once. It should work without a network connection and catch up once one is back. Compost bins report their temperature once a day at most.\n\nPhotos are resized on the device before upload to keep the shared quota small. Keep the change small: one screen, no new settings.",
+      "ready": true
+    },
+    {
+      "id": "bg-y3s7",
+      "title": "Plot map keyboard shortcuts",
+      "type": "task",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "A volunteer offered to translate the labels once the strings are final.",
+      "ready": false
+    },
+    {
+      "id": "bg-hdoq",
+      "title": "Watering rota keyboard shortcuts",
+      "type": "task",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Follow the layout of the harvest log, which members already know.\n\nCompost bins report their temperature once a day at most. Test with the demo garden of 40 plots and with an empty one. Members on the allotment waiting list asked for this at the spring meeting.",
+      "ready": false
+    },
+    {
+      "id": "bg-lmb3",
+      "title": "Pest notes large plots",
+      "type": "task",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Follow the layout of the harvest log, which members already know.",
+      "ready": false
+    },
+    {
+      "id": "bg-rpim",
+      "title": "Weather feed stores data as SQLite",
+      "type": "decision",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "The current behaviour loses entries when two people edit the same bed at once.\n\nThe tool library tracks loans by member number, never by name. Nothing here needs the sync server; it is all local. Photos are resized on the device before upload to keep the shared quota small. A volunteer offered to translate the labels once the strings are final.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. Photos are resized on the device before upload to keep the shared quota small. Members on the allotment waiting list asked for this at the spring meeting. Follow the layout of the harvest log, which members already know. The committee decides the rota; the app only shows and reminds.",
+      "ready": false
+    },
+    {
+      "id": "bg-a0te",
+      "title": "Bed planner uses server time",
+      "type": "decision",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "The current behaviour loses entries when two people edit the same bed at once.",
+      "ready": false
+    },
+    {
+      "id": "bg-fpkv",
+      "title": "Seed catalogue reminders",
+      "type": "task",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "The committee decides the rota; the app only shows and reminds.",
+      "ready": true
+    },
+    {
+      "id": "bg-ojs5",
+      "title": "Sowing calendar search",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Follow the layout of the harvest log, which members already know.\n\nThe tool library tracks loans by member number, never by name. Acceptance: the change shows in the plot map without a reload. The committee decides the rota; the app only shows and reminds. Photos are resized on the device before upload to keep the shared quota small.\n\nPhotos are resized on the device before upload to keep the shared quota small. The tool library tracks loans by member number, never by name.\n\nA volunteer offered to translate the labels once the strings are final. The tool library tracks loans by member number, never by name. Acceptance: the change shows in the plot map without a reload. Nothing here needs the sync server; it is all local.",
+      "ready": false
+    },
+    {
+      "id": "bg-t08a",
+      "title": "Rainwater gauge large plots",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "The tool library tracks loans by member number, never by name.\n\nMembers on the allotment waiting list asked for this at the spring meeting. Photos are resized on the device before upload to keep the shared quota small. Acceptance: the change shows in the plot map without a reload. It should work without a network connection and catch up once one is back.\n\nA volunteer offered to translate the labels once the strings are final. Members on the allotment waiting list asked for this at the spring meeting.",
+      "ready": false
+    },
+    {
+      "id": "bg-hjx",
+      "title": "Tool library reminders",
+      "type": "feature",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile",
+        "idea"
+      ],
+      "description": "Acceptance: the change shows in the plot map without a reload.",
+      "ready": false
+    },
+    {
+      "id": "bg-a8v2",
+      "title": "Weather feed ships as one binary",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Keep the change small: one screen, no new settings.\n\nIt should work without a network connection and catch up once one is back. Watering slots run from 06:00 to 21:00 in the garden's time zone.",
+      "ready": true,
+      "assignee": "claude"
+    },
+    {
+      "id": "bg-ajf",
+      "title": "Member list printing",
+      "type": "feature",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Nothing here needs the sync server; it is all local.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. The current behaviour loses entries when two people edit the same bed at once. The tool library tracks loans by member number, never by name. Nothing here needs the sync server; it is all local. The committee decides the rota; the app only shows and reminds.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. The committee decides the rota; the app only shows and reminds. Compost bins report their temperature once a day at most.\n\nThe tool library tracks loans by member number, never by name. It should work without a network connection and catch up once one is back. Watering slots run from 06:00 to 21:00 in the garden's time zone. A volunteer offered to translate the labels once the strings are final.\n\nTest with the demo garden of 40 plots and with an empty one. The committee decides the rota; the app only shows and reminds. Nothing here needs the sync server; it is all local. Acceptance: the change shows in the plot map without a reload.\n\nTest with the demo garden of 40 plots and with an empty one. The committee decides the rota; the app only shows and reminds. Members on the allotment waiting list asked for this at the spring meeting. Keep the change small: one screen, no new settings.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. Old exports from version 0.3 must still import. Test with the demo garden of 40 plots and with an empty one.",
+      "ready": false
+    },
+    {
+      "id": "bg-4qx",
+      "title": "Tool library has no accounts of its own",
+      "type": "decision",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "It should work without a network connection and catch up once one is back.\n\nThe tool library tracks loans by member number, never by name. Test with the demo garden of 40 plots and with an empty one. Watering slots run from 06:00 to 21:00 in the garden's time zone. The current behaviour loses entries when two people edit the same bed at once.\n\nThe current behaviour loses entries when two people edit the same bed at once. Nothing here needs the sync server; it is all local. Members on the allotment waiting list asked for this at the spring meeting. A volunteer offered to translate the labels once the strings are final.\n\nPhotos are resized on the device before upload to keep the shared quota small. The weather feed already gives us hourly rain, so nothing new is needed upstream. Members on the allotment waiting list asked for this at the spring meeting. Acceptance: the change shows in the plot map without a reload. Keep the change small: one screen, no new settings.",
+      "ready": false
+    },
+    {
+      "id": "bg-l1vg",
+      "title": "Sowing calendar uses server time",
+      "type": "decision",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "A volunteer offered to translate the labels once the strings are final.\n\nNothing here needs the sync server; it is all local. Members on the allotment waiting list asked for this at the spring meeting. The committee decides the rota; the app only shows and reminds.",
+      "ready": false
+    },
+    {
+      "id": "bg-a0ka",
+      "title": "Watering rota large plots",
+      "type": "feature",
+      "status": "in_progress",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "The committee decides the rota; the app only shows and reminds.\n\nPhotos are resized on the device before upload to keep the shared quota small. Keep the change small: one screen, no new settings. Acceptance: the change shows in the plot map without a reload. A volunteer offered to translate the labels once the strings are final. Members on the allotment waiting list asked for this at the spring meeting.\n\nA volunteer offered to translate the labels once the strings are final. It should work without a network connection and catch up once one is back.\n\nCompost bins report their temperature once a day at most. Keep the change small: one screen, no new settings. Watering slots run from 06:00 to 21:00 in the garden's time zone. The current behaviour loses entries when two people edit the same bed at once. Old exports from version 0.3 must still import.",
+      "ready": false
+    },
+    {
+      "id": "bg-sko6",
+      "title": "Rainwater gauge translations",
+      "type": "feature",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync",
+        "idea"
+      ],
+      "description": "It should work without a network connection and catch up once one is back.\n\nNothing here needs the sync server; it is all local. Follow the layout of the harvest log, which members already know. It should work without a network connection and catch up once one is back. The committee decides the rota; the app only shows and reminds.\n\nFollow the layout of the harvest log, which members already know. Old exports from version 0.3 must still import. Test with the demo garden of 40 plots and with an empty one. Nothing here needs the sync server; it is all local. The committee decides the rota; the app only shows and reminds.\n\nKeep the change small: one screen, no new settings. Photos are resized on the device before upload to keep the shared quota small. Members on the allotment waiting list asked for this at the spring meeting. Old exports from version 0.3 must still import. The current behaviour loses entries when two people edit the same bed at once.",
+      "ready": false
+    },
+    {
+      "id": "bg-c6x",
+      "title": "Compost tracker reminders",
+      "type": "task",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "The tool library tracks loans by member number, never by name.\n\nA volunteer offered to translate the labels once the strings are final. The current behaviour loses entries when two people edit the same bed at once. Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nThe current behaviour loses entries when two people edit the same bed at once. The tool library tracks loans by member number, never by name.\n\nThe tool library tracks loans by member number, never by name. A volunteer offered to translate the labels once the strings are final. Keep the change small: one screen, no new settings. Follow the layout of the harvest log, which members already know.",
+      "ready": false,
+      "notes": "Acceptance: the change shows in the plot map without a reload. Keep the change small: one screen, no new settings. Test with the demo garden of 40 plots and with an empty one."
+    },
+    {
+      "id": "bg-0v7r",
+      "title": "Harvest log translations",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "The committee decides the rota; the app only shows and reminds.\n\nFollow the layout of the harvest log, which members already know. Photos are resized on the device before upload to keep the shared quota small. Old exports from version 0.3 must still import. Acceptance: the change shows in the plot map without a reload.\n\nIt should work without a network connection and catch up once one is back. Test with the demo garden of 40 plots and with an empty one. Compost bins report their temperature once a day at most. The tool library tracks loans by member number, never by name. Members on the allotment waiting list asked for this at the spring meeting.\n\nMembers on the allotment waiting list asked for this at the spring meeting. Keep the change small: one screen, no new settings. Nothing here needs the sync server; it is all local. A volunteer offered to translate the labels once the strings are final.",
+      "ready": false
+    },
+    {
+      "id": "bg-pspm",
+      "title": "Shared shed keyboard shortcuts",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Photos are resized on the device before upload to keep the shared quota small.\n\nA volunteer offered to translate the labels once the strings are final. It should work without a network connection and catch up once one is back. Keep the change small: one screen, no new settings.",
+      "ready": false
+    },
+    {
+      "id": "bg-xc7u",
+      "title": "Notifications keeps metric units only",
+      "type": "decision",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Photos are resized on the device before upload to keep the shared quota small.\n\nPhotos are resized on the device before upload to keep the shared quota small. Watering slots run from 06:00 to 21:00 in the garden's time zone. The current behaviour loses entries when two people edit the same bed at once.",
+      "ready": false
+    },
+    {
+      "id": "bg-mowa",
+      "title": "Seed catalogue drops the legacy import",
+      "type": "decision",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Members on the allotment waiting list asked for this at the spring meeting.\n\nThe tool library tracks loans by member number, never by name. The weather feed already gives us hourly rain, so nothing new is needed upstream. The current behaviour loses entries when two people edit the same bed at once. Acceptance: the change shows in the plot map without a reload. Test with the demo garden of 40 plots and with an empty one.\n\nThe tool library tracks loans by member number, never by name. Photos are resized on the device before upload to keep the shared quota small.",
+      "ready": false
+    },
+    {
+      "id": "bg-16m",
+      "title": "Watering rota undo",
+      "type": "task",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Keep the change small: one screen, no new settings.\n\nA volunteer offered to translate the labels once the strings are final. Members on the allotment waiting list asked for this at the spring meeting. The current behaviour loses entries when two people edit the same bed at once.\n\nMembers on the allotment waiting list asked for this at the spring meeting. Acceptance: the change shows in the plot map without a reload. Photos are resized on the device before upload to keep the shared quota small. The committee decides the rota; the app only shows and reminds. Nothing here needs the sync server; it is all local.\n\nAcceptance: the change shows in the plot map without a reload. The weather feed already gives us hourly rain, so nothing new is needed upstream. The committee decides the rota; the app only shows and reminds. A volunteer offered to translate the labels once the strings are final. Nothing here needs the sync server; it is all local.",
+      "ready": false
+    },
+    {
+      "id": "bg-05kb",
+      "title": "Sowing calendar drops the legacy import",
+      "type": "decision",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Old exports from version 0.3 must still import.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. Follow the layout of the harvest log, which members already know. The tool library tracks loans by member number, never by name. Nothing here needs the sync server; it is all local.\n\nKeep the change small: one screen, no new settings. Members on the allotment waiting list asked for this at the spring meeting. The current behaviour loses entries when two people edit the same bed at once. Old exports from version 0.3 must still import.\n\nOld exports from version 0.3 must still import. Photos are resized on the device before upload to keep the shared quota small.",
+      "ready": false
+    },
+    {
+      "id": "bg-j1rm",
+      "title": "Sowing calendar translations",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nTest with the demo garden of 40 plots and with an empty one. The committee decides the rota; the app only shows and reminds. The tool library tracks loans by member number, never by name.\n\nCompost bins report their temperature once a day at most. The committee decides the rota; the app only shows and reminds.\n\nKeep the change small: one screen, no new settings. A volunteer offered to translate the labels once the strings are final. The weather feed already gives us hourly rain, so nothing new is needed upstream. Compost bins report their temperature once a day at most.\n\nKeep the change small: one screen, no new settings. It should work without a network connection and catch up once one is back. Compost bins report their temperature once a day at most. Test with the demo garden of 40 plots and with an empty one. Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nMembers on the allotment waiting list asked for this at the spring meeting. Follow the layout of the harvest log, which members already know. Compost bins report their temperature once a day at most.\n\nMembers on the allotment waiting list asked for this at the spring meeting. Acceptance: the change shows in the plot map without a reload.",
+      "ready": false
+    },
+    {
+      "id": "bg-zau1",
+      "title": "Sowing calendar history",
+      "type": "task",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Test with the demo garden of 40 plots and with an empty one.\n\nTest with the demo garden of 40 plots and with an empty one. It should work without a network connection and catch up once one is back. Keep the change small: one screen, no new settings. Compost bins report their temperature once a day at most. Acceptance: the change shows in the plot map without a reload.\n\nNothing here needs the sync server; it is all local. Compost bins report their temperature once a day at most. The tool library tracks loans by member number, never by name. Watering slots run from 06:00 to 21:00 in the garden's time zone. Keep the change small: one screen, no new settings.\n\nPhotos are resized on the device before upload to keep the shared quota small. Follow the layout of the harvest log, which members already know.\n\nOld exports from version 0.3 must still import. Follow the layout of the harvest log, which members already know. The tool library tracks loans by member number, never by name. Test with the demo garden of 40 plots and with an empty one.\n\nIt should work without a network connection and catch up once one is back. Follow the layout of the harvest log, which members already know. Nothing here needs the sync server; it is all local. The committee decides the rota; the app only shows and reminds.\n\nNothing here needs the sync server; it is all local. Old exports from version 0.3 must still import. The current behaviour loses entries when two people edit the same bed at once.",
+      "ready": false
+    },
+    {
+      "id": "bg-iabc",
+      "title": "Pest notes dark theme",
+      "type": "task",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Members on the allotment waiting list asked for this at the spring meeting.\n\nPhotos are resized on the device before upload to keep the shared quota small. Members on the allotment waiting list asked for this at the spring meeting. The tool library tracks loans by member number, never by name. Compost bins report their temperature once a day at most.",
+      "ready": false
+    },
+    {
+      "id": "bg-rea",
+      "title": "Rainwater gauge syncs over plain HTTP",
+      "type": "decision",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Test with the demo garden of 40 plots and with an empty one.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. It should work without a network connection and catch up once one is back. Keep the change small: one screen, no new settings. Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nOld exports from version 0.3 must still import. Follow the layout of the harvest log, which members already know. A volunteer offered to translate the labels once the strings are final. Test with the demo garden of 40 plots and with an empty one.",
+      "ready": false
+    },
+    {
+      "id": "bg-jx0",
+      "title": "Sowing calendar has no accounts of its own",
+      "type": "decision",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "A volunteer offered to translate the labels once the strings are final.\n\nNothing here needs the sync server; it is all local. Compost bins report their temperature once a day at most. Follow the layout of the harvest log, which members already know. Watering slots run from 06:00 to 21:00 in the garden's time zone.",
+      "ready": false
+    },
+    {
+      "id": "bg-erfa",
+      "title": "Member list reads the plot map read-only",
+      "type": "decision",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "It should work without a network connection and catch up once one is back.\n\nCompost bins report their temperature once a day at most. Nothing here needs the sync server; it is all local. The weather feed already gives us hourly rain, so nothing new is needed upstream. Acceptance: the change shows in the plot map without a reload.",
+      "ready": false
+    },
+    {
+      "id": "bg-qzrh",
+      "title": "Tool library stores data as SQLite",
+      "type": "decision",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "A volunteer offered to translate the labels once the strings are final.\n\nCompost bins report their temperature once a day at most. Nothing here needs the sync server; it is all local.",
+      "ready": false
+    },
+    {
+      "id": "bg-e77",
+      "title": "Compost tracker search",
+      "type": "feature",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Compost bins report their temperature once a day at most.\n\nCompost bins report their temperature once a day at most. Follow the layout of the harvest log, which members already know. Nothing here needs the sync server; it is all local.",
+      "ready": false
+    },
+    {
+      "id": "bg-tzb",
+      "title": "Sync server empty state",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Nothing here needs the sync server; it is all local.\n\nAcceptance: the change shows in the plot map without a reload. Old exports from version 0.3 must still import. The current behaviour loses entries when two people edit the same bed at once. Follow the layout of the harvest log, which members already know. Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nCompost bins report their temperature once a day at most. Photos are resized on the device before upload to keep the shared quota small. Old exports from version 0.3 must still import. Members on the allotment waiting list asked for this at the spring meeting. Acceptance: the change shows in the plot map without a reload.\n\nThe tool library tracks loans by member number, never by name. Compost bins report their temperature once a day at most.",
+      "ready": false
+    },
+    {
+      "id": "bg-d9e",
+      "title": "Sowing calendar uses server time",
+      "type": "decision",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Acceptance: the change shows in the plot map without a reload.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. Follow the layout of the harvest log, which members already know. The tool library tracks loans by member number, never by name. It should work without a network connection and catch up once one is back.\n\nAcceptance: the change shows in the plot map without a reload. Compost bins report their temperature once a day at most. Old exports from version 0.3 must still import.\n\nPhotos are resized on the device before upload to keep the shared quota small. Nothing here needs the sync server; it is all local.",
+      "ready": false
+    },
+    {
+      "id": "bg-4zb0",
+      "title": "Tool library has no accounts of its own",
+      "type": "decision",
+      "status": "in_progress",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "The tool library tracks loans by member number, never by name.\n\nPhotos are resized on the device before upload to keep the shared quota small. Keep the change small: one screen, no new settings. The weather feed already gives us hourly rain, so nothing new is needed upstream. Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. Watering slots run from 06:00 to 21:00 in the garden's time zone. Old exports from version 0.3 must still import.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. It should work without a network connection and catch up once one is back.\n\nFollow the layout of the harvest log, which members already know. Watering slots run from 06:00 to 21:00 in the garden's time zone. Nothing here needs the sync server; it is all local.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. The committee decides the rota; the app only shows and reminds. Old exports from version 0.3 must still import.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. Compost bins report their temperature once a day at most.",
+      "ready": false
+    },
+    {
+      "id": "bg-b44",
+      "title": "Mobile app history",
+      "type": "feature",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "A volunteer offered to translate the labels once the strings are final.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. Acceptance: the change shows in the plot map without a reload. Follow the layout of the harvest log, which members already know.\n\nFollow the layout of the harvest log, which members already know. Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. The current behaviour loses entries when two people edit the same bed at once.",
+      "ready": true,
+      "notes": "The tool library tracks loans by member number, never by name. Photos are resized on the device before upload to keep the shared quota small. The weather feed already gives us hourly rain, so nothing new is needed upstream."
+    },
+    {
+      "id": "bg-xai",
+      "title": "Pest notes stores data as SQLite",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync",
+        "open-decision"
+      ],
+      "description": "The weather feed already gives us hourly rain, so nothing new is needed upstream.",
+      "ready": false,
+      "assignee": "user",
+      "notes": "Test with the demo garden of 40 plots and with an empty one. Photos are resized on the device before upload to keep the shared quota small. The tool library tracks loans by member number, never by name."
+    },
+    {
+      "id": "bg-8p4q",
+      "title": "Sowing calendar reads the plot map read-only",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Photos are resized on the device before upload to keep the shared quota small.\n\nThe current behaviour loses entries when two people edit the same bed at once. The committee decides the rota; the app only shows and reminds. Acceptance: the change shows in the plot map without a reload. Test with the demo garden of 40 plots and with an empty one. Members on the allotment waiting list asked for this at the spring meeting.",
+      "ready": true
+    },
+    {
+      "id": "bg-ibkt",
+      "title": "Plot map spreadsheet import",
+      "type": "feature",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "The tool library tracks loans by member number, never by name.\n\nCompost bins report their temperature once a day at most. The weather feed already gives us hourly rain, so nothing new is needed upstream.",
+      "ready": false
+    },
+    {
+      "id": "bg-gc4",
+      "title": "Member list photo upload",
+      "type": "task",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "A volunteer offered to translate the labels once the strings are final.\n\nTest with the demo garden of 40 plots and with an empty one. The committee decides the rota; the app only shows and reminds. Photos are resized on the device before upload to keep the shared quota small. A volunteer offered to translate the labels once the strings are final. Compost bins report their temperature once a day at most.\n\nCompost bins report their temperature once a day at most. Test with the demo garden of 40 plots and with an empty one. Keep the change small: one screen, no new settings.\n\nTest with the demo garden of 40 plots and with an empty one. Members on the allotment waiting list asked for this at the spring meeting. The current behaviour loses entries when two people edit the same bed at once. Compost bins report their temperature once a day at most. The weather feed already gives us hourly rain, so nothing new is needed upstream.",
+      "ready": false
+    },
+    {
+      "id": "bg-86f",
+      "title": "Member list photo upload",
+      "type": "feature",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Old exports from version 0.3 must still import.\n\nThe tool library tracks loans by member number, never by name. A volunteer offered to translate the labels once the strings are final. The weather feed already gives us hourly rain, so nothing new is needed upstream. Old exports from version 0.3 must still import. Nothing here needs the sync server; it is all local.",
+      "ready": true
+    },
+    {
+      "id": "bg-d78v",
+      "title": "Rainwater gauge time zones",
+      "type": "feature",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync",
+        "idea"
+      ],
+      "description": "The current behaviour loses entries when two people edit the same bed at once.\n\nOld exports from version 0.3 must still import. Compost bins report their temperature once a day at most. Nothing here needs the sync server; it is all local.\n\nThe tool library tracks loans by member number, never by name. Compost bins report their temperature once a day at most. Members on the allotment waiting list asked for this at the spring meeting.",
+      "ready": false
+    },
+    {
+      "id": "bg-sy6",
+      "title": "Seed catalogue history",
+      "type": "feature",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync",
+        "idea"
+      ],
+      "description": "Keep the change small: one screen, no new settings.\n\nFollow the layout of the harvest log, which members already know. Photos are resized on the device before upload to keep the shared quota small. Test with the demo garden of 40 plots and with an empty one. The tool library tracks loans by member number, never by name.\n\nIt should work without a network connection and catch up once one is back. The weather feed already gives us hourly rain, so nothing new is needed upstream. A volunteer offered to translate the labels once the strings are final. Watering slots run from 06:00 to 21:00 in the garden's time zone.",
+      "ready": false
+    },
+    {
+      "id": "bg-neo",
+      "title": "Bed planner ships as one binary",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling",
+        "open-decision"
+      ],
+      "description": "The committee decides the rota; the app only shows and reminds.\n\nThe tool library tracks loans by member number, never by name. It should work without a network connection and catch up once one is back. A volunteer offered to translate the labels once the strings are final.\n\nNothing here needs the sync server; it is all local. Test with the demo garden of 40 plots and with an empty one. Photos are resized on the device before upload to keep the shared quota small.",
+      "ready": false
+    },
+    {
+      "id": "bg-cwe",
+      "title": "Pest notes ships as one binary",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "The current behaviour loses entries when two people edit the same bed at once.\n\nMembers on the allotment waiting list asked for this at the spring meeting. Photos are resized on the device before upload to keep the shared quota small. It should work without a network connection and catch up once one is back. Test with the demo garden of 40 plots and with an empty one. Old exports from version 0.3 must still import.\n\nFollow the layout of the harvest log, which members already know. Watering slots run from 06:00 to 21:00 in the garden's time zone. The current behaviour loses entries when two people edit the same bed at once. Old exports from version 0.3 must still import.",
+      "ready": true,
+      "assignee": "claude"
+    },
+    {
+      "id": "bg-jyd0",
+      "title": "Plot map uses server time",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling",
+        "open-decision"
+      ],
+      "description": "The weather feed already gives us hourly rain, so nothing new is needed upstream.\n\nA volunteer offered to translate the labels once the strings are final. The committee decides the rota; the app only shows and reminds. Photos are resized on the device before upload to keep the shared quota small.\n\nTest with the demo garden of 40 plots and with an empty one. Acceptance: the change shows in the plot map without a reload. Follow the layout of the harvest log, which members already know. Members on the allotment waiting list asked for this at the spring meeting. Keep the change small: one screen, no new settings.",
+      "ready": true
+    },
+    {
+      "id": "bg-16q",
+      "title": "Notifications uses server time",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Old exports from version 0.3 must still import.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. Keep the change small: one screen, no new settings.\n\nMembers on the allotment waiting list asked for this at the spring meeting. The tool library tracks loans by member number, never by name. Acceptance: the change shows in the plot map without a reload.\n\nKeep the change small: one screen, no new settings. Test with the demo garden of 40 plots and with an empty one. Nothing here needs the sync server; it is all local. Compost bins report their temperature once a day at most.\n\nFollow the layout of the harvest log, which members already know. Nothing here needs the sync server; it is all local. Photos are resized on the device before upload to keep the shared quota small.\n\nThe tool library tracks loans by member number, never by name. The weather feed already gives us hourly rain, so nothing new is needed upstream. Nothing here needs the sync server; it is all local. Watering slots run from 06:00 to 21:00 in the garden's time zone. The current behaviour loses entries when two people edit the same bed at once.\n\nNothing here needs the sync server; it is all local. Photos are resized on the device before upload to keep the shared quota small. The current behaviour loses entries when two people edit the same bed at once. The tool library tracks loans by member number, never by name.",
+      "ready": true,
+      "notes": "Photos are resized on the device before upload to keep the shared quota small. The weather feed already gives us hourly rain, so nothing new is needed upstream. Members on the allotment waiting list asked for this at the spring meeting."
+    },
+    {
+      "id": "bg-u9vr",
+      "title": "Harvest log waits for the mobile release",
+      "type": "decision",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Nothing here needs the sync server; it is all local.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. Test with the demo garden of 40 plots and with an empty one. Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nThe committee decides the rota; the app only shows and reminds. Photos are resized on the device before upload to keep the shared quota small.",
+      "ready": false
+    },
+    {
+      "id": "bg-csm",
+      "title": "Sowing calendar dark theme",
+      "type": "task",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Members on the allotment waiting list asked for this at the spring meeting.\n\nCompost bins report their temperature once a day at most. Keep the change small: one screen, no new settings. Old exports from version 0.3 must still import. The weather feed already gives us hourly rain, so nothing new is needed upstream. Test with the demo garden of 40 plots and with an empty one.\n\nThe current behaviour loses entries when two people edit the same bed at once. Watering slots run from 06:00 to 21:00 in the garden's time zone. Photos are resized on the device before upload to keep the shared quota small.",
+      "ready": true
+    },
+    {
+      "id": "bg-soce",
+      "title": "Seed catalogue syncs over plain HTTP",
+      "type": "decision",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Compost bins report their temperature once a day at most.\n\nTest with the demo garden of 40 plots and with an empty one. It should work without a network connection and catch up once one is back. Acceptance: the change shows in the plot map without a reload.\n\nOld exports from version 0.3 must still import. Keep the change small: one screen, no new settings. Photos are resized on the device before upload to keep the shared quota small.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. Compost bins report their temperature once a day at most. A volunteer offered to translate the labels once the strings are final.\n\nAcceptance: the change shows in the plot map without a reload. Photos are resized on the device before upload to keep the shared quota small.\n\nOld exports from version 0.3 must still import. Watering slots run from 06:00 to 21:00 in the garden's time zone. A volunteer offered to translate the labels once the strings are final.\n\nOld exports from version 0.3 must still import. Acceptance: the change shows in the plot map without a reload.",
+      "ready": false
+    },
+    {
+      "id": "bg-s7x",
+      "title": "Member list reminders",
+      "type": "feature",
+      "status": "in_progress",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "The committee decides the rota; the app only shows and reminds.\n\nFollow the layout of the harvest log, which members already know. It should work without a network connection and catch up once one is back. A volunteer offered to translate the labels once the strings are final.\n\nThe tool library tracks loans by member number, never by name. It should work without a network connection and catch up once one is back. Nothing here needs the sync server; it is all local. Keep the change small: one screen, no new settings. Compost bins report their temperature once a day at most.\n\nMembers on the allotment waiting list asked for this at the spring meeting. Nothing here needs the sync server; it is all local. Compost bins report their temperature once a day at most.\n\nCompost bins report their temperature once a day at most. The committee decides the rota; the app only shows and reminds. Nothing here needs the sync server; it is all local. Old exports from version 0.3 must still import.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. Photos are resized on the device before upload to keep the shared quota small. Nothing here needs the sync server; it is all local. Follow the layout of the harvest log, which members already know. Compost bins report their temperature once a day at most.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. Old exports from version 0.3 must still import. Test with the demo garden of 40 plots and with an empty one. Photos are resized on the device before upload to keep the shared quota small.",
+      "ready": false
+    },
+    {
+      "id": "bg-d2jb",
+      "title": "Compost tracker history",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Nothing here needs the sync server; it is all local.\n\nThe current behaviour loses entries when two people edit the same bed at once. The weather feed already gives us hourly rain, so nothing new is needed upstream.\n\nAcceptance: the change shows in the plot map without a reload. Compost bins report their temperature once a day at most. Old exports from version 0.3 must still import.",
+      "ready": false
+    },
+    {
+      "id": "bg-piu",
+      "title": "Rainwater gauge drops the legacy import",
+      "type": "decision",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Acceptance: the change shows in the plot map without a reload.\n\nThe current behaviour loses entries when two people edit the same bed at once. It should work without a network connection and catch up once one is back. Compost bins report their temperature once a day at most. Acceptance: the change shows in the plot map without a reload.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. Acceptance: the change shows in the plot map without a reload. Test with the demo garden of 40 plots and with an empty one.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. Watering slots run from 06:00 to 21:00 in the garden's time zone. Follow the layout of the harvest log, which members already know. It should work without a network connection and catch up once one is back. Compost bins report their temperature once a day at most.",
+      "ready": false
+    },
+    {
+      "id": "bg-uevq",
+      "title": "Bed planner has no accounts of its own",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Keep the change small: one screen, no new settings.\n\nKeep the change small: one screen, no new settings. Members on the allotment waiting list asked for this at the spring meeting. Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nTest with the demo garden of 40 plots and with an empty one. Photos are resized on the device before upload to keep the shared quota small.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. It should work without a network connection and catch up once one is back. A volunteer offered to translate the labels once the strings are final. Keep the change small: one screen, no new settings. The current behaviour loses entries when two people edit the same bed at once.",
+      "ready": true
+    },
+    {
+      "id": "bg-hkyw",
+      "title": "Compost tracker search",
+      "type": "feature",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling",
+        "idea"
+      ],
+      "description": "Old exports from version 0.3 must still import.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. The tool library tracks loans by member number, never by name. It should work without a network connection and catch up once one is back.\n\nTest with the demo garden of 40 plots and with an empty one. The tool library tracks loans by member number, never by name. A volunteer offered to translate the labels once the strings are final. Compost bins report their temperature once a day at most.\n\nTest with the demo garden of 40 plots and with an empty one. The weather feed already gives us hourly rain, so nothing new is needed upstream. Compost bins report their temperature once a day at most. Old exports from version 0.3 must still import.\n\nCompost bins report their temperature once a day at most. Nothing here needs the sync server; it is all local. Members on the allotment waiting list asked for this at the spring meeting. Test with the demo garden of 40 plots and with an empty one. The current behaviour loses entries when two people edit the same bed at once.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. Members on the allotment waiting list asked for this at the spring meeting.\n\nPhotos are resized on the device before upload to keep the shared quota small. Members on the allotment waiting list asked for this at the spring meeting. Old exports from version 0.3 must still import.",
+      "ready": false
+    },
+    {
+      "id": "bg-cmg",
+      "title": "Member list CSV export",
+      "type": "feature",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "The tool library tracks loans by member number, never by name.\n\nAcceptance: the change shows in the plot map without a reload. It should work without a network connection and catch up once one is back. Old exports from version 0.3 must still import. The current behaviour loses entries when two people edit the same bed at once.\n\nNothing here needs the sync server; it is all local. Follow the layout of the harvest log, which members already know. Photos are resized on the device before upload to keep the shared quota small. Test with the demo garden of 40 plots and with an empty one.\n\nMembers on the allotment waiting list asked for this at the spring meeting. Keep the change small: one screen, no new settings.\n\nAcceptance: the change shows in the plot map without a reload. Compost bins report their temperature once a day at most. The current behaviour loses entries when two people edit the same bed at once. The tool library tracks loans by member number, never by name.\n\nThe current behaviour loses entries when two people edit the same bed at once. The weather feed already gives us hourly rain, so nothing new is needed upstream. Old exports from version 0.3 must still import. Compost bins report their temperature once a day at most. The committee decides the rota; the app only shows and reminds.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. Follow the layout of the harvest log, which members already know. A volunteer offered to translate the labels once the strings are final. It should work without a network connection and catch up once one is back. Keep the change small: one screen, no new settings.",
+      "ready": true
+    },
+    {
+      "id": "bg-79ig",
+      "title": "Bed planner printing",
+      "type": "feature",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "It should work without a network connection and catch up once one is back.\n\nMembers on the allotment waiting list asked for this at the spring meeting. Compost bins report their temperature once a day at most.",
+      "ready": true
+    },
+    {
+      "id": "bg-lvf",
+      "title": "Bed planner stores data as SQLite",
+      "type": "decision",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "The current behaviour loses entries when two people edit the same bed at once.\n\nPhotos are resized on the device before upload to keep the shared quota small. The tool library tracks loans by member number, never by name. The weather feed already gives us hourly rain, so nothing new is needed upstream.\n\nThe tool library tracks loans by member number, never by name. Acceptance: the change shows in the plot map without a reload. Follow the layout of the harvest log, which members already know.\n\nKeep the change small: one screen, no new settings. Nothing here needs the sync server; it is all local. A volunteer offered to translate the labels once the strings are final. The tool library tracks loans by member number, never by name.\n\nIt should work without a network connection and catch up once one is back. The weather feed already gives us hourly rain, so nothing new is needed upstream. The tool library tracks loans by member number, never by name. Old exports from version 0.3 must still import. Keep the change small: one screen, no new settings.\n\nMembers on the allotment waiting list asked for this at the spring meeting. The current behaviour loses entries when two people edit the same bed at once. Keep the change small: one screen, no new settings. Acceptance: the change shows in the plot map without a reload. Compost bins report their temperature once a day at most.\n\nThe current behaviour loses entries when two people edit the same bed at once. Members on the allotment waiting list asked for this at the spring meeting.",
+      "ready": false
+    },
+    {
+      "id": "bg-ya24",
+      "title": "Rainwater gauge ships as one binary",
+      "type": "decision",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Compost bins report their temperature once a day at most.\n\nCompost bins report their temperature once a day at most. The current behaviour loses entries when two people edit the same bed at once.",
+      "ready": false
+    },
+    {
+      "id": "bg-bdq",
+      "title": "Pest notes conflict handling",
+      "type": "task",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Compost bins report their temperature once a day at most.\n\nMembers on the allotment waiting list asked for this at the spring meeting. Old exports from version 0.3 must still import. The weather feed already gives us hourly rain, so nothing new is needed upstream.\n\nNothing here needs the sync server; it is all local. The weather feed already gives us hourly rain, so nothing new is needed upstream. Test with the demo garden of 40 plots and with an empty one.",
+      "ready": false
+    },
+    {
+      "id": "bg-q9a",
+      "title": "Pest notes uses server time",
+      "type": "decision",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Nothing here needs the sync server; it is all local.\n\nThe tool library tracks loans by member number, never by name. The committee decides the rota; the app only shows and reminds. Watering slots run from 06:00 to 21:00 in the garden's time zone.",
+      "ready": false
+    },
+    {
+      "id": "bg-y887",
+      "title": "Shared shed keeps metric units only",
+      "type": "decision",
+      "status": "in_progress",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Follow the layout of the harvest log, which members already know.",
+      "ready": false
+    },
+    {
+      "id": "bg-uqa",
+      "title": "Pest notes photo upload",
+      "type": "task",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "A volunteer offered to translate the labels once the strings are final.\n\nA volunteer offered to translate the labels once the strings are final. Acceptance: the change shows in the plot map without a reload.",
+      "ready": true
+    },
+    {
+      "id": "bg-njh",
+      "title": "Mobile app drops the legacy import",
+      "type": "decision",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Test with the demo garden of 40 plots and with an empty one.\n\nA volunteer offered to translate the labels once the strings are final. Watering slots run from 06:00 to 21:00 in the garden's time zone. Keep the change small: one screen, no new settings. It should work without a network connection and catch up once one is back. Members on the allotment waiting list asked for this at the spring meeting.\n\nMembers on the allotment waiting list asked for this at the spring meeting. Compost bins report their temperature once a day at most.\n\nIt should work without a network connection and catch up once one is back. Members on the allotment waiting list asked for this at the spring meeting. Follow the layout of the harvest log, which members already know.",
+      "ready": false
+    },
+    {
+      "id": "bg-l95h",
+      "title": "Tool library syncs over plain HTTP",
+      "type": "decision",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Compost bins report their temperature once a day at most.\n\nCompost bins report their temperature once a day at most. Old exports from version 0.3 must still import. The current behaviour loses entries when two people edit the same bed at once.",
+      "ready": false
+    },
+    {
+      "id": "bg-hcpr",
+      "title": "Sowing calendar spreadsheet import",
+      "type": "feature",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Test with the demo garden of 40 plots and with an empty one.\n\nCompost bins report their temperature once a day at most. A volunteer offered to translate the labels once the strings are final.\n\nAcceptance: the change shows in the plot map without a reload. The weather feed already gives us hourly rain, so nothing new is needed upstream.\n\nFollow the layout of the harvest log, which members already know. The committee decides the rota; the app only shows and reminds. It should work without a network connection and catch up once one is back. Old exports from version 0.3 must still import. The current behaviour loses entries when two people edit the same bed at once.\n\nThe tool library tracks loans by member number, never by name. A volunteer offered to translate the labels once the strings are final.\n\nIt should work without a network connection and catch up once one is back. The tool library tracks loans by member number, never by name. The weather feed already gives us hourly rain, so nothing new is needed upstream.\n\nPhotos are resized on the device before upload to keep the shared quota small. It should work without a network connection and catch up once one is back. A volunteer offered to translate the labels once the strings are final. Keep the change small: one screen, no new settings. Test with the demo garden of 40 plots and with an empty one.",
+      "ready": true,
+      "assignee": "user"
+    },
+    {
+      "id": "bg-ij7h",
+      "title": "Sowing calendar reminders",
+      "type": "task",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "The tool library tracks loans by member number, never by name.\n\nIt should work without a network connection and catch up once one is back. Compost bins report their temperature once a day at most. Old exports from version 0.3 must still import.\n\nThe current behaviour loses entries when two people edit the same bed at once. Test with the demo garden of 40 plots and with an empty one. The committee decides the rota; the app only shows and reminds.",
+      "ready": false
+    },
+    {
+      "id": "bg-apfs",
+      "title": "Seed catalogue ships as one binary",
+      "type": "decision",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Old exports from version 0.3 must still import.\n\nNothing here needs the sync server; it is all local. Photos are resized on the device before upload to keep the shared quota small. It should work without a network connection and catch up once one is back. The weather feed already gives us hourly rain, so nothing new is needed upstream.\n\nIt should work without a network connection and catch up once one is back. Members on the allotment waiting list asked for this at the spring meeting. The committee decides the rota; the app only shows and reminds. The current behaviour loses entries when two people edit the same bed at once.",
+      "ready": false
+    },
+    {
+      "id": "bg-vqwb",
+      "title": "Watering rota stores data as SQLite",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync",
+        "open-decision"
+      ],
+      "description": "The committee decides the rota; the app only shows and reminds.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. Acceptance: the change shows in the plot map without a reload. The weather feed already gives us hourly rain, so nothing new is needed upstream. It should work without a network connection and catch up once one is back. The committee decides the rota; the app only shows and reminds.",
+      "ready": true
+    },
+    {
+      "id": "bg-6d1d",
+      "title": "Pest notes syncs over plain HTTP",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Keep the change small: one screen, no new settings.\n\nPhotos are resized on the device before upload to keep the shared quota small. Nothing here needs the sync server; it is all local. Old exports from version 0.3 must still import. Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nThe tool library tracks loans by member number, never by name. Keep the change small: one screen, no new settings. Follow the layout of the harvest log, which members already know. The committee decides the rota; the app only shows and reminds.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. Keep the change small: one screen, no new settings.\n\nThe current behaviour loses entries when two people edit the same bed at once. Test with the demo garden of 40 plots and with an empty one.\n\nThe committee decides the rota; the app only shows and reminds. The current behaviour loses entries when two people edit the same bed at once. Acceptance: the change shows in the plot map without a reload. Old exports from version 0.3 must still import. Nothing here needs the sync server; it is all local.\n\nOld exports from version 0.3 must still import. Watering slots run from 06:00 to 21:00 in the garden's time zone. Nothing here needs the sync server; it is all local. Keep the change small: one screen, no new settings. The tool library tracks loans by member number, never by name.",
+      "ready": true
+    },
+    {
+      "id": "bg-2ngo",
+      "title": "Compost tracker drops the legacy import",
+      "type": "decision",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "A volunteer offered to translate the labels once the strings are final.\n\nThe current behaviour loses entries when two people edit the same bed at once. Compost bins report their temperature once a day at most. The weather feed already gives us hourly rain, so nothing new is needed upstream. The tool library tracks loans by member number, never by name.",
+      "ready": false
+    },
+    {
+      "id": "bg-jg6x",
+      "title": "Shared shed drops the legacy import",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Test with the demo garden of 40 plots and with an empty one.\n\nTest with the demo garden of 40 plots and with an empty one. Compost bins report their temperature once a day at most. Follow the layout of the harvest log, which members already know. The committee decides the rota; the app only shows and reminds. Members on the allotment waiting list asked for this at the spring meeting.\n\nThe current behaviour loses entries when two people edit the same bed at once. Acceptance: the change shows in the plot map without a reload. Old exports from version 0.3 must still import. Keep the change small: one screen, no new settings.\n\nAcceptance: the change shows in the plot map without a reload. Old exports from version 0.3 must still import. Test with the demo garden of 40 plots and with an empty one.",
+      "ready": true
+    },
+    {
+      "id": "bg-jzjh",
+      "title": "Watering rota time zones",
+      "type": "feature",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Photos are resized on the device before upload to keep the shared quota small.\n\nNothing here needs the sync server; it is all local. Photos are resized on the device before upload to keep the shared quota small. The weather feed already gives us hourly rain, so nothing new is needed upstream. Test with the demo garden of 40 plots and with an empty one.\n\nKeep the change small: one screen, no new settings. Acceptance: the change shows in the plot map without a reload.\n\nNothing here needs the sync server; it is all local. Members on the allotment waiting list asked for this at the spring meeting. Keep the change small: one screen, no new settings. Test with the demo garden of 40 plots and with an empty one.",
+      "ready": false
+    },
+    {
+      "id": "bg-029",
+      "title": "Watering rota CSV export",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Photos are resized on the device before upload to keep the shared quota small.\n\nThe current behaviour loses entries when two people edit the same bed at once. Acceptance: the change shows in the plot map without a reload. Photos are resized on the device before upload to keep the shared quota small. Watering slots run from 06:00 to 21:00 in the garden's time zone. It should work without a network connection and catch up once one is back.\n\nMembers on the allotment waiting list asked for this at the spring meeting. The tool library tracks loans by member number, never by name. A volunteer offered to translate the labels once the strings are final.\n\nFollow the layout of the harvest log, which members already know. Watering slots run from 06:00 to 21:00 in the garden's time zone. The tool library tracks loans by member number, never by name. Test with the demo garden of 40 plots and with an empty one. Keep the change small: one screen, no new settings.",
+      "ready": false
+    },
+    {
+      "id": "bg-d8fc",
+      "title": "Pest notes time zones",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "The committee decides the rota; the app only shows and reminds.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. It should work without a network connection and catch up once one is back. A volunteer offered to translate the labels once the strings are final.\n\nTest with the demo garden of 40 plots and with an empty one. Keep the change small: one screen, no new settings.\n\nNothing here needs the sync server; it is all local. It should work without a network connection and catch up once one is back. The tool library tracks loans by member number, never by name. The committee decides the rota; the app only shows and reminds. Acceptance: the change shows in the plot map without a reload.",
+      "ready": false
+    },
+    {
+      "id": "bg-00v8",
+      "title": "Pest notes conflict handling",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Old exports from version 0.3 must still import.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. The tool library tracks loans by member number, never by name. Old exports from version 0.3 must still import. Acceptance: the change shows in the plot map without a reload. The committee decides the rota; the app only shows and reminds.\n\nKeep the change small: one screen, no new settings. It should work without a network connection and catch up once one is back. The weather feed already gives us hourly rain, so nothing new is needed upstream. Photos are resized on the device before upload to keep the shared quota small. The current behaviour loses entries when two people edit the same bed at once.\n\nTest with the demo garden of 40 plots and with an empty one. Photos are resized on the device before upload to keep the shared quota small. The weather feed already gives us hourly rain, so nothing new is needed upstream.\n\nCompost bins report their temperature once a day at most. Nothing here needs the sync server; it is all local.\n\nCompost bins report their temperature once a day at most. Acceptance: the change shows in the plot map without a reload.\n\nA volunteer offered to translate the labels once the strings are final. Members on the allotment waiting list asked for this at the spring meeting. The weather feed already gives us hourly rain, so nothing new is needed upstream.",
+      "ready": false
+    },
+    {
+      "id": "bg-ozj",
+      "title": "Harvest log access control",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling"
+      ],
+      "description": "Nothing here needs the sync server; it is all local.\n\nThe committee decides the rota; the app only shows and reminds. Members on the allotment waiting list asked for this at the spring meeting.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. The weather feed already gives us hourly rain, so nothing new is needed upstream.",
+      "ready": false
+    },
+    {
+      "id": "bg-1g3",
+      "title": "Sowing calendar sharing",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Photos are resized on the device before upload to keep the shared quota small.\n\nThe committee decides the rota; the app only shows and reminds. Photos are resized on the device before upload to keep the shared quota small. Acceptance: the change shows in the plot map without a reload. Members on the allotment waiting list asked for this at the spring meeting.\n\nFollow the layout of the harvest log, which members already know. Nothing here needs the sync server; it is all local. Test with the demo garden of 40 plots and with an empty one. It should work without a network connection and catch up once one is back.\n\nPhotos are resized on the device before upload to keep the shared quota small. It should work without a network connection and catch up once one is back. Compost bins report their temperature once a day at most.\n\nTest with the demo garden of 40 plots and with an empty one. Nothing here needs the sync server; it is all local. The committee decides the rota; the app only shows and reminds. Photos are resized on the device before upload to keep the shared quota small.\n\nMembers on the allotment waiting list asked for this at the spring meeting. The current behaviour loses entries when two people edit the same bed at once. Nothing here needs the sync server; it is all local. Watering slots run from 06:00 to 21:00 in the garden's time zone. Acceptance: the change shows in the plot map without a reload.\n\nPhotos are resized on the device before upload to keep the shared quota small. Watering slots run from 06:00 to 21:00 in the garden's time zone. A volunteer offered to translate the labels once the strings are final. Old exports from version 0.3 must still import. Compost bins report their temperature once a day at most.",
+      "ready": false
+    },
+    {
+      "id": "bg-0wcj",
+      "title": "Shared shed undo",
+      "type": "task",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Photos are resized on the device before upload to keep the shared quota small.\n\nNothing here needs the sync server; it is all local. Acceptance: the change shows in the plot map without a reload. Follow the layout of the harvest log, which members already know.\n\nFollow the layout of the harvest log, which members already know. Compost bins report their temperature once a day at most. Members on the allotment waiting list asked for this at the spring meeting.",
+      "ready": true
+    },
+    {
+      "id": "bg-ux5",
+      "title": "Mobile app dark theme",
+      "type": "task",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Compost bins report their temperature once a day at most.\n\nMembers on the allotment waiting list asked for this at the spring meeting. Compost bins report their temperature once a day at most. Follow the layout of the harvest log, which members already know.",
+      "ready": false
+    },
+    {
+      "id": "bg-aknk",
+      "title": "Bed planner uses server time",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync",
+        "open-decision"
+      ],
+      "description": "Photos are resized on the device before upload to keep the shared quota small.\n\nThe current behaviour loses entries when two people edit the same bed at once. The tool library tracks loans by member number, never by name.",
+      "ready": true
+    },
+    {
+      "id": "bg-m8x",
+      "title": "Seed catalogue translations",
+      "type": "feature",
+      "status": "deferred",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling",
+        "idea"
+      ],
+      "description": "The current behaviour loses entries when two people edit the same bed at once.\n\nTest with the demo garden of 40 plots and with an empty one. Compost bins report their temperature once a day at most. It should work without a network connection and catch up once one is back. Photos are resized on the device before upload to keep the shared quota small.\n\nMembers on the allotment waiting list asked for this at the spring meeting. Photos are resized on the device before upload to keep the shared quota small. The tool library tracks loans by member number, never by name. Follow the layout of the harvest log, which members already know.\n\nMembers on the allotment waiting list asked for this at the spring meeting. Compost bins report their temperature once a day at most. Follow the layout of the harvest log, which members already know. Watering slots run from 06:00 to 21:00 in the garden's time zone.",
+      "ready": false,
+      "assignee": "user"
+    },
+    {
+      "id": "bg-g0d",
+      "title": "Sync server uses server time",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling",
+        "open-decision"
+      ],
+      "description": "Old exports from version 0.3 must still import.",
+      "ready": false
+    },
+    {
+      "id": "bg-c1j5",
+      "title": "Notifications keyboard shortcuts",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Watering slots run from 06:00 to 21:00 in the garden's time zone.",
+      "ready": false,
+      "notes": "It should work without a network connection and catch up once one is back. Old exports from version 0.3 must still import. Keep the change small: one screen, no new settings."
+    },
+    {
+      "id": "bg-2ga8",
+      "title": "Sync server sharing",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Members on the allotment waiting list asked for this at the spring meeting.\n\nMembers on the allotment waiting list asked for this at the spring meeting. Photos are resized on the device before upload to keep the shared quota small. Old exports from version 0.3 must still import.\n\nAcceptance: the change shows in the plot map without a reload. Compost bins report their temperature once a day at most. It should work without a network connection and catch up once one is back.",
+      "ready": false
+    },
+    {
+      "id": "bg-ddd",
+      "title": "Pest notes uses server time",
+      "type": "decision",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "The current behaviour loses entries when two people edit the same bed at once.\n\nPhotos are resized on the device before upload to keep the shared quota small. Keep the change small: one screen, no new settings.",
+      "ready": false
+    },
+    {
+      "id": "bg-3ob",
+      "title": "Member list offline mode",
+      "type": "task",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nFollow the layout of the harvest log, which members already know. Keep the change small: one screen, no new settings. The tool library tracks loans by member number, never by name. Compost bins report their temperature once a day at most.\n\nNothing here needs the sync server; it is all local. The weather feed already gives us hourly rain, so nothing new is needed upstream.\n\nNothing here needs the sync server; it is all local. Keep the change small: one screen, no new settings. A volunteer offered to translate the labels once the strings are final. Acceptance: the change shows in the plot map without a reload.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. It should work without a network connection and catch up once one is back. Acceptance: the change shows in the plot map without a reload.\n\nFollow the layout of the harvest log, which members already know. Photos are resized on the device before upload to keep the shared quota small.\n\nThe committee decides the rota; the app only shows and reminds. The current behaviour loses entries when two people edit the same bed at once.",
+      "ready": true
+    },
+    {
+      "id": "bg-icwz",
+      "title": "Tool library access control",
+      "type": "task",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-sync"
+      ],
+      "description": "Watering slots run from 06:00 to 21:00 in the garden's time zone.\n\nThe weather feed already gives us hourly rain, so nothing new is needed upstream. Photos are resized on the device before upload to keep the shared quota small.\n\nWatering slots run from 06:00 to 21:00 in the garden's time zone. Photos are resized on the device before upload to keep the shared quota small. The committee decides the rota; the app only shows and reminds. Old exports from version 0.3 must still import.",
+      "ready": false
+    },
+    {
+      "id": "bg-arp",
+      "title": "Tool library spreadsheet import",
+      "type": "task",
+      "status": "open",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "The weather feed already gives us hourly rain, so nothing new is needed upstream.\n\nIt should work without a network connection and catch up once one is back. Test with the demo garden of 40 plots and with an empty one. Follow the layout of the harvest log, which members already know. The committee decides the rota; the app only shows and reminds.",
+      "ready": true
+    },
+    {
+      "id": "bg-qcgv",
+      "title": "Watering rota undo",
+      "type": "feature",
+      "status": "closed",
+      "priority": 2,
+      "labels": [
+        "repo:example--seedling-mobile"
+      ],
+      "description": "Acceptance: the change shows in the plot map without a reload.\n\nPhotos are resized on the device before upload to keep the shared quota small. Acceptance: the change shows in the plot map without a reload. Watering slots run from 06:00 to 21:00 in the garden's time zone. Members on the allotment waiting list asked for this at the spring meeting. Nothing here needs the sync server; it is all local.",
+      "ready": false
+    }
+  ],
+  "edges": [
+    {
+      "from": "bg-fal.1",
+      "to": "bg-fal",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-fal.2",
+      "to": "bg-fal",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-fal.3",
+      "to": "bg-fal",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-fal.4",
+      "to": "bg-fal",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-fal.5",
+      "to": "bg-fal",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-fal.6",
+      "to": "bg-fal",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-fal.7",
+      "to": "bg-fal",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-fal.8",
+      "to": "bg-fal",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-fal.9",
+      "to": "bg-fal",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-fal.10",
+      "to": "bg-fal",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-fal.11",
+      "to": "bg-fal",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-fal.12",
+      "to": "bg-fal",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-fal.13",
+      "to": "bg-fal",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-fal.14",
+      "to": "bg-fal",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-fal.15",
+      "to": "bg-fal",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-fal.16",
+      "to": "bg-fal",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-fal.17",
+      "to": "bg-fal",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-fal.18",
+      "to": "bg-fal",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-fal.19",
+      "to": "bg-fal",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-fal.20",
+      "to": "bg-fal",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-6p8.1",
+      "to": "bg-6p8",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-6p8.2",
+      "to": "bg-6p8",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-6p8.3",
+      "to": "bg-6p8",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-6p8.4",
+      "to": "bg-6p8",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-6p8.5",
+      "to": "bg-6p8",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-6p8.6",
+      "to": "bg-6p8",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-6p8.7",
+      "to": "bg-6p8",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-6p8.8",
+      "to": "bg-6p8",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-6p8.9",
+      "to": "bg-6p8",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-6p8.10",
+      "to": "bg-6p8",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-6p8.11",
+      "to": "bg-6p8",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-6p8.12",
+      "to": "bg-6p8",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-6p8.13",
+      "to": "bg-6p8",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-6p8.14",
+      "to": "bg-6p8",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-vtx.1",
+      "to": "bg-vtx",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-vtx.2",
+      "to": "bg-vtx",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-vtx.3",
+      "to": "bg-vtx",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-vtx.4",
+      "to": "bg-vtx",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-vtx.5",
+      "to": "bg-vtx",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-vtx.6",
+      "to": "bg-vtx",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-vtx.7",
+      "to": "bg-vtx",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-vtx.8",
+      "to": "bg-vtx",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-vtx.9",
+      "to": "bg-vtx",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-vtx.10",
+      "to": "bg-vtx",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-vtx.11",
+      "to": "bg-vtx",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-vtx.12",
+      "to": "bg-vtx",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-mr44.1",
+      "to": "bg-mr44",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-mr44.2",
+      "to": "bg-mr44",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-mr44.3",
+      "to": "bg-mr44",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-mr44.4",
+      "to": "bg-mr44",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-mr44.5",
+      "to": "bg-mr44",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-mr44.6",
+      "to": "bg-mr44",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-mr44.7",
+      "to": "bg-mr44",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-mr44.8",
+      "to": "bg-mr44",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-mr44.9",
+      "to": "bg-mr44",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-r1wy.1",
+      "to": "bg-r1wy",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-r1wy.2",
+      "to": "bg-r1wy",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-r1wy.3",
+      "to": "bg-r1wy",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-r1wy.4",
+      "to": "bg-r1wy",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-r1wy.5",
+      "to": "bg-r1wy",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-r1wy.6",
+      "to": "bg-r1wy",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-r1wy.7",
+      "to": "bg-r1wy",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-r1wy.8",
+      "to": "bg-r1wy",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-3tl.1",
+      "to": "bg-3tl",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-3tl.2",
+      "to": "bg-3tl",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-3tl.3",
+      "to": "bg-3tl",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-3tl.4",
+      "to": "bg-3tl",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-3tl.5",
+      "to": "bg-3tl",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-3tl.6",
+      "to": "bg-3tl",
+      "type": "parent-child"
+    },
+    {
+      "from": "bg-l95h",
+      "to": "bg-ya24",
+      "type": "related"
+    },
+    {
+      "from": "bg-j1rm",
+      "to": "bg-y887",
+      "type": "related"
+    },
+    {
+      "from": "bg-vtx",
+      "to": "bg-hkyw",
+      "type": "related"
+    },
+    {
+      "from": "bg-mr44.4",
+      "to": "bg-fal.6",
+      "type": "related"
+    },
+    {
+      "from": "bg-6p8.5",
+      "to": "bg-6p8.2",
+      "type": "related"
+    },
+    {
+      "from": "bg-a0te",
+      "to": "bg-16m",
+      "type": "related"
+    },
+    {
+      "from": "bg-jzjh",
+      "to": "bg-t08a",
+      "type": "related"
+    },
+    {
+      "from": "bg-16m",
+      "to": "bg-r1wy.4",
+      "type": "related"
+    },
+    {
+      "from": "bg-r1wy.2",
+      "to": "bg-6p8.5",
+      "type": "related"
+    },
+    {
+      "from": "bg-fal.3",
+      "to": "bg-bdq",
+      "type": "related"
+    },
+    {
+      "from": "bg-ij7h",
+      "to": "bg-6p8.8",
+      "type": "related"
+    },
+    {
+      "from": "bg-a0te",
+      "to": "bg-fal.19",
+      "type": "related"
+    },
+    {
+      "from": "bg-fal.19",
+      "to": "bg-6p8",
+      "type": "related"
+    },
+    {
+      "from": "bg-mr44.8",
+      "to": "bg-j1rm",
+      "type": "related"
+    },
+    {
+      "from": "bg-3tl.2",
+      "to": "bg-zau1",
+      "type": "related"
+    },
+    {
+      "from": "bg-fal.15",
+      "to": "bg-vtx.3",
+      "type": "related"
+    },
+    {
+      "from": "bg-jg6x",
+      "to": "bg-2ngo",
+      "type": "related"
+    },
+    {
+      "from": "bg-6p8.14",
+      "to": "bg-bdq",
+      "type": "related"
+    },
+    {
+      "from": "bg-6p8.1",
+      "to": "bg-6p8.5",
+      "type": "related"
+    },
+    {
+      "from": "bg-a8v2",
+      "to": "bg-apfs",
+      "type": "related"
+    },
+    {
+      "from": "bg-mr44.1",
+      "to": "bg-njh",
+      "type": "related"
+    },
+    {
+      "from": "bg-sko6",
+      "to": "bg-vtx.4",
+      "type": "related"
+    },
+    {
+      "from": "bg-fpkv",
+      "to": "bg-lvf",
+      "type": "related"
+    },
+    {
+      "from": "bg-vtx.12",
+      "to": "bg-fal.15",
+      "type": "related"
+    },
+    {
+      "from": "bg-6p8.2",
+      "to": "bg-fal.12",
+      "type": "related"
+    },
+    {
+      "from": "bg-3tl.3",
+      "to": "bg-0v7r",
+      "type": "related"
+    },
+    {
+      "from": "bg-lvf",
+      "to": "bg-fal.11",
+      "type": "related"
+    },
+    {
+      "from": "bg-rpim",
+      "to": "bg-jyd0",
+      "type": "related"
+    },
+    {
+      "from": "bg-d2jb",
+      "to": "bg-fal.17",
+      "type": "related"
+    },
+    {
+      "from": "bg-hcpr",
+      "to": "bg-029",
+      "type": "related"
+    },
+    {
+      "from": "bg-mr44.5",
+      "to": "bg-euq",
+      "type": "related"
+    },
+    {
+      "from": "bg-vtx.10",
+      "to": "bg-y887",
+      "type": "related"
+    },
+    {
+      "from": "bg-a0ka",
+      "to": "bg-3tl.5",
+      "type": "related"
+    },
+    {
+      "from": "bg-6p8.6",
+      "to": "bg-0v7r",
+      "type": "related"
+    },
+    {
+      "from": "bg-b44",
+      "to": "bg-fal.18",
+      "type": "related"
+    },
+    {
+      "from": "bg-bdq",
+      "to": "bg-05kb",
+      "type": "related"
+    },
+    {
+      "from": "bg-fpkv",
+      "to": "bg-c6x",
+      "type": "related"
+    },
+    {
+      "from": "bg-8p4q",
+      "to": "bg-mr44",
+      "type": "related"
+    },
+    {
+      "from": "bg-r1wy.3",
+      "to": "bg-fpkv",
+      "type": "related"
+    },
+    {
+      "from": "bg-erfa",
+      "to": "bg-00v8",
+      "type": "related"
+    },
+    {
+      "from": "bg-piu",
+      "to": "bg-ij7h",
+      "type": "related"
+    },
+    {
+      "from": "bg-zau1",
+      "to": "bg-0v7r",
+      "type": "related"
+    },
+    {
+      "from": "bg-iabc",
+      "to": "bg-apfs",
+      "type": "related"
+    },
+    {
+      "from": "bg-79ig",
+      "to": "bg-d9e",
+      "type": "related"
+    },
+    {
+      "from": "bg-g0d",
+      "to": "bg-ux5",
+      "type": "related"
+    },
+    {
+      "from": "bg-hjx",
+      "to": "bg-16m",
+      "type": "related"
+    },
+    {
+      "from": "bg-79ig",
+      "to": "bg-r1wy",
+      "type": "related"
+    },
+    {
+      "from": "bg-a0te",
+      "to": "bg-u9vr",
+      "type": "related"
+    },
+    {
+      "from": "bg-sko6",
+      "to": "bg-6p8.5",
+      "type": "related"
+    },
+    {
+      "from": "bg-l1vg",
+      "to": "bg-vtx.10",
+      "type": "related"
+    },
+    {
+      "from": "bg-neo",
+      "to": "bg-ibkt",
+      "type": "blocks"
+    },
+    {
+      "from": "bg-6p8.6",
+      "to": "bg-xai",
+      "type": "blocks"
+    },
+    {
+      "from": "bg-fal.4",
+      "to": "bg-e77",
+      "type": "blocks"
+    },
+    {
+      "from": "bg-fal.3",
+      "to": "bg-ajf",
+      "type": "blocks"
+    },
+    {
+      "from": "bg-hcpr",
+      "to": "bg-ddd",
+      "type": "blocks"
+    },
+    {
+      "from": "bg-b44",
+      "to": "bg-g0d",
+      "type": "blocks"
+    },
+    {
+      "from": "bg-e77",
+      "to": "bg-vtx.8",
+      "type": "blocks"
+    },
+    {
+      "from": "bg-uqa",
+      "to": "bg-neo",
+      "type": "blocks"
+    },
+    {
+      "from": "bg-4zb0",
+      "to": "bg-jzjh",
+      "type": "blocks"
+    },
+    {
+      "from": "bg-a8v2",
+      "to": "bg-fal.11",
+      "type": "blocks"
+    },
+    {
+      "from": "bg-79ig",
+      "to": "bg-4zb0",
+      "type": "blocks"
+    },
+    {
+      "from": "bg-3ob",
+      "to": "bg-ibkt",
+      "type": "blocks"
+    },
+    {
+      "from": "bg-1ni",
+      "to": "bg-s7x",
+      "type": "blocks"
+    }
+  ]
+}

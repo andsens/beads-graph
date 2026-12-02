@@ -21,8 +21,8 @@ issue tracker (br) ── core ──HTTP──▶ view ◀──postMessage─�
 
 What the core serves at `GET /api/graph` and `GET /api/archive`, and what `beads-graph dump` prints (`dump` lists
 archived issues too). Schema:
-[`graph.schema.json`](graph.schema.json). A real snapshot for tests and development:
-[`fixtures/graph.json`](fixtures/graph.json) (167 nodes, 132 edges, taken 2026-11-28).
+[`graph.schema.json`](graph.schema.json). A sample graph for tests and development:
+[`fixtures/graph.json`](fixtures/graph.json) (167 nodes, 132 edges, invented sample data).
 
 ```json
 {
