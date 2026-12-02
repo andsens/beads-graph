@@ -1,4 +1,4 @@
-// Boxes keep their true size at every zoom; only the content simplifies (aim-fal.25). Run: node --test test/
+// Boxes keep their true size at every zoom; only the content simplifies (bg-fal.25). Run: node --test test/
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { boxAt, boxPlain, boxTextShows } from "../src/boxes.ts";

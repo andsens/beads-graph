@@ -30,7 +30,7 @@ export interface PermissionLike {
 }
 
 /**
- * What a pending permission asks, as plain text (aim-fal.36): the questions of a question prompt
+ * What a pending permission asks, as plain text: the questions of a question prompt
  * (`input.questions[].question`, as Claude's AskUserQuestion sends them, or `input.question`),
  * else its title and description, as Paseo's own notification builds them (without a title: the tool and its
  * command, path, URL or pattern), else its tool name.
@@ -91,7 +91,7 @@ function promptQuestions(p: PermissionLike): Prompt["questions"] {
 }
 
 /**
- * A pending permission as an answerable prompt (aim-fal.53), or null without a request ID to
+ * A pending permission as an answerable prompt, or null without a request ID to
  * answer it by. Paseo's kind `mode` maps to `other`.
  */
 export function toPrompt(p: PermissionLike): Prompt | null {
@@ -178,7 +178,7 @@ export function toSession(agent: AgentLike, where: string): Session | null {
     where,
     updatedAt: agent.updatedAt,
   };
-  // What the node card shows (aim-fal.36): the questions of a waiting session, the error of a failed one.
+  // What the node card shows: the questions of a waiting session, the error of a failed one.
   if (state === "waiting") {
     const questions = agent.pendingPermissions.flatMap(permissionTexts);
     if (questions.length) session.questions = questions;

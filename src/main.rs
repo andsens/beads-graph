@@ -79,7 +79,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
         } => {
             let tracker = BrTracker::open(Options {
                 db,
-                // The writes the user makes by hand in the view carry the user (aim-fal.75)
+                // The writes the user makes by hand in the view carry the user
                 user_actor: std::env::var("USER").ok(),
                 ..Options::default()
             })?;

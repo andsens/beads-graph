@@ -22,9 +22,9 @@ describe("OpenGraphs", () => {
     graphs.add(beside);
     graphs.add(hidden).used();
     const reveal = vi.fn();
-    const outcome = graphs.fly("aim-fal.5", reveal);
+    const outcome = graphs.fly("bg-fal.5", reveal);
     expect(outcome).toEqual({ kind: "flew", target: beside });
-    expect(beside.focus).toHaveBeenCalledWith("aim-fal.5");
+    expect(beside.focus).toHaveBeenCalledWith("bg-fal.5");
     expect(hidden.focus).not.toHaveBeenCalled();
     expect(reveal).not.toHaveBeenCalled();
   });

@@ -41,7 +41,7 @@ pub struct Position {
     pub auto: bool,
 }
 
-/// A bend point of an edge route (aim-fal.23), in layout units
+/// A bend point of an edge route, in layout units
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Waypoint {
     pub x: f64,
@@ -64,7 +64,7 @@ pub fn route_key(from: &str, to: &str) -> String {
 pub struct Layout {
     #[serde(default)]
     pub positions: BTreeMap<String, Position>,
-    /// Edge routes (aim-fal.23): [`route_key`] to the waypoints between the two ends, in order from `from`. An edge
+    /// Edge routes: [`route_key`] to the waypoints between the two ends, in order from `from`. An edge
     /// without one is drawn straight. Routes of edges that left the graph stay, and nobody reads them.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub routes: BTreeMap<String, Vec<Waypoint>>,
@@ -113,7 +113,7 @@ impl LayoutChange {
 }
 
 impl Layout {
-    /// Applies `change` and answers what changed, with what follows from it for the routes (aim-fal.23, decided
+    /// Applies `change` and answers what changed, with what follows from it for the routes (decided
     /// 2026-11-29): a route whose ends both move by the same offset moves along; one whose end moves on its own,
     /// or is dropped, is dropped. Routes the change names are set as given, after that.
     pub fn apply(&mut self, change: &LayoutChange) -> LayoutChange {
@@ -175,7 +175,7 @@ impl Layout {
     }
 }
 
-/// A section of the layout (aim-fal.44): nodes a placer laid out together by one scheme. The view draws a frame
+/// A section of the layout: nodes a placer laid out together by one scheme. The view draws a frame
 /// around them with the label at its top edge.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Section {
@@ -194,7 +194,7 @@ pub struct Sections {
     pub sections: Vec<Section>,
 }
 
-/// The project icons (aim-fal.46): root ID to its SVG, as the icons file holds them
+/// The project icons: root ID to its SVG, as the icons file holds them
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Icons {
     #[serde(default)]
@@ -229,7 +229,7 @@ impl Camera {
     }
 }
 
-/// The files that describe one graph (aim-fal.62): layout, icons, placement mode and sections. They live in the
+/// The files that describe one graph: layout, icons, placement mode and sections. They live in the
 /// repository beside the br store (`.beads/graph/`), so they travel with the issues between machines; the cameras
 /// stay on the machine, under `$XDG_STATE_HOME`. Not the tracker's data: the tracker never sees them.
 #[derive(Debug)]
@@ -244,7 +244,7 @@ pub struct LayoutStore {
     /// The modification time of each graph file as the core last wrote or saw it, so [`changed`](Self::changed)
     /// tells a change from outside (a commit pulled from another machine) from the core's own writes
     seen: std::sync::Mutex<BTreeMap<GraphFile, Option<std::time::SystemTime>>>,
-    /// The last content of each file (graph files and cameras) that parsed, as read or written (aim-fal.68): what
+    /// The last content of each file (graph files and cameras) that parsed, as read or written: what
     /// the core serves and builds on while the file on disk is empty or broken
     good: std::sync::Mutex<BTreeMap<PathBuf, Vec<u8>>>,
     /// The file and modification time of the last broken read reported, so a broken file is logged once and not on
@@ -274,7 +274,7 @@ impl GraphFile {
         }
     }
 
-    /// The suffix of the file before aim-fal.62, after the encoded path under `$XDG_STATE_HOME/beads-graph/`
+    /// The suffix of the file from before the graph files moved into the repository, after the encoded path under `$XDG_STATE_HOME/beads-graph/`
     fn old_suffix(self) -> &'static str {
         match self {
             Self::Layout => ".json",
@@ -304,7 +304,7 @@ impl LayoutStore {
     /// The store for the br workspace whose store is `beads_dir`: the graph files in `<beads_dir>/graph/`, the
     /// cameras under `$XDG_STATE_HOME/beads-graph/` (default `~/.local/state/beads-graph/`) in a file named by the
     /// canonical path of `beads_dir` with `%` and `/` percent-encoded, `<name>.cameras.json`. Moves the graph files
-    /// of before aim-fal.62 over once (see [`migrate`](Self::migrate)).
+    /// from before the move over once (see [`migrate`](Self::migrate)).
     pub fn for_workspace(beads_dir: &Path) -> Result<Self> {
         Ok(Self::open(beads_dir, &state_home()?.join("beads-graph")))
     }
@@ -331,9 +331,9 @@ impl LayoutStore {
         store
     }
 
-    /// Repairs each graph file that exists but is empty or doesn't parse (a crash before its data reached the disk,
-    /// aim-fal.68) from the newest good copy: the newest version committed to git that parses, else the backup of
-    /// before aim-fal.62 (`<old>.json`, …). Says so on stderr either way. A file with no good copy anywhere stays as
+    /// Repairs each graph file that exists but is empty or doesn't parse (a crash before its data reached the disk)
+    /// from the newest good copy: the newest version committed to git that parses, else the backup of
+    /// from before the move (`<old>.json`, …). Says so on stderr either way. A file with no good copy anywhere stays as
     /// it is: reading it fails, and nothing writes over it but a whole new layout (`PUT /api/layout`).
     fn recover(&self, old: &Path) {
         // temporary files a crash left behind (see `write_temp`); a minute old, so not another core's write
@@ -395,7 +395,7 @@ impl LayoutStore {
         }
     }
 
-    /// Copies each graph file from where the core kept it before aim-fal.62 (`<old>.json`, `<old>.icons.json`, …)
+    /// Copies each graph file from where the core kept it before the graph files moved into the repository (`<old>.json`, `<old>.icons.json`, …)
     /// into the graph directory, where that file is missing there and the old one exists, written stably. The old
     /// files stay as a backup. A file that won't copy is reported and left.
     fn migrate(&self, old: &Path) {
@@ -451,7 +451,7 @@ impl LayoutStore {
         self.read_guarded(&self.file(file)).await
     }
 
-    /// Reads `path`, a missing file as the default (aim-fal.68). A file that is empty or doesn't parse, or one gone
+    /// Reads `path`, a missing file as the default. A file that is empty or doesn't parse, or one gone
     /// after the core had it, never replaces what the core had: the last content that parsed stands in, and the
     /// broken file is reported loudly once. Only with nothing good to stand in is it an error.
     async fn read_guarded<V: Default + serde::de::DeserializeOwned>(
@@ -519,7 +519,7 @@ impl LayoutStore {
 
     /// The graph files that changed since the store was made or the last call, by other hands than the core's (a
     /// commit pulled into the repository, an edit). A changed file that is empty or doesn't parse (half written)
-    /// doesn't count until a read of it parses (aim-fal.68): asked again, it is looked at again.
+    /// doesn't count until a read of it parses: asked again, it is looked at again.
     pub fn changed(&self) -> Vec<GraphFile> {
         let mut seen = self.seen.lock().unwrap();
         GraphFile::ALL
@@ -612,7 +612,7 @@ impl LayoutStore {
         Ok(sections)
     }
 
-    /// The project icons of this graph (aim-fal.46), `icons.json` in the graph directory
+    /// The project icons of this graph, `icons.json` in the graph directory
     pub fn icons_path(&self) -> PathBuf {
         self.file(GraphFile::Icons)
     }
@@ -680,7 +680,7 @@ impl LayoutStore {
     }
 
     /// The cameras; a broken file stands in with the last good copy, and with none (broken at the start) is no cameras:
-    /// views start at their default camera, which is all a camera is worth (aim-fal.68)
+    /// views start at their default camera, which is all a camera is worth
     async fn read_cameras(&self) -> Result<BTreeMap<String, Camera>> {
         Ok(self.read_guarded(&self.cameras).await.unwrap_or_default())
     }
@@ -716,7 +716,7 @@ struct PlacementMode {
     auto: bool,
 }
 
-/// JSON for a file in git (aim-fal.62): keys sorted, the top two levels spread one entry per line, everything deeper
+/// JSON for a file in git: keys sorted, the top two levels spread one entry per line, everything deeper
 /// on the line of its entry, and a newline at the end. A moved node or a new icon changes one line, and changes to
 /// different entries rarely meet in a merge.
 pub fn stable_json(value: &impl Serialize) -> Result<Vec<u8>> {
@@ -784,7 +784,7 @@ pub fn stable_json(value: &impl Serialize) -> Result<Vec<u8>> {
 }
 
 /// Writes to a temporary file beside `path` and renames it over `path`, so a reader never sees half a file, and a
-/// crash at any point leaves either the old file or the new one, whole (aim-fal.68)
+/// crash at any point leaves either the old file or the new one, whole
 async fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let (path, bytes) = (path.to_path_buf(), bytes.to_vec());
     tokio::task::spawn_blocking(move || write_atomic_sync(&path, &bytes)).await?
@@ -889,11 +889,11 @@ pub(crate) struct AppState<T> {
     /// Dev mode: where the marker tool's notes go
     feedback_parent: Option<String>,
     /// What agents highlight for the user (`graph_highlight`), by number, oldest first, each until it runs out or is
-    /// dropped: in memory only, for views that open after the event. An agent may have several (aim-fal.47).
+    /// dropped: in memory only, for views that open after the event. An agent may have several.
     /// A highlight holds until a view reports the user active (`POST /api/highlights/countdown`); only then it counts
-    /// down (aim-fal.47: "It should. Mousing over the log should pause the countdown")
+    /// down ("It should. Mousing over the log should pause the countdown")
     highlights: std::sync::Mutex<Highlights>,
-    /// The scope locks of the jobs that write the layout (aim-fal.73, crate::locks): in memory only
+    /// The scope locks of the jobs that write the layout (crate::locks): in memory only
     pub(crate) locks: std::sync::Mutex<crate::locks::Locks>,
     /// Wakes the loop that sends `event: locks`: a lock changed, or the layout or graph did while locks hold
     locks_dirty: Arc<Notify>,
@@ -951,7 +951,7 @@ pub struct Timing {
     pub quiet: Duration,
     pub max_wait: Duration,
     pub repeat: Duration,
-    /// How long a scope lock holds without a renewal (aim-fal.73)
+    /// How long a scope lock holds without a renewal
     pub lease: Duration,
 }
 
@@ -1098,7 +1098,7 @@ where
 /// How often the core looks at the graph files for changes from outside, as br's watcher looks at issues.jsonl
 const GRAPH_FILES_POLL: Duration = Duration::from_secs(1);
 
-/// Watches the graph files in the repository (aim-fal.62) for changes the core didn't write, such as a commit from
+/// Watches the graph files in the repository for changes the core didn't write, such as a commit from
 /// another machine that the commit unit pulled, and tells the clients to fetch what changed whole. The core reads
 /// the files on every request, so nothing else needs reloading. Ends once the router is gone.
 async fn graph_files_loop<T>(state: std::sync::Weak<AppState<T>>) {
@@ -1454,8 +1454,8 @@ impl<T> AppState<T> {
     }
 
     /// Merges `change` into the stored layout like [`patch_layout`](Self::patch_layout), and pushes the neighbours
-    /// of every project whose base it changed out of the way, in the same write (aim-fal.46, crate::bases::push).
-    /// Routes it leaves running through a node or base go too (aim-fal.84, crate::placement::stale_routes).
+    /// of every project whose base it changed out of the way, in the same write (crate::bases::push).
+    /// Routes it leaves running through a node or base go too (crate::placement::stale_routes).
     /// Answers the layout after it, the change with what followed from it (the pushes among it), and what moved.
     pub(crate) async fn patch_layout_pushing(
         &self,
@@ -1474,7 +1474,7 @@ impl<T> AppState<T> {
                 for (id, pos) in moves {
                     all.positions.entry(id).or_insert(Some(pos));
                 }
-                // routes the write leaves running through nodes or bases go too, named in `unrouted` (aim-fal.84)
+                // routes the write leaves running through nodes or bases go too, named in `unrouted`
                 let mut written = before.clone();
                 written.apply(&all);
                 for key in crate::placement::stale_routes(shape, before, &written, &all.routes) {
@@ -1756,7 +1756,7 @@ async fn events<T>(State(s): State<Arc<AppState<T>>>) -> Response {
 }
 
 /// br blocks (and runs on a big-stack thread of its own inside): keep it off the async workers
-/// The graph without its archived issues (aim-fal.83.1): what everything but the archive works on.
+/// The graph without its archived issues: what everything but the archive works on.
 pub(crate) async fn read_graph<T>(tracker: &T) -> Result<Graph>
 where
     T: Tracker + Clone + Send + Sync + 'static,
@@ -1830,7 +1830,7 @@ async fn get_sections<T>(State(s): State<Arc<AppState<T>>>) -> Result<Json<Secti
     Ok(Json(s.layout.sections().await?))
 }
 
-/// `GET /api/bases`: the project bases as the layout has them now (aim-fal.46)
+/// `GET /api/bases`: the project bases as the layout has them now
 async fn get_bases<T>(
     State(s): State<Arc<AppState<T>>>,
 ) -> Result<Json<serde_json::Value>, ApiError>
@@ -1848,7 +1848,7 @@ where
     Ok(Json(serde_json::json!({ "bases": bases })))
 }
 
-/// `GET /api/icons`: the stored project icons, and the projects without one, in graph order (aim-fal.46)
+/// `GET /api/icons`: the stored project icons, and the projects without one, in graph order
 async fn get_icons<T>(
     State(s): State<Arc<AppState<T>>>,
 ) -> Result<Json<serde_json::Value>, ApiError>
@@ -1878,7 +1878,7 @@ struct CountdownBody {
 }
 
 /// The user is active on a view (`run: true`): held highlights count down; or points at its log (`run: false`):
-/// they hold (aim-fal.47)
+/// they hold
 async fn post_countdown<T>(
     State(s): State<Arc<AppState<T>>>,
     Json(b): Json<CountdownBody>,
@@ -1887,13 +1887,13 @@ async fn post_countdown<T>(
     StatusCode::NO_CONTENT
 }
 
-/// Drops every highlight, for every view (the log's "Clear all", aim-fal.47)
+/// Drops every highlight, for every view (the log's "Clear all")
 async fn delete_highlights<T>(State(s): State<Arc<AppState<T>>>) -> StatusCode {
     s.clear_highlights(Clear::All);
     StatusCode::NO_CONTENT
 }
 
-/// Drops one highlight, for every view (an "x" in the log, aim-fal.47); 404 when it no longer shows
+/// Drops one highlight, for every view (an "x" in the log); 404 when it no longer shows
 async fn delete_highlight<T>(
     State(s): State<Arc<AppState<T>>>,
     axum::extract::Path(id): axum::extract::Path<String>,
@@ -2124,7 +2124,7 @@ struct DecisionAnswer {
     text: String,
 }
 
-/// Answers an open decision (contract section 2, aim-fal.53): the text goes on the issue as a comment and
+/// Answers an open decision (contract section 2): the text goes on the issue as a comment and
 /// the `open-decision` label comes off, both through the tracker. 409 for an issue that isn't an open decision.
 async fn post_decision_answer<T>(
     State(s): State<Arc<AppState<T>>>,
@@ -2173,7 +2173,7 @@ struct Closing {
     reason: String,
 }
 
-/// Runs a write the user makes by hand (aim-fal.75) after the issue was found: `204` when the tracker took it, `409`
+/// Runs a write the user makes by hand after the issue was found: `204` when the tracker took it, `409`
 /// with the tracker's own words when it refused (a policy, a blocker, a closed issue, a title too long for br).
 async fn user_write<T>(
     s: &AppState<T>,
@@ -2196,7 +2196,7 @@ where
     }
 }
 
-/// Renames an issue through the tracker, as the user (contract section 2, aim-fal.75).
+/// Renames an issue through the tracker, as the user (contract section 2).
 async fn post_title<T>(
     State(s): State<Arc<AppState<T>>>,
     Json(b): Json<NewTitle>,
@@ -2211,7 +2211,7 @@ where
     user_write(&s, &id, move |t| t.set_title(&b.id, &b.title)).await
 }
 
-/// What the user may do with an issue's state now (contract section 2, aim-fal.75).
+/// What the user may do with an issue's state now (contract section 2).
 async fn get_status_options<T>(
     State(s): State<Arc<AppState<T>>>,
     Query(q): Query<CommentsQuery>,
@@ -2232,7 +2232,7 @@ where
     Ok(Json(options).into_response())
 }
 
-/// Changes a status through the tracker, as the user; closing and reopening have their own (aim-fal.75).
+/// Changes a status through the tracker, as the user; closing and reopening have their own.
 async fn post_status<T>(
     State(s): State<Arc<AppState<T>>>,
     Json(b): Json<NewStatus>,
@@ -2247,7 +2247,7 @@ where
     user_write(&s, &id, move |t| t.set_status(&b.id, b.status.trim())).await
 }
 
-/// Closes through the tracker's close, its gates included, as the user, with the reason it needs (aim-fal.75).
+/// Closes through the tracker's close, its gates included, as the user, with the reason it needs.
 async fn post_close<T>(
     State(s): State<Arc<AppState<T>>>,
     Json(b): Json<Closing>,
@@ -2262,7 +2262,7 @@ where
     user_write(&s, &id, move |t| t.close(&b.id, b.reason.trim())).await
 }
 
-/// Opens a closed issue again through the tracker, as the user; the reason is optional (aim-fal.75).
+/// Opens a closed issue again through the tracker, as the user; the reason is optional.
 async fn post_reopen<T>(
     State(s): State<Arc<AppState<T>>>,
     Json(b): Json<Closing>,
@@ -2274,7 +2274,7 @@ where
     user_write(&s, &id, move |t| t.reopen(&b.id, &b.reason)).await
 }
 
-/// The archived issues and the edges between them (contract section 2, aim-fal.83.1), as graph JSON.
+/// The archived issues and the edges between them (contract section 2), as graph JSON.
 async fn get_archive<T>(State(s): State<Arc<AppState<T>>>) -> Result<Json<Graph>, ApiError>
 where
     T: Tracker + Clone + Send + Sync + 'static,
@@ -2306,7 +2306,7 @@ pub(crate) struct Archived {
     pub(crate) open: Vec<String>,
 }
 
-/// Archives an issue with its whole subtree, or brings it back (contract section 2, aim-fal.83.1), as the user.
+/// Archives an issue with its whole subtree, or brings it back (contract section 2), as the user.
 async fn post_archive<T>(
     State(s): State<Arc<AppState<T>>>,
     Json(b): Json<Archiving>,
@@ -2333,7 +2333,7 @@ impl<T> AppState<T>
 where
     T: Tracker + Clone + Send + Sync + 'static,
 {
-    /// Archives `id` with its whole subtree, or brings it back (aim-fal.83.1): the `archived` label on every issue of
+    /// Archives `id` with its whole subtree, or brings it back: the `archived` label on every issue of
     /// the subtree, or off it, as the user when `by_user`, else as the configured actor (the auto-archive agent).
     /// Archived issues keep their stored positions; bringing them back drops those first, so the core places the
     /// subtree again beside its parent like new issues and announces it to a placer. With `dry_run` it only answers.

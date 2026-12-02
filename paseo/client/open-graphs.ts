@@ -1,6 +1,6 @@
 /**
  * The graph views mounted in this window, so a chat link can fly one that is already open instead of
- * opening the screen (aim-fal.5). Plugin client code runs once per app window, so this registry only
+ * opening the screen. Plugin client code runs once per app window, so this registry only
  * ever holds the views of the window the link was clicked in.
  */
 
@@ -109,7 +109,7 @@ export interface ShowNodeHandlers {
 }
 
 /**
- * Shows a node on the graph, the way a chat link does (aim-fal.5): flies the graph already open in
+ * Shows a node on the graph, the way a chat link does: flies the graph already open in
  * this window to it, revealing a panel that is off screen, else opens the graph screen on it. Either
  * way the node's side panel opens on arrival (the view's fly-to and deep link both open it).
  */

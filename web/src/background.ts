@@ -1,4 +1,4 @@
-// The background texture (aim-fal.30): a faint dot grid in layout space, so it moves with pan and zoom and keeps
+// The background texture: a faint dot grid in layout space, so it moves with pan and zoom and keeps
 // you oriented, on an element under the transparent canvas. Two levels, a fine grid and a coarse one at RATIO times
 // its spacing: the fine dots fade in as their spacing on screen grows from MIN to 2 * MIN pixels and grow towards
 // the coarse size, and where they would get denser than MIN the coarse level becomes the fine one, so the dots

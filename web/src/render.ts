@@ -26,27 +26,27 @@ export interface RenderState {
   /** The everything scope is showing. */
   everything?: boolean;
   /** The camera is moving: the blobs may reuse their last raster; a full frame follows when it stops. Edges keep
-   *  their dashes while moving (aim-fal.58: "When panning, dashed lines become solid, that seems wrong"). */
+   *  their dashes while moving ("When panning, dashed lines become solid, that seems wrong"). */
   moving?: boolean;
-  /** Where placers look (aim-fal.34). */
+  /** Where placers look. */
   attention?: Attention;
-  /** Rings that no longer pulse, by quietKey or decisionKey: their node's card or panel was opened (aim-fal.36). */
+  /** Rings that no longer pulse, by quietKey or decisionKey: their node's card or panel was opened. */
   quiet?: (key: string) => boolean;
-  /** The node whose band on the canvas edge is under the pointer: a click flies there (aim-fal.50). */
+  /** The node whose band on the canvas edge is under the pointer: a click flies there. */
   hoveredBand?: string;
   /** The placer frame (`p:<agent>`) whose band on the canvas edge is under the pointer: a click flies there. */
   hoveredFrame?: string;
-  /** The edge end under the pointer (aim-fal.51): its knob at `node` grows and names `far`, where a click flies. */
+  /** The edge end under the pointer: its knob at `node` grows and names `far`, where a click flies. */
   hoveredEnd?: { node: string; far: string };
-  /** Every node casts a small shadow, running and waiting ones deeper (aim-fal.57); `?elevation=0` turns it off. */
+  /** Every node casts a small shadow, running and waiting ones deeper; `?elevation=0` turns it off. */
   elevation?: boolean;
-  /** Edges break where one crosses under another or under a box (aim-fal.58); `?crossings=0` turns it off. */
+  /** Edges break where one crosses under another or under a box; `?crossings=0` turns it off. */
   crossings?: boolean;
   /** Related edges at rest too (`?related=selected` for only at the focused node). */
   relatedAll?: boolean;
-  /** Related edges dip under the plane in an arch (aim-fal.76); `?arch=0` draws them flat on the surface. */
+  /** Related edges dip under the plane in an arch; `?arch=0` draws them flat on the surface. */
   arch?: boolean;
-  /** Blocks edges arch up over the plane (aim-fal.85); `?lift=0` draws them flat on the surface. */
+  /** Blocks edges arch up over the plane; `?lift=0` draws them flat on the surface. */
   lift?: boolean;
 }
 
@@ -85,7 +85,7 @@ export function worldHalfSize(m: ModelNode): { hw: number; hh: number } {
   return { hw: b.hw / k, hh: b.hh / k };
 }
 
-/** The box of a work node (aim-fal.25); none for a decision, which is a diamond. */
+/** The box of a work node; none for a decision, which is a diamond. */
 export function screenBox(m: ModelNode, cam: Camera): Box | undefined {
   return isBox(m) ? boxAt(m, cam.k) : undefined;
 }
@@ -106,7 +106,7 @@ export function outlinePath(ctx: CanvasRenderingContext2D, c: Point, r: number, 
   }
 }
 
-/** How far a status ring sits outside a box, in CSS pixels (tighter since aim-fal.25), and the selection
+/** How far a status ring sits outside a box, in CSS pixels (tighter than it was), and the selection
  *  outline outside that. */
 const BOX_RING = 3;
 const BOX_SELECTION = 6;
@@ -150,7 +150,7 @@ export function baseTitleAt(sx: number, sy: number): string | undefined {
   return undefined;
 }
 
-/** Where the card of a project root goes beside (aim-fal.46; next to the text): the title on its base's top edge as drawn in the last frame, on screen; where the base had no room for
+/** Where the card of a project root goes beside (next to the text): the title on its base's top edge as drawn in the last frame, on screen; where the base had no room for
  *  its title, the top-most point of its outline. None for a root that isn't drawn as a base. */
 export function baseTitleBox(scene: Scene, cam: Camera, id: string): { x0: number; y0: number; x1: number; y1: number } | undefined {
   if (!scene.baseIds.has(id)) return undefined;
@@ -164,12 +164,12 @@ export function baseTitleBox(scene: Scene, cam: Camera, id: string): { x0: numbe
   return { x0: s.x - 3, y0: s.y - 9, x1: s.x + 3, y1: s.y + 9 };
 }
 
-/** Whether `root` is a project root and `m` a node on its base (aim-fal.46): an edge between them isn't drawn. */
+/** Whether `root` is a project root and `m` a node on its base: an edge between them isn't drawn. */
 function onOwnBase(scene: Scene, root: string, m: ModelNode): boolean {
   return scene.baseIds.has(root) && m.root === root && m.node.id !== root;
 }
 
-/** An edge as drawn while ideas are collapsed (aim-fal.55): each end on a collapsed idea moved to the idea's node;
+/** An edge as drawn while ideas are collapsed: each end on a collapsed idea moved to the idea's node;
  *  none when both ends are on the same one. The edge itself when neither end is. */
 function foldEdge<E extends { from: string; to: string; type: string }>(model: { nodes: Map<string, ModelNode> }, e: E): E | undefined {
   const from = model.nodes.get(e.from)?.foldedInto, to = model.nodes.get(e.to)?.foldedInto;
@@ -178,7 +178,7 @@ function foldEdge<E extends { from: string; to: string; type: string }>(model: {
   return f === t ? undefined : { ...e, from: f, to: t };
 }
 
-/** The point of a base outline nearest to `toward`, on screen: where an edge at a project root ends (aim-fal.46). */
+/** The point of a base outline nearest to `toward`, on screen: where an edge at a project root ends. */
 function baseAnchor(scene: Scene, cam: Camera, id: string, toward: Point): Point | undefined {
   const b = scene.bases.find((x) => x.id === id);
   if (!b) return undefined;
@@ -200,13 +200,13 @@ function baseAnchor(scene: Scene, cam: Camera, id: string, toward: Point): Point
  *  zoom (boxPlain). */
 const TINY = 2.6;
 const FADED = 0.3;
-/** Outside the scope (aim-fal.28): there for orientation, out of the way, still visible (aim-fal.36: at
+/** Outside the scope: there for orientation, out of the way, still visible (at
  *  0.12 they could not be seen). */
 const DIM = 0.28;
-/** Edges at the hovered or selected node (aim-fal.37): line width, and the opacity of emphasised tree spokes. */
+/** Edges at the hovered or selected node: line width, and the opacity of emphasised tree spokes. */
 const HOT_WIDTH = 2.2;
 const HOT_SPOKE_ALPHA = 0.75;
-/** How a blocks edge draws at zoom `k` (aim-fal.38): line width and arrowhead [length, half-width] in screen px, and
+/** How a blocks edge draws at zoom `k`: line width and arrowhead [length, half-width] in screen px, and
  *  a factor on its opacity at rest. Anchored at zoom 0.8 (1.3px, an 8 px head); zoomed in, line and head grow with
  *  the zoom, by less than it and up to a cap, so the arrow gains heft without outgrowing the boxes. Zoomed out, the
  *  line thins towards a hairline and fades, and the head shrinks with the zoom (at most a quarter of the width of a
@@ -230,7 +230,7 @@ const ARROW_MIN = 4.5;
 export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, st: RenderState): void {
   const { width, height } = cam;
   // Transparent: the background (colour, dot grid, vignette) is CSS under the canvas, drawn by the compositor
-  // (background.ts, aim-fal.30); a full-canvas fill costs about as much as the rest of a frame at 1300 nodes.
+  // (background.ts); a full-canvas fill costs about as much as the rest of a frame at 1300 nodes.
   ctx.clearRect(0, 0, width, height);
   const model = scene.model;
   if (!model) return blobs.hide();
@@ -251,7 +251,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
 
   ctx.lineWidth = 1;
 
-  // Zoomed out, blobs under everything in place of the rings (aim-fal.36); the rings fade out as the blobs come in.
+  // Zoomed out, blobs under everything in place of the rings; the rings fade out as the blobs come in.
   const mix = blobMix(cam.k);
   const ringMix = 1 - mix;
   if (mix > 0.005) {
@@ -262,18 +262,18 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
       const sess = st.sessions.get(id);
       const ring = nodeRing(m, sess, st.quiet);
       const s = blobState(m, ring?.state);
-      // Out of the scope: a faint blob, never pulsing (aim-fal.36).
+      // Out of the scope: a faint blob, never pulsing.
       if (s >= 0) states.set(id, s | (m.dim ? BLOB_DIM : ring?.moving ? BLOB_MOVING : 0));
     }
     blobs.show(scene, cam, pal, pal === palettes.dark, states, mix, !!st.moving);
   } else blobs.hide();
 
   // Tree spokes: parent to child, faint, one path; those with an end outside the scope dim, in a second one. Spokes
-  // at the hovered or selected node are emphasised (aim-fal.37): the solid edge colour, thicker, in passes of their own.
+  // at the hovered or selected node are emphasised: the solid edge colour, thicker, in passes of their own.
   // Gathered first and stroked after the graph edges are gathered too, so either can break where it passes under the
-  // other (aim-fal.58).
+  // other.
   const spokeGroups: { hot: boolean; dim: boolean; strokes: Stroke[] }[] = [];
-  // A routed edge draws as a curve (aim-fal.82.1), sampled finer on screen the further in the zoom.
+  // A routed edge draws as a curve, sampled finer on screen the further in the zoom.
   const sub = subSteps(cam.k);
   for (const hot of [false, true]) {
     for (const dimPass of [false, true]) {
@@ -307,21 +307,21 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   }
 
   // Graph edges: blocks solid with an arrow towards the dependent (work flows outwards), the rest dashed and only at
-  // the selected or hovered node (aim-fal.22: they carry the least structure and made most of the clutter).
-  // Those at the hovered or selected node are emphasised (aim-fal.37): fully opaque (within their fade or dimming)
+  // the selected or hovered node (they carry the least structure and made most of the clutter).
+  // Those at the hovered or selected node are emphasised: fully opaque (within their fade or dimming)
   // and thicker. Batched into one path per style and opacity.
   const groups = new Map<string, { blocks: boolean; hot: boolean; alpha: number; width: number; lines: Stroke[]; arrows: number[] }>();
-  // Related edges as arches (aim-fal.76), batched by opacity and emphasis, then by depth level and layer.
+  // Related edges as arches, batched by opacity and emphasis, then by depth level and layer.
   archOn = !!st.arch;
   const frame = archFrame(cam);
   const arches = new Map<string, ArchGroup>();
-  // Blocks edges lifted over the plane (aim-fal.85), batched by opacity and emphasis, then by height level.
+  // Blocks edges lifted over the plane, batched by opacity and emphasis, then by height level.
   liftOn = !!st.lift;
   const lifted = new Map<string, LiftGroup>();
   // From the zoom at which box titles read, a lifted edge fades where it passes over a box it doesn't end at
-  // (aim-fal.88), as the boxes show on screen.
+  //, as the boxes show on screen.
   const over = st.lift && boxTextShows(cam.k) ? overGrid(ctx, scene, cam, order, S, width, height, st) : undefined;
-  // An edge at a node on a collapsed idea ends at the idea's node instead (aim-fal.55); one inside it isn't drawn, and
+  // An edge at a node on a collapsed idea ends at the idea's node instead; one inside it isn't drawn, and
   // several between the same two ends are drawn once.
   const folded = new Set<string>();
   for (const edge of model.edges) {
@@ -343,7 +343,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     // Drawn from `to` towards `from`, where the arrow is; the route is stored from `from`.
     const via = scene.routes.get(routeKey(e.from, e.to));
     const pts = polyline(a, via?.map((p) => cam.toScreen(p)).reverse(), b);
-    // An end at a project root ends on the rim of its base, at the point nearest the other end (aim-fal.46).
+    // An end at a project root ends on the rim of its base, at the point nearest the other end.
     const baseTo = scene.baseIds.has(e.to), baseFrom = scene.baseIds.has(e.from);
     // A root whose base hasn't come yet (page load) has nothing to end on: its edges come with the base.
     if ((baseTo && !scene.baseOf(e.to)) || (baseFrom && !scene.baseOf(e.from))) continue;
@@ -356,7 +356,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const lift = st.lift && e.type === "blocks";
     if (lift ? !liftVisible(pts, frame, width, height, M) : via ? !routeVisible(pts, width, height, M) : !segVisible(pts[0]!, pts[pts.length - 1]!)) continue;
     const boxFrom = screenBox(from, cam), boxTo = screenBox(to, cam);
-    // A routed edge ends on a box side where its end segment comes in square to it (aim-fal.25); there it needs no
+    // A routed edge ends on a box side where its end segment comes in square to it; there it needs no
     // cut at the outline.
     let sideA = baseTo, sideB = baseFrom;
     if (via?.length) {
@@ -370,7 +370,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const hot = isFocused(st, e.from) || isFocused(st, e.to);
     const look = blocks ? blocksLook(cam.k, hot) : undefined;
     // At rest a blocks edge draws in its own colour, between the faint parent links and the hovered emphasis, so a
-    // chain and its direction read on a tinted base (aim-fal.38).
+    // chain and its direction read on a tinted base.
     const al = Math.round(Math.min(alpha(e.from), alpha(e.to)) * (hot ? 1 : quiet ? 0.5 : blocks ? 1 : 0.6) * (look?.fade ?? 1) * 20) / 20;
     if (al <= 0) continue;
     // Each end meets its node's outline (box or diamond) along its own segment: towards the first or last bend, or
@@ -384,7 +384,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     const [bx, by] = dir(pts[n - 2]!, pts[n - 1]!);
     const ra = sideA ? 0 : boxTo ? rimAlong(boxTo, ax, ay) : screenRadius(to, cam);
     const rb = sideB ? 0 : boxFrom ? rimAlong(boxFrom, bx, by) : screenRadius(from, cam);
-    // An arrow's tip on the outline (aim-fal.88: the heads were badly drawn), at the outer edge of a border
+    // An arrow's tip on the outline (the heads were badly drawn), at the outer edge of a border
     // stroke up to 2 px wide; other ends stop short of it.
     const arrow = look?.arrow && (via || Math.hypot(b.x - a.x, b.y - a.y) > 14) ? look.arrow : undefined;
     const cutLine = trim(pts, ra, rb + (arrow ? 1 : 2));
@@ -415,7 +415,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     });
     if (head) pushHead(g.arrows, line[line.length - 1]!, head.u, arrow!);
   }
-  // Where edges cross, the lower breaks around the upper; an edge breaks around a box it runs through (aim-fal.58).
+  // Where edges cross, the lower breaks around the upper; an edge breaks around a box it runs through.
   const all = [...spokeGroups.flatMap((g) => g.strokes), ...[...groups.values()].flatMap((g) => g.lines)];
   const cut = st.crossings ? crossingsFor(scene, !!st.arch, !!st.lift).cut(all, (id) => screenShape(model.nodes.get(id), S(id), cam, scene)) : undefined;
   const traceAll = (strokes: Stroke[]) => {
@@ -465,7 +465,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
   ctx.setLineDash([]);
   ctx.globalAlpha = 1;
 
-  // Shadows under every node, deeper under those with a running or waiting session (aim-fal.57), fading out with the
+  // Shadows under every node, deeper under those with a running or waiting session, fading out with the
   // rings as the blobs come in. Under all nodes, so a node casts no shadow over its neighbours' boxes.
   if (st.elevation && ringMix > 0.01) {
     const dpr = window.devicePixelRatio || 1;
@@ -546,7 +546,7 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     }
     ctx.fill();
   }
-  // The rings that stand still (aim-fal.36): finished, and waiting or failed ones whose card was opened.
+  // The rings that stand still: finished, and waiting or failed ones whose card was opened.
   for (const b of shapeRings) {
     ctx.globalAlpha = b.a;
     ctx.strokeStyle = b.color;
@@ -555,13 +555,13 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
     outlinePath(ctx, b.c, b.r, b.box, b.box ? BOX_RING : ringGrow(b.r));
     ctx.stroke();
   }
-  // Zoomed out, the project icons over the nodes (aim-fal.46), coming in with the blobs.
+  // Zoomed out, the project icons over the nodes, coming in with the blobs.
   for (const t of topIcons) {
     ctx.globalAlpha = t.a;
     ctx.drawImage(t.img, t.x, t.y, t.s, t.s);
   }
   ctx.globalAlpha = 1;
-  // The lifted blocks edges over everything on the plane (aim-fal.85): nodes, bases, icons; under labels and knobs.
+  // The lifted blocks edges over everything on the plane: nodes, bases, icons; under labels and knobs.
   drawLifted(ctx, pal, lifted);
 
   drawLabels(ctx, scene, cam, pal, st, scr);
@@ -575,14 +575,14 @@ export function render(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera,
 /** The blob layer and its cache. */
 const blobs = new Blobs(document.getElementById("blobs")!);
 
-/** How far a node lifts by its sessions (aim-fal.57): waiting (it needs you) above running; anything else flat. */
+/** How far a node lifts by its sessions: waiting (it needs you) above running; anything else flat. */
 export function liftOf(list: Session[] | undefined): Lift {
   if (list?.some((s) => s.state === "waiting")) return 2;
   if (list?.some((s) => s.state === "running")) return 1;
   return 0;
 }
 
-/** Which of two crossing edges lies above (aim-fal.58): an emphasised edge (at the hovered or selected node) above
+/** Which of two crossing edges lies above: an emphasised edge (at the hovered or selected node) above
  *  the rest, then one inside the scope above a dim one, then by kind: blocks above parent links above related. Ties
  *  go by edge key (Stroke.key), so the choice is stable. */
 function edgeRank(hot: boolean, dim: boolean, kind: 1 | 2 | 3): number {
@@ -598,7 +598,7 @@ function screenShape(m: ModelNode | undefined, c: Point | undefined, cam: Camera
   return { c, hw: d, hh: d, diamond: true };
 }
 
-/** Related edges as arches (aim-fal.76) this frame: set by render, read by edgeEnds for the knobs. */
+/** Related edges as arches this frame: set by render, read by edgeEnds for the knobs. */
 let archOn = false;
 
 /** Arches with one opacity and emphasis: dashes by depth level, under the bases and above them. */
@@ -693,7 +693,7 @@ function drawArches(ctx: CanvasRenderingContext2D, pal: Palette, arches: Map<str
   ctx.lineWidth = 1;
 }
 
-/** Blocks edges as lifted arches (aim-fal.85) this frame: set by render, read by edgeEnds for the knobs. */
+/** Blocks edges as lifted arches this frame: set by render, read by edgeEnds for the knobs. */
 let liftOn = false;
 
 /** Lifted edges with one opacity and emphasis: runs of the line and of its shadow by height level, and arrow heads. */
@@ -702,7 +702,7 @@ interface LiftGroup {
   alpha: number;
   width: number;
   runs: Point[][][];
-  /** The runs over a box (aim-fal.88), by fade step (0 to FADE_STEPS − 1), then by height level; made when needed. */
+  /** The runs over a box, by fade step (0 to FADE_STEPS − 1), then by height level; made when needed. */
   faint: Point[][][][];
   shadows: Point[][][];
   arrows: number[];
@@ -741,7 +741,7 @@ function gatherLift(
   a: string,
   b: string,
 ): void {
-  // A routed line comes as its curve on the plane already (aim-fal.82.1).
+  // A routed line comes as its curve on the plane already.
   const risen = riseLine(line, frame);
   if (!risen) return;
   // The head along the end of the lifted curve; the line and its shadow stop at its base.
@@ -819,7 +819,7 @@ function drawLiftShadows(ctx: CanvasRenderingContext2D, pal: Palette, lifted: Ma
   ctx.lineJoin = "miter";
 }
 
-/** The layer the lifted edges draw into (aim-fal.88), the size of the canvas; made when first needed. */
+/** The layer the lifted edges draw into, the size of the canvas; made when first needed. */
 let liftLayer: HTMLCanvasElement | undefined;
 
 /** The lifted edges: each height level a little wider and stronger than the one below, then the arrow heads.
@@ -905,7 +905,7 @@ function liftMask(l: CanvasRenderingContext2D, g: LiftGroup): void {
     traceRuns(l, runs);
     l.stroke();
   }
-  // Over a box, fading in steps (aim-fal.88).
+  // Over a box, fading in steps.
   g.faint.forEach((byLevel, step) => {
     const share = overBoxShare(step);
     for (let level = 0; level < RISE_LEVELS; level++) {
@@ -933,7 +933,7 @@ function liftMask(l: CanvasRenderingContext2D, g: LiftGroup): void {
   }
 }
 
-/** How strong a lifted edge shows where it passes over the text of a box (aim-fal.88), as a share of its opacity
+/** How strong a lifted edge shows where it passes over the text of a box, as a share of its opacity
  *  elsewhere. */
 const OVER_BOX = 0.2;
 
@@ -945,7 +945,7 @@ function overBoxShare(step: number): number {
   return OVER_BOX + (1 - OVER_BOX) * f * f * (3 - 2 * f);
 }
 
-/** The boxes on screen this frame that lifted edges fade over (aim-fal.88), each with where its content starts: every
+/** The boxes on screen this frame that lifted edges fade over, each with where its content starts: every
  *  box but project roots (drawn as their bases). Diamonds keep their titles below them, in labels drawn over the edges. */
 function overGrid(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, order: string[], S: (id: string) => Point, width: number, height: number, st: RenderState): ShapeGrid {
   const shapes = new Map<string, Shape>();
@@ -1008,7 +1008,7 @@ const BEND_CLEAR = 2;
 const bendCache: { model?: object; version: number; map: Map<string, Bends>; grid?: ShapeGrid } = { version: -1, map: new Map() };
 
 /** How the routed edge from `from` to `to` (as stored) curves, in the order it draws: from `to`. Each leg swings out
- *  less where the full curve would run into a node its straight leg keeps out of (aim-fal.82.1). Undefined without a
+ *  less where the full curve would run into a node its straight leg keeps out of. Undefined without a
  *  route. */
 function bendsFor(scene: Scene, from: string, to: string): Bends | undefined {
   const key = routeKey(from, to);
@@ -1079,9 +1079,9 @@ function crossingsFor(scene: Scene, arch: boolean, lift: boolean): CrossingIndex
     }
     const from = model.nodes.get(e.from), to = model.nodes.get(e.to);
     if (!from || !to || onOwnBase(scene, e.from, to) || onOwnBase(scene, e.to, from)) continue;
-    // Arches lie under every surface edge and box (aim-fal.76): no gaps for them, none in them.
+    // Arches lie under every surface edge and box: no gaps for them, none in them.
     if (arch && e.type !== "blocks") continue;
-    // Lifted edges lie over every surface edge and box (aim-fal.85): no gaps for them, none in them.
+    // Lifted edges lie over every surface edge and box: no gaps for them, none in them.
     if (lift && e.type === "blocks") continue;
     add(`${e.type}|${routeKey(e.from, e.to)}`, e.from, e.to);
   }
@@ -1128,7 +1128,7 @@ function basePath(ctx: CanvasRenderingContext2D, pts: Point[]): void {
 
 /** Starts a path along the outline of the base of root `id` on screen, grown by `grow` pixels outwards from the
  *  middle of its bounds: what a highlight ring, the arrival pulse and the selection draw on a root drawn as its base
- *  (aim-fal.70). False when the root isn't drawn as a base or its outline hasn't come. */
+ * . False when the root isn't drawn as a base or its outline hasn't come. */
 export function baseOutlinePath(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, id: string, grow = 0): boolean {
   const b = scene.baseOf(id);
   if (!b || b.outline.length < 3) return false;
@@ -1162,7 +1162,7 @@ function baseTop(scene: Scene, id: string): Point | undefined {
   return { x: top[0], y: top[1] };
 }
 
-/** The status of the sessions on a root drawn as its base (aim-fal.70): shown as a dot before its title, never as a
+/** The status of the sessions on a root drawn as its base: shown as a dot before its title, never as a
  *  ring round a box. None without sessions or an open decision; a closed root's own status isn't news. */
 function baseRing(m: ModelNode, list: Session[] | undefined, quiet?: (key: string) => boolean): Ring | undefined {
   if (!list?.length && !m.openDecision) return undefined;
@@ -1178,7 +1178,7 @@ interface OverIcon {
   a: number;
 }
 
-/** The dot before a base title that shows the sessions on its root (aim-fal.70): its radius, and the gap to the text,
+/** The dot before a base title that shows the sessions on its root: its radius, and the gap to the text,
  *  in CSS pixels. */
 const BASE_DOT = 3.5;
 const BASE_DOT_GAP = 5;
@@ -1205,7 +1205,7 @@ interface PlacedTitle extends PendingTitle {
 }
 
 /** How wide a base title may run on one line, past its base, in CSS pixels; a longer one goes onto two lines, each at
- *  most this wide (aim-fal.46: "Sometimes the ellipsis feel a bit overzealous"). Only a title that doesn't
+ *  most this wide ("Sometimes the ellipsis feel a bit overzealous"). Only a title that doesn't
  *  fit two such lines is cut. */
 const BASE_TITLE_MAX = 240;
 /** The line height of a base title on two lines, and the gap a title keeps from the next, in CSS pixels. */
@@ -1286,7 +1286,7 @@ function placeBaseTitles(ctx: CanvasRenderingContext2D, pending: PendingTitle[])
   return placed;
 }
 
-/** Draws a laid-out base title, cut out of the border, with the session dot before its last line (aim-fal.70), and
+/** Draws a laid-out base title, cut out of the border, with the session dot before its last line, and
  *  keeps its box for clicks. */
 function drawBaseTitle(ctx: CanvasRenderingContext2D, t: PlacedTitle, pal: Palette): void {
   const { m, top, dot, lines } = t;
@@ -1320,7 +1320,7 @@ function drawBaseTitle(ctx: CanvasRenderingContext2D, t: PlacedTitle, pal: Palet
   baseTitles.push({ id: t.id, ...t.box });
 }
 
-/** Project bases (aim-fal.46): each root drawn as a smooth shape under its descendants, in a neutral placeholder
+/** Project bases: each root drawn as a smooth shape under its descendants, in a neutral placeholder
  *  fill (the colour is undecided), with the project icon large and translucent over it (dimmer past the outline)
  *  and the title on the top edge. Drawn first, under edges and nodes; a base takes its root's scope (dim out of the scope, faded as context). The
  *  selected or hovered root outlines its base. Returns the icons to draw over the nodes as `mix` (the blobs') rises. */
@@ -1338,7 +1338,7 @@ function drawBases(
   ctx.lineJoin = "round";
   for (const b of scene.bases) {
     const m = model.nodes.get(b.id);
-    // A collapsed idea that isn't open is drawn as its node (aim-fal.55), with the other nodes.
+    // A collapsed idea that isn't open is drawn as its node, with the other nodes.
     if (!m || !scene.baseIds.has(b.id)) continue;
     const pts = b.outline.map(([x, y]) => cam.toScreen({ x, y }));
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -1372,7 +1372,7 @@ function drawBases(
       // As large as fits the base's bounds, centred. Not cut off at the outline ("Have them not be
       // cut off by the area, but outside the area they are somewhat dimmer"): drawn dim whole, then again clipped to
       // the base, by as much as brings the inside up to the full strength over the dim copy.
-      // Zoomed out it moves over the nodes, evenly strong (aim-fal.46: "When zooming out, there is a
+      // Zoomed out it moves over the nodes, evenly strong ("When zooming out, there is a
       // transition from them being in the background to them overlaying the nodes (and the previously mentioned
       // dimness disappearing)"): over the band where the blobs come in, the copy behind fades out and the one on top in.
       const s = Math.min(x1 - x0, y1 - y0) * 0.78;
@@ -1413,7 +1413,7 @@ function drawBases(
   return over;
 }
 
-/** Whether section frames are drawn. Off while they are on hold (aim-fal.44); the code stays to switch back on. */
+/** Whether section frames are drawn. Off while they are on hold; the code stays to switch back on. */
 const SECTION_FRAMES = false;
 
 /** Room a section frame leaves around its nodes, in CSS pixels: to the sides and top, and below for the titles. */
@@ -1421,7 +1421,7 @@ const SECTION_PAD = 14;
 const SECTION_TITLE_ROOM = 16;
 const SECTION_FONT = "600 11px system-ui, sans-serif";
 
-/** Section frames (aim-fal.44): a rounded box around each section's nodes where they are drawn now, so it follows
+/** Section frames: a rounded box around each section's nodes where they are drawn now, so it follows
  *  live layout changes, with the label on its top edge. Drawn first, under edges and nodes. A frame takes the
  *  strongest of its nodes' scope: dim when all of them are out of the scope, faded when all are context. */
 function drawSections(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal: Palette, scr: Map<string, Point>): void {
@@ -1438,7 +1438,7 @@ function drawSections(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, 
       const m = model.nodes.get(id);
       const c = scr.get(id);
       if (!m || !c) continue;
-      // A box (aim-fal.25) holds its title; a circle has it below, in the room the frame leaves at its bottom.
+      // A box holds its title; a circle has it below, in the room the frame leaves at its bottom.
       const box = screenBox(m, cam);
       const r = screenRadius(m, cam);
       const hw = box ? box.hw : r, hh = box ? box.hh : r;
@@ -1505,7 +1505,7 @@ export interface OverlayResult {
   live: boolean;
 }
 
-/** What keeps moving at rest (aim-fal.56): the moving status rings in view and the glow at the canvas edge towards
+/** What keeps moving at rest: the moving status rings in view and the glow at the canvas edge towards
  *  those out of view. Each on a small canvas of its own (sprites.ts). `live` (the camera or the nodes move): each
  *  drawn as it is at `now`; otherwise as a sheet that the compositor plays. Answers whether there are any, and
  *  whether some still wait for their sheets. */
@@ -1514,7 +1514,7 @@ export function renderMoving(sprites: Sprites, scene: Scene, cam: Camera, pal: P
   const model = scene.model;
   if (!model) return sprites.end();
   const inView = (p: Point, pad: number) => p.x >= -pad && p.y >= -pad && p.x <= cam.width + pad && p.y <= cam.height + pad;
-  // Moving rings fade with the still ones as the blobs come in (aim-fal.36); faded out, they cost no frames.
+  // Moving rings fade with the still ones as the blobs come in; faded out, they cost no frames.
   const ringMix = 1 - blobMix(cam.k);
 
   for (const id of ringCandidates(model, st)) {
@@ -1553,7 +1553,7 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
     const outline = (id: string, c: Point, grow: number) => {
       const m = model.nodes.get(id);
       if (!m) return false;
-      // A root drawn as its base: the ring goes round the base (aim-fal.70); none before its outline comes.
+      // A root drawn as its base: the ring goes round the base; none before its outline comes.
       if (scene.baseIds.has(id)) return baseOutlinePath(ctx, scene, cam, id, grow);
       outlinePath(ctx, c, screenRadius(m, cam), screenBox(m, cam), grow);
       return true;
@@ -1577,7 +1577,7 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
     const m = model.nodes.get(st.pulse.id);
     if (t < 1) fast = true;
     if (t >= 0 && t < 1 && p && m && scene.baseIds.has(st.pulse.id)) {
-      // A root drawn as its base (aim-fal.70): the pulse grows out of the base outline, in the selection colour, or
+      // A root drawn as its base: the pulse grows out of the base outline, in the selection colour, or
       // its session's where it has one (the dot before its title).
       const ring = baseRing(m, st.sessions.get(st.pulse.id), st.quiet);
       ctx.strokeStyle = ring ? ringColor(pal, ring.state) : pal.selection;
@@ -1587,7 +1587,7 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
       ctx.globalAlpha = 1;
     } else if (t >= 0 && t < 1 && p && m) {
       const c = cam.toScreen(p);
-      // In the colour and style of the border of the node (aim-fal.50: "unless there's an active outline,
+      // In the colour and style of the border of the node ("unless there's an active outline,
       // the highlighter should use the border color and style of the node. So purple or blue, or dashed white"):
       // its status ring where it has one (dashed while running), else its own border (dashed when deferred).
       const box = screenBox(m, cam);
@@ -1601,7 +1601,7 @@ export function renderOverlay(ctx: CanvasRenderingContext2D, scene: Scene, cam: 
       ctx.lineWidth = 3;
       // The dash keeps its proportions at the width of the pulse.
       if (dash) ctx.setLineDash(dash.map((d) => (d * 3) / width));
-      // It grows out of the selection outline the node has and keeps its shape (aim-fal.50: "should match
+      // It grows out of the selection outline the node has and keeps its shape ("should match
       // whatever border there is already"): a box keeps the corners of that outline, a diamond stays a diamond.
       const from = box ? BOX_SELECTION : 4;
       outlinePath(ctx, c, screenRadius(m, cam), box, from + t * 40, 4 + BOX_SELECTION);
@@ -1647,7 +1647,7 @@ function drawNotes(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pal
   ctx.restore();
 }
 
-/** The status ring of a node (aim-fal.36). Waiting (orange): a session waits for you, or the node is an
+/** The status ring of a node. Waiting (orange): a session waits for you, or the node is an
  *  open decision. Failed (red): a session failed. Running: a session runs. Finished (purple): the issue is closed.
  *  Idle (blue, the ready colour): a session waits for a prompt; a closed issue stays purple. Finished again: a session
  *  on it finished (done). In-progress nodes without a session: none. In that order of precedence. `moving`: running
@@ -1699,7 +1699,7 @@ function ringGrow(r: number): number {
   return r >= 6 ? 5 : Math.max(1.5, Math.min(5, r * 0.6 + 1));
 }
 
-/** The status ring (aim-fal.36). Running: dashes running along the outline. Waiting: a solid ring all round that
+/** The status ring. Running: dashes running along the outline. Waiting: a solid ring all round that
  *  pulses slowly and strongly (stronger than b99db6b had it). Failed: a solid ring that pulses faster. Both
  *  stand still once quiet. */
 function drawActivity(ctx: CanvasRenderingContext2D, c: Point, r: number, box: Box | undefined, ring: Ring, pal: Palette, now: number): void {
@@ -1767,7 +1767,7 @@ function edgePulses(scene: Scene, cam: Camera, st: RenderState): EdgePulse[] {
     const m = model.nodes.get(id);
     const ring = m && nodeRing(m, st.sessions.get(id), st.quiet);
     const p = scene.pos.get(id);
-    // Every moving ring out of view pulses in the band, in its colour (aim-fal.36); a still one is no news.
+    // Every moving ring out of view pulses in the band, in its colour; a still one is no news.
     if (!m || m.dim || m.foldedInto || !ring?.moving || !p) continue;
     // A root drawn as its base: the band points at the title on its top edge, where its sessions show.
     const base = scene.baseIds.has(id);
@@ -1785,7 +1785,7 @@ function edgePulses(scene: Scene, cam: Camera, st: RenderState): EdgePulse[] {
 export const BAND_HIT = 22;
 
 /** The node whose edge band is under screen point (sx, sy), if any: the band whose centre lies nearest along the
- *  edge, within its reach (aim-fal.50). */
+ *  edge, within its reach. */
 export function edgeBandAt(scene: Scene, cam: Camera, st: RenderState, sx: number, sy: number): string | undefined {
   return bandAt(cam, sx, sy, edgePulses(scene, cam, st));
 }
@@ -1793,7 +1793,7 @@ export function edgeBandAt(scene: Scene, cam: Camera, st: RenderState, sx: numbe
 /** How far along the canvas edge either way the band towards a frame out of view reaches. */
 const FRAME_BAND_HALF = 100;
 
-/** The frame (a placer or a highlight) whose band on the canvas edge is under screen point (sx, sy), if any (aim-fal.50): its key and the
+/** The frame (a placer or a highlight) whose band on the canvas edge is under screen point (sx, sy), if any: its key and the
  *  box a click flies to. */
 export function frameBandAt(cam: Camera, st: RenderState, sx: number, sy: number, now: number): { key: string; box: { x0: number; y0: number; x1: number; y1: number } } | undefined {
   if (!st.attention) return undefined;
@@ -1853,7 +1853,7 @@ function drawEdgePulses(sprites: Sprites, cam: Camera, pal: Palette, st: RenderS
 
 /** Where the ray from the canvas centre towards screen point `s` leaves the canvas, as a distance along its
  *  perimeter (clockwise from the top-left corner): it moves smoothly round the corners as the direction turns, and
- *  so does the band (aim-fal.17). */
+ *  so does the band. */
 function perimeterAt(w: number, h: number, s: Point): number {
   const cx = w / 2, cy = h / 2;
   const dx = s.x - cx, dy = s.y - cy;
@@ -1987,8 +1987,8 @@ function nodeLook(m: ModelNode, pal: Palette, decision: boolean): NodeLook {
         [fill, stroke, width] = [pal.doneFill, pal.doneStroke, 1.25];
         break;
       case "active":
-        // A box holds its title: a tint of the colour with a border in it, so the text reads. The breathing halo of
-        // aim-fal.12 is on the overlay.
+        // A box holds its title: a tint of the colour with a border in it, so the text reads. The breathing halo is on
+        // the overlay.
         [fill, stroke] = [tint(pal.active, pal.bg, 0.28), pal.active];
         break;
       case "ready":
@@ -2020,7 +2020,7 @@ function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: numb
       ctx.closePath();
     }
   };
-  // A ring in the background colour first, so nodes that touch or overlap stay apart (aim-fal.19).
+  // A ring in the background colour first, so nodes that touch or overlap stay apart.
   shape(r);
   ctx.strokeStyle = pal.bg;
   ctx.lineWidth = 4;
@@ -2045,7 +2045,7 @@ function drawNode(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, r: numb
   ctx.restore();
 }
 
-/** A collapsed idea's node (aim-fal.55; the icon and colour of its base stand
+/** A collapsed idea's node (the icon and colour of its base stand
  *  for it): a rounded box filled in the base colour and bordered like its base, the project
  *  icon on its left and the root's title beside it, as a box holds its title. Without a colour the neutral base fill, without an icon a dot in
  *  the border colour. */
@@ -2110,8 +2110,8 @@ function tint(hex: string, bg: string, a: number): string {
   return `rgb(${c.map((v, i) => Math.round(v * a + b[i]! * (1 - a))).join(",")})`;
 }
 
-/** The wrapped title inside a box (aim-fal.25), in the colours of a label: muted for done and deferred unless
- *  hovered or selected (aim-fal.39); faded nodes fainter. */
+/** The wrapped title inside a box, in the colours of a label: muted for done and deferred unless
+ *  hovered or selected; faded nodes fainter. */
 function drawBoxTitle(ctx: CanvasRenderingContext2D, m: ModelNode, c: Point, box: Box, pal: Palette, st: RenderState): void {
   const lines = box.lines!;
   const px = box.fontPx!;
@@ -2146,7 +2146,7 @@ export function hasBigLabel(m: ModelNode): boolean {
 
 function labelPriority(m: ModelNode, st: RenderState): number {
   if (m.faded) return 9;
-  // A collapsed idea is done work (aim-fal.55): labelled as a done node is, so finished ideas stay quiet zoomed out.
+  // A collapsed idea is done work: labelled as a done node is, so finished ideas stay quiet zoomed out.
   if (m.collapsed) return 7;
   if (hasBigLabel(m)) return 1;
   if (st.sessions.has(m.node.id) || m.openDecision) return 2;
@@ -2219,7 +2219,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
     // Level of detail: the closer you zoom, the more labels show.
     const focus = isFocused(st, id);
     // Zoomed out past the small-text step, only what is active right now is labelled: a running or waiting session or an
-    // open decision (aim-fal.25: "And why do these node texts suddenly pop up", then "b").
+    // open decision ("And why do these node texts suddenly pop up", then "b").
     // Collapsed ideas keep their labels as before.
     const rank = lowZoom && !m.collapsed ? activeNow(m, st) : undefined;
     const show = focus || (lowZoom && !m.collapsed
@@ -2251,7 +2251,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
     const max = big ? 40 : 32;
     const text = nb?.lines && !nb.small ? "" : m.node.title.length > max ? m.node.title.slice(0, max - 1).trimEnd() + "…" : m.node.title;
     const w = text ? textWidth(ctx, font, text) : 0;
-    // The selected or hovered node gets its ID to the right, as in the session tabs; the title stays put (aim-fal.35).
+    // The selected or hovered node gets its ID to the right, as in the session tabs; the title stays put.
     const suffix = focus ? (text ? ` (${m.node.id})` : m.node.id) : "";
     const sw = suffix ? textWidth(ctx, font, suffix) : 0;
     const row = labelRow(r, big);
@@ -2266,7 +2266,7 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
     });
     ctx.font = font;
     // Done and deferred titles are muted, faded ones fainter; a hovered or selected node's title reads like an active node's
-    // (aim-fal.39; hover only for now, selection waits on a decision).
+    // (hover only for now, selection waits on a decision).
     const muted = !isFocused(st, m.node.id) && (m.visual === "done" || m.visual === "deferred");
     ctx.globalAlpha = (scene.alpha.get(m.node.id) ?? 1) * (muted ? 0.7 : 1) * (m.faded && !focus ? 0.45 : 1);
     ctx.textAlign = "center";
@@ -2287,12 +2287,12 @@ function drawLabels(ctx: CanvasRenderingContext2D, scene: Scene, cam: Camera, pa
   ctx.globalAlpha = 1;
 }
 
-/** The selected or hovered node: the one whose related edges show (aim-fal.22). */
+/** The selected or hovered node: the one whose related edges show. */
 function isFocused(st: { selected?: string; hovered?: string }, id: string): boolean {
   return st.selected === id || st.hovered === id;
 }
 
-// Edge ends (aim-fal.51): at the selected node, a knob on each of its edges where the edge meets it; a
+// Edge ends: at the selected node, a knob on each of its edges where the edge meets it; a
 // click on one flies to the node at the other end of that edge.
 
 /** Knob radius at rest and under the pointer, how far it takes clicks, and how far out along the edge its centre
@@ -2315,7 +2315,7 @@ export interface EdgeEnd {
   uy: number;
 }
 
-/** The nodes that show knobs: the selected one only, so they stay put while the pointer moves to them (aim-fal.51). */
+/** The nodes that show knobs: the selected one only, so they stay put while the pointer moves to them. */
 function knobNodes(st: RenderState): string[] {
   return st.selected ? [st.selected] : [];
 }
@@ -2341,9 +2341,9 @@ export function edgeEnds(scene: Scene, cam: Camera, id: string): EdgeEnd[] {
     if (edge.type === "parent-child") continue;
     const e = foldEdge(model, edge);
     if (!e) continue;
-    // A related edge drawn as an arch (aim-fal.76) leaves along the arch, not along a route.
+    // A related edge drawn as an arch leaves along the arch, not along a route.
     const arch = archOn && e.type !== "blocks";
-    // A lifted blocks edge (aim-fal.85) leaves along its curve.
+    // A lifted blocks edge leaves along its curve.
     const lift = liftOn && e.type === "blocks";
     if (e.from === id && !onOwnBase(scene, e.to, m)) list.push([e.to, routeKey(e.from, e.to), true, arch, lift]);
     else if (e.to === id && !onOwnBase(scene, e.from, m)) list.push([e.from, routeKey(e.from, e.to), false, arch, lift]);
@@ -2362,7 +2362,7 @@ export function edgeEnds(scene: Scene, cam: Camera, id: string): EdgeEnd[] {
     if (lift) {
       // A short way along the lifted curve, within its first leg: the knob sits on the chord to there.
       const pts = [c, ...(via ? (fromHere ? via : [...via].reverse()) : []), fs];
-      // Along the curve the edge draws as (aim-fal.82.1): its bends run from the far end when the route runs from here.
+      // Along the curve the edge draws as: its bends run from the far end when the route runs from here.
       const bd = via?.length ? (fromHere ? bendsFor(scene, id, far) : bendsFor(scene, far, id)) : undefined;
       const line = spline(pts, bd && fromHere ? reversed(bd) : bd);
       let total = 0;

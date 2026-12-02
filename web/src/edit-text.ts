@@ -1,4 +1,4 @@
-// The words of rename and state by hand (aim-fal.75), apart from the DOM so the tests can load them.
+// The words of rename and state by hand, apart from the DOM so the tests can load them.
 
 /** The filing rule's limit on a title. A hint: a longer title is saved all the same. */
 export const TITLE_LIMIT = 40;

@@ -1,4 +1,4 @@
-// The archive (aim-fal.83.1): issues labelled `archived` are left out of the main graph by the core; the archive
+// The archive: issues labelled `archived` are left out of the main graph by the core; the archive
 // search finds them, and picking one shows its archived epic alone, in a clean graph.
 import type { Graph } from "./types";
 

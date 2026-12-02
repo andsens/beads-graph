@@ -3,11 +3,11 @@ import { graphLinkParams, interceptChatLinks, sameView } from "../client/chat-li
 
 describe("graphLinkParams", () => {
   it("takes the view parameters of a loopback link at /", () => {
-    expect(graphLinkParams("http://127.0.0.1:8730/?focus=aim-fal.5")).toEqual({ focus: "aim-fal.5" });
-    expect(graphLinkParams("http://localhost:4000/?scope=idea&id=aim-fal&focus=aim-fal.5&theme=dark")).toEqual({
+    expect(graphLinkParams("http://127.0.0.1:8730/?focus=bg-fal.5")).toEqual({ focus: "bg-fal.5" });
+    expect(graphLinkParams("http://localhost:4000/?scope=idea&id=bg-fal&focus=bg-fal.5&theme=dark")).toEqual({
       scope: "idea",
-      id: "aim-fal",
-      focus: "aim-fal.5",
+      id: "bg-fal",
+      focus: "bg-fal.5",
     });
     expect(graphLinkParams("http://[::1]:4000/?scope=repo&repo=andsens%2Fbeads-graph")).toEqual({
       scope: "repo",
@@ -15,8 +15,8 @@ describe("graphLinkParams", () => {
     });
   });
   it("leaves other links alone", () => {
-    expect(graphLinkParams("https://example.com/?focus=aim-fal.5")).toBeNull();
-    expect(graphLinkParams("http://127.0.0.1:8730/api/graph?focus=aim-fal.5")).toBeNull();
+    expect(graphLinkParams("https://example.com/?focus=bg-fal.5")).toBeNull();
+    expect(graphLinkParams("http://127.0.0.1:8730/api/graph?focus=bg-fal.5")).toBeNull();
     expect(graphLinkParams("http://127.0.0.1:8730/")).toBeNull();
     expect(graphLinkParams("http://127.0.0.1:8730/?focus=%20")).toBeNull();
     expect(graphLinkParams("paseo://h/x/agent/y?focus=a")).toBeNull();
@@ -65,29 +65,29 @@ describe("interceptChatLinks", () => {
 
   it("opens a link to this view in the screen, before the app sees the click", async () => {
     const { handlers } = setup();
-    const event = click("http://127.0.0.1:8730/?focus=aim-fal.5");
+    const event = click("http://127.0.0.1:8730/?focus=bg-fal.5");
     expect(event.preventDefault).toHaveBeenCalled();
     expect(event.stopImmediatePropagation).toHaveBeenCalled();
-    await vi.waitFor(() => expect(handlers.openScreen).toHaveBeenCalledWith({ focus: "aim-fal.5" }));
+    await vi.waitFor(() => expect(handlers.openScreen).toHaveBeenCalledWith({ focus: "bg-fal.5" }));
     expect(handlers.openExternal).not.toHaveBeenCalled();
   });
   it("flies a graph already open instead of opening the screen", async () => {
     const { handlers } = setup("http://127.0.0.1:8730/", true);
-    click("http://127.0.0.1:8730/?scope=idea&id=aim-fal&focus=aim-fal.5");
-    await vi.waitFor(() => expect(handlers.flyOpenGraph).toHaveBeenCalledWith("aim-fal.5"));
+    click("http://127.0.0.1:8730/?scope=idea&id=bg-fal&focus=bg-fal.5");
+    await vi.waitFor(() => expect(handlers.flyOpenGraph).toHaveBeenCalledWith("bg-fal.5"));
     expect(handlers.openScreen).not.toHaveBeenCalled();
     expect(handlers.openExternal).not.toHaveBeenCalled();
   });
   it("opens the screen for a link without focus, even with a graph open", async () => {
     const { handlers } = setup("http://127.0.0.1:8730/", true);
-    click("http://127.0.0.1:8730/?scope=idea&id=aim-fal");
-    await vi.waitFor(() => expect(handlers.openScreen).toHaveBeenCalledWith({ scope: "idea", id: "aim-fal" }));
+    click("http://127.0.0.1:8730/?scope=idea&id=bg-fal");
+    await vi.waitFor(() => expect(handlers.openScreen).toHaveBeenCalledWith({ scope: "idea", id: "bg-fal" }));
     expect(handlers.flyOpenGraph).not.toHaveBeenCalled();
   });
   it("sends a link to another view to the browser", async () => {
     const { handlers } = setup("http://127.0.0.1:4000/");
-    click("http://127.0.0.1:8730/?focus=aim-fal.5");
-    await vi.waitFor(() => expect(handlers.openExternal).toHaveBeenCalledWith("http://127.0.0.1:8730/?focus=aim-fal.5"));
+    click("http://127.0.0.1:8730/?focus=bg-fal.5");
+    await vi.waitFor(() => expect(handlers.openExternal).toHaveBeenCalledWith("http://127.0.0.1:8730/?focus=bg-fal.5"));
     expect(handlers.openScreen).not.toHaveBeenCalled();
     expect(handlers.flyOpenGraph).not.toHaveBeenCalled();
   });

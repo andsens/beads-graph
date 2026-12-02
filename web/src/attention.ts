@@ -1,15 +1,15 @@
-// Where work happens (aim-fal.73): the core holds a lock per job that writes the layout and sends the locks whole with
+// Where work happens: the core holds a lock per job that writes the layout and sends the locks whole with
 // `event: locks`; the overlay draws each as a viewfinder frame round its nodes, with its holder and age ("Placer
-// (aim-fal) is rearranging · 4m"), gliding as its nodes move, fading once it is released, and the log lists it. These
-// replace the frames reconstructed from a placer's layout calls (aim-fal.34, aim-fal.41) and the "placer working"
-// notes (aim-fal.45). Of `event: attention` the overlay keeps the rings on the nodes a call placed or moved.
+// is rearranging · 4m"), gliding as its nodes move, fading once it is released, and the log lists it. These
+// replace the frames reconstructed from a placer's layout calls and the "placer working"
+// notes. Of `event: attention` the overlay keeps the rings on the nodes a call placed or moved.
 //
-// Highlights (aim-fal.45): an agent points the user to part of the graph with `graph_highlight`; the core sends
+// Highlights: an agent points the user to part of the graph with `graph_highlight`; the core sends
 // `event: highlight`, the overlay draws it as a viewfinder frame with the agent's label, until it runs out. Its
-// countdown starts only once the user is active on the graph (aim-fal.47: "no fade out until you move the
+// countdown starts only once the user is active on the graph ("no fade out until you move the
 // mouse"), so one that comes while they are away is still there when they are back; pointing at the log pauses it. An agent
-// may have several at once. A highlight that comes out of view gets an entry in the log at the top (aim-fal.47), and
-// every lock an entry there too (notes.ts). The band towards a frame out of view flies there on a click (aim-fal.50).
+// may have several at once. A highlight that comes out of view gets an entry in the log at the top, and
+// every lock an entry there too (notes.ts). The band towards a frame out of view flies there on a click.
 import type { Camera } from "./camera";
 import type { Point } from "./layout";
 import type { Scene } from "./scene";
@@ -43,7 +43,7 @@ export type HighlightEvent =
     }
   | { clear: string[] };
 
-/** A lock of `GET /api/locks` and `event: locks` (contract section 2, aim-fal.73). */
+/** A lock of `GET /api/locks` and `event: locks` (contract section 2). */
 export interface LockInfo {
   id: string;
   holder: string;
@@ -91,10 +91,10 @@ export interface Target {
   /** Where a click flies; a lock with no placed node has none. */
   box?: Box;
   /** Its box lies wholly out of view, and for a highlight also did when it came: one that came in view never gets an
-   *  entry, also when the user pans away from it (aim-fal.47). */
+   *  entry, also when the user pans away from it. */
   out: boolean;
   /** Who highlights or holds the lock, and what follows ("is highlighting: <label>", "is rearranging"); when it came
-   *  (performance.now()), for the entry's age (aim-fal.71). */
+   *  (performance.now()), for the entry's age. */
   who?: string;
   what?: string;
   label?: string;
@@ -104,7 +104,7 @@ export interface Target {
 interface Highlight {
   agent: string;
   box: Box;
-  /** The box the core sent, padded; `box` is this grown round the bases of the roots it names (aim-fal.70). */
+  /** The box the core sent, padded; `box` is this grown round the bases of the roots it names. */
   core: Box;
   ids: string[];
   label?: string;
@@ -114,7 +114,7 @@ interface Highlight {
   /** When this view got it, and when it starts to fade: unset until the user is active, and while the countdown is
    *  paused. */
   start: number;
-  /** When it came to the core, for its age (aim-fal.71): `start`, less the `age` of a highlight from the list. */
+  /** When it came to the core, for its age: `start`, less the `age` of a highlight from the list. */
   came: number;
   until?: number;
   /** Its box was in view when the view first looked: no log entry, ever. */
@@ -132,7 +132,7 @@ interface Box {
  *  when the lock was taken, and once it was released, when its frame started to fade. */
 interface LockFrame {
   lock: LockInfo;
-  /** The box the core sent, padded; `to` is this grown round the base of the idea it locks (aim-fal.70). */
+  /** The box the core sent, padded; `to` is this grown round the base of the idea it locks. */
   core?: Box;
   from?: Box;
   to?: Box;
@@ -186,7 +186,7 @@ export class Attention {
   /** The highlights, by their ID from the core, oldest first. */
   private highlights = new Map<string, Highlight>();
   private rings = new Map<string, number>();
-  /** The user points at the log: no countdown runs (aim-fal.47: "Mousing over the log should pause the
+  /** The user points at the log: no countdown runs ("Mousing over the log should pause the
    *  countdown"). */
   private paused = false;
 
@@ -194,7 +194,7 @@ export class Attention {
   baseBounds: (id: string) => Box | undefined = () => undefined;
 
   /** A highlight's box grown round the bases of the roots it names: a highlight on a root drawn as its base frames the
-   *  base, not the spot of the root inside it (aim-fal.70). */
+   *  base, not the spot of the root inside it. */
   private grown(core: Box, ids: string[]): Box {
     const b = { ...core };
     for (const id of ids) {
@@ -215,7 +215,7 @@ export class Attention {
   }
 
   /** A layout call: the nodes it placed or moved get a ring. Where it looked no longer gets a frame of its own: the
-   *  frame of the caller's lock shows where it works (aim-fal.73). */
+   *  frame of the caller's lock shows where it works. */
   add(e: AttentionEvent, now: number): void {
     if (e.moving) for (const id of e.ids) this.rings.set(id, now);
   }
@@ -342,7 +342,7 @@ export class Attention {
     return f.ended === undefined ? 1 : Math.max(0, 1 - (now - f.ended) / FADE);
   }
 
-  /** A highlight or a lock shows: its tag tells its age, so the overlay redraws now and then (aim-fal.71). */
+  /** A highlight or a lock shows: its tag tells its age, so the overlay redraws now and then. */
   get highlighting(): boolean {
     return this.highlights.size > 0 || this.locks.size > 0;
   }
@@ -352,7 +352,7 @@ export class Attention {
     return this.locks.size === 0 && this.rings.size === 0 && this.highlights.size === 0;
   }
 
-  /** The frames out of view, whose bands on the canvas edge fly to them on a click (aim-fal.50): lock
+  /** The frames out of view, whose bands on the canvas edge fly to them on a click: lock
    *  frames, keyed `l:<ID>`, and highlights, keyed by their ID; the screen point the band points at, and the box a
    *  click frames. */
   framesOut(cam: Camera, now: number): { key: string; at: Point; box: Box }[] {
@@ -399,7 +399,7 @@ export class Attention {
         offscreen({ x: cx, y: cy }, strength, `l:${id}`);
         continue;
       }
-      // The tag says who works there, on what, and since when (aim-fal.73), as a highlight's tag does (aim-fal.71).
+      // The tag says who works there, on what, and since when, as a highlight's tag does.
       const tag = `${lockWho(f.lock, sessions)} is ${lockVerb(f.lock.job)} \u00B7 ${ageText(now - f.came)}`;
       drawFrame(ctx, cx - hw, cy - hh, 2 * hw, 2 * hh, tag, pal.attention, pal.bg, strength);
     }
@@ -420,12 +420,12 @@ export class Attention {
         offscreen({ x: cx, y: cy }, strength, key);
         continue;
       }
-      // The tag says how long ago it came, too (aim-fal.71: "The age is relevant in the highlight").
+      // The tag says how long ago it came, too ("The age is relevant in the highlight").
       drawFrame(ctx, cx - hw, cy - hh, 2 * hw, 2 * hh, `${highlightText(h, sessions)} \u00B7 ${ageText(now - h.came)}`, pal.attention, pal.bg, strength);
     }
     for (const [id, t] of this.rings) {
       const age = (now - t) / RING;
-      // A ring on a node folded into a collapsed idea (aim-fal.55) goes round the idea's node.
+      // A ring on a node folded into a collapsed idea goes round the idea's node.
       const at = scene.model?.nodes.get(id)?.foldedInto ?? id;
       const p = scene.pos.get(at);
       if (age >= 1 || !p) {
@@ -454,7 +454,7 @@ function offscreen(cam: Camera, b: Box): boolean {
   return z.x < 0 || z.y < 0 || a.x > cam.width || a.y > cam.height;
 }
 
-/** What a highlight says, on its frame and in its log entry (aim-fal.47): "X is highlighting", with the
+/** What a highlight says, on its frame and in its log entry: "X is highlighting", with the
  *  agent's text when it gave one ("An area should be possible too"). */
 function highlightText(h: Highlight, sessions: Session[]): string {
   return h.label ? `${who(h, sessions)} is highlighting: ${h.label}` : `${who(h, sessions)} is highlighting`;
@@ -464,7 +464,7 @@ function who(h: Highlight, sessions: Session[]): string {
   return h.from ?? speaker(h.agent, sessions);
 }
 
-/** How long ago something came, short (aim-fal.71): "just now" for the first minute, then "4m", "2h", "3d". */
+/** How long ago something came, short: "just now" for the first minute, then "4m", "2h", "3d". */
 export function ageText(ms: number): string {
   const m = Math.floor(ms / 60_000);
   if (m < 1) return "just now";
@@ -514,7 +514,7 @@ function lockWho(l: LockInfo, sessions: Session[]): string {
   return l.name ?? speaker(l.holder, sessions);
 }
 
-/** What a lock's job does, after "is" (aim-fal.73: "Placer (aim-0bsd1) is rearranging"). */
+/** What a lock's job does, after "is" ("Placer is rearranging"). */
 export function lockVerb(job: string): string {
   switch (job) {
     case "rearrange":

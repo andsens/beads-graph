@@ -9,8 +9,8 @@ import {
 } from "./protocol";
 
 /**
- * What a reorder carries besides its scope (aim-fal.59): its level and the user's steering, and
- * whether it may change the structure in br first (aim-fal.72).
+ * What a reorder carries besides its scope: its level and the user's steering, and
+ * whether it may change the structure in br first.
  */
 export interface ReorderOptions {
   level?: "all" | "areas";
@@ -24,16 +24,16 @@ export interface HostBridgeOptions {
   /** What this host offers; the view gets these in `hello`, and other requests are ignored. */
   capabilities: readonly Capability[];
   openSession(sessionId: string): void;
-  /** Starts a session on a node, on the model and effort picked in the view (aim-fal.87) when given. */
+  /** Starts a session on a node, on the model and effort picked in the view when given. */
   startSession(nodeId: string, pick?: { model?: string; effort?: string }): Promise<unknown>;
   sendMessage(sessionId: string, text: string): Promise<unknown>;
   /** Starts a placer that reorders the layout of a scope (contract section 4). */
   reorder(scope: string, options?: ReorderOptions): Promise<unknown>;
-  /** Starts an agent that archives finished work in a scope (aim-fal.83.1). */
+  /** Starts an agent that archives finished work in a scope. */
   autoArchive(scope: string): Promise<unknown>;
-  /** Answers a pending question or permission of a session (aim-fal.53). */
+  /** Answers a pending question or permission of a session. */
   answer(answer: Answer): Promise<unknown>;
-  /** Starts an agent that redraws a project icon (aim-fal.60); null when a redraw of it still runs. */
+  /** Starts an agent that redraws a project icon; null when a redraw of it still runs. */
   changeIcon(nodeId: string, text: string): Promise<{ sessionId: string | null }>;
   onError?(error: unknown): void;
 }
@@ -48,7 +48,7 @@ export interface HostBridge {
   /** Flies the view to the node; before the view is ready, on its `ready`. */
   focus(nodeId: string): void;
   theme(mode: ThemeMode): void;
-  /** The models a start can pick from (aim-fal.87); sent now if the view is ready, and on its next `ready`. */
+  /** The models a start can pick from; sent now if the view is ready, and on its next `ready`. */
   setModels(catalog: ModelCatalog): void;
   /** Changes what the host offers; a ready view gets a new `hello`. */
   setCapabilities(capabilities: readonly Capability[]): void;

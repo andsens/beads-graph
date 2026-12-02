@@ -212,7 +212,7 @@ async fn layout_is_stored_across_restarts() {
 }
 
 /// The graph files sit in the repository beside the br store, the cameras in the state of the machine; the files of
-/// before aim-fal.62 move over once (aim-fal.62)
+/// before bg-fal.62 move over once (bg-fal.62)
 #[test]
 fn graph_files_in_the_repo() {
     use std::path::Path;
@@ -319,7 +319,7 @@ fn stable_json_one_entry_per_line() {
 }
 
 /// A graph file changed under the core (a commit pulled from another machine) reaches the views as an event to fetch
-/// it whole; the core reads the new content (aim-fal.62)
+/// it whole; the core reads the new content (bg-fal.62)
 #[tokio::test(flavor = "multi_thread")]
 async fn graph_file_changed_outside() {
     let ws = workspace();
@@ -704,7 +704,7 @@ async fn mcp(app: &Router, method: &str, params: serde_json::Value) -> serde_jso
     v
 }
 
-/// A tool call as the anonymous agent (`placer`), which holds a lock on everything for the writes (aim-fal.73)
+/// A tool call as the anonymous agent (`placer`), which holds a lock on everything for the writes (bg-fal.73)
 async fn tool(app: &Router, name: &str, args: serde_json::Value) -> (bool, serde_json::Value) {
     if WRITES.contains(&name) {
         let (err, r) = raw_tool(
@@ -775,7 +775,7 @@ async fn mcp_handshake() {
             .unwrap()
             .contains("Compact comes first")
     );
-    // compactness first, crossings a minor cost (aim-fal.86)
+    // compactness first, crossings a minor cost (bg-fal.86)
     assert!(
         v["result"]["instructions"]
             .as_str()
@@ -787,16 +787,16 @@ async fn mcp_handshake() {
         v["result"]["instructions"]
             .as_str()
             .unwrap()
-            .contains("(http://<this server's host:port>/?focus=aim-fal.5)")
+            .contains("(http://<this server's host:port>/?focus=bg-fal.5)")
     );
     for (host, link) in [
         (
             "127.0.0.1:8730",
-            Some("(http://127.0.0.1:8730/?focus=aim-fal.5)"),
+            Some("(http://127.0.0.1:8730/?focus=bg-fal.5)"),
         ),
         (
             "localhost:4000",
-            Some("(http://localhost:4000/?focus=aim-fal.5)"),
+            Some("(http://localhost:4000/?focus=bg-fal.5)"),
         ),
         ("evil.example:8730", None),
     ] {
@@ -811,7 +811,7 @@ async fn mcp_handshake() {
         assert_eq!(status, StatusCode::OK);
         let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
         let text = v["result"]["instructions"].as_str().unwrap();
-        let link = link.unwrap_or("(http://<this server's host:port>/?focus=aim-fal.5)");
+        let link = link.unwrap_or("(http://<this server's host:port>/?focus=bg-fal.5)");
         assert!(text.contains(link), "{host}: {text}");
     }
     // a notification gets 202 and no body
@@ -849,7 +849,7 @@ async fn mcp_handshake() {
     );
     // Claude Code cuts server instructions and the description of a tool loaded upfront at 4,096 characters
     // (CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH; code.claude.com/docs/en/mcp, "Tool search for MCP server authors").
-    // The instructions stay well under it with the link added, each description under it with some room (aim-fal.61).
+    // The instructions stay well under it with the link added, each description under it with some room (bg-fal.61).
     let tools = v["result"]["tools"].as_array().unwrap();
     for t in tools {
         let d = t["description"].as_str().unwrap();
@@ -1003,7 +1003,7 @@ async fn mcp_places_moves_and_reads() {
     assert!(err);
 }
 
-/// layout_read pages a scope of any size (aim-fal.69): together the pages hold every node, edge and check once
+/// layout_read pages a scope of any size (bg-fal.69): together the pages hold every node, edge and check once
 #[tokio::test(flavor = "multi_thread")]
 async fn mcp_reads_in_pages() {
     let ws = workspace();
@@ -1283,7 +1283,7 @@ async fn mcp_routes_edges() {
     assert_eq!(r["unrouted"], serde_json::json!([key.clone()]), "{r}");
     assert!(layout_of(&app).await.get("routes").is_none());
 
-    // a node placed onto a route makes it stale: dropped and named (aim-fal.84); one placed elsewhere leaves it be
+    // a node placed onto a route makes it stale: dropped and named (bg-fal.84); one placed elsewhere leaves it be
     let blocks = format!("{b} {a}");
     let (err, r) = tool(
         &app,
@@ -1749,7 +1749,7 @@ async fn mcp_calls_send_attention() {
     let mut both = vec![a.clone(), b.clone()];
     both.sort();
 
-    // a place names the calling agent from the URL and covers what it placed (under its lock, aim-fal.73)
+    // a place names the calling agent from the URL and covers what it placed (under its lock, bg-fal.73)
     let (err, r) = tool_as(
         &app,
         "agent-7",
@@ -1769,7 +1769,7 @@ async fn mcp_calls_send_attention() {
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
     assert_eq!(
         next_attention(&mut ev).await,
-        // the outlines of the two boxes (60 by 15.5, aim-fal.25)
+        // the outlines of the two boxes (60 by 15.5, bg-fal.25)
         serde_json::json!({"agent": "agent-7", "tool": "layout_place", "box": {"x0": -30.0, "y0": -7.75, "x1": 130.0, "y1": 57.75},
             "ids": both, "moving": true})
     );
@@ -2008,7 +2008,7 @@ async fn mcp_highlight_sends_and_keeps_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "section tools are off while section frames are on hold (aim-fal.44)"]
+#[ignore = "section tools are off while section frames are on hold (bg-fal.44)"]
 async fn mcp_sets_and_clears_sections() {
     let ws = workspace();
     let t = &ws.tracker;
@@ -2247,7 +2247,7 @@ fn git(dir: &std::path::Path, args: &[&str]) {
 }
 
 /// A crash after the new content went to its temporary file and before the rename leaves the old file whole, and the
-/// next start reads it (aim-fal.68)
+/// next start reads it (bg-fal.68)
 #[tokio::test(flavor = "multi_thread")]
 async fn a_crash_between_write_and_rename_keeps_the_old_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -2287,7 +2287,7 @@ async fn a_crash_between_write_and_rename_keeps_the_old_file() {
 }
 
 /// A layout file that is empty at the start (a crash before its data reached the disk) comes back from the newest
-/// version in git that parses, or else from the old backup; the start says so and the core serves it (aim-fal.68)
+/// version in git that parses, or else from the old backup; the start says so and the core serves it (bg-fal.68)
 #[tokio::test(flavor = "multi_thread")]
 async fn an_empty_file_at_start_keeps_the_layout() {
     let repo = tempfile::tempdir().unwrap();
@@ -2313,7 +2313,7 @@ async fn an_empty_file_at_start_keeps_the_layout() {
         "the file is repaired"
     );
 
-    // without git: the backup of before aim-fal.62
+    // without git: the backup of before bg-fal.62
     let plain = tempfile::tempdir().unwrap();
     let beads = plain.path().join(".beads");
     std::fs::create_dir_all(beads.join("graph")).unwrap();
@@ -2343,7 +2343,7 @@ async fn an_empty_file_at_start_keeps_the_layout() {
 }
 
 /// A layout file that turns empty or broken under a running core never replaces what the core had: the API keeps
-/// answering the last good copy (placement too), and the next change writes that copy with the change (aim-fal.68)
+/// answering the last good copy (placement too), and the next change writes that copy with the change (bg-fal.68)
 #[tokio::test(flavor = "multi_thread")]
 async fn a_broken_file_while_running_keeps_the_last_good_copy() {
     let ws = workspace();
@@ -2383,7 +2383,7 @@ async fn a_broken_file_while_running_keeps_the_last_good_copy() {
 }
 
 /// The poll for changes from outside doesn't take a file that is empty or half written: it waits until the file
-/// parses, then reports it once (aim-fal.68)
+/// parses, then reports it once (bg-fal.68)
 #[tokio::test(flavor = "multi_thread")]
 async fn the_poll_skips_an_empty_file() {
     use beads_graph::serve::GraphFile;
@@ -2452,7 +2452,7 @@ async fn locks_event(body: &mut Body, n: usize) -> Vec<serde_json::Value> {
     }
 }
 
-/// Scope locks (aim-fal.73): taken by the bridge over HTTP and handed to the agent, taken by an agent with
+/// Scope locks (bg-fal.73): taken by the bridge over HTTP and handed to the agent, taken by an agent with
 /// layout_lock; overlaps refused with who holds what; writes only inside the own lock; released, and the scope is free
 #[tokio::test(flavor = "multi_thread")]
 async fn locks_refuse_overlaps_and_writes_outside() {

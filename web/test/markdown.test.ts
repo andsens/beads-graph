@@ -1,4 +1,4 @@
-// The markdown subset of issue text (aim-fal.63). Run: node --test test/ (Node 24 strips the types).
+// The markdown subset of issue text (bg-fal.63). Run: node --test test/ (Node 24 strips the types).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Block, hardWrapped, type Inline, linkTarget, parse, parseInline, plainText, truncateInline } from "../src/markdown.ts";
@@ -93,14 +93,14 @@ test("links: http(s) only, deep links of the view fly", () => {
   assert.equal(linkTarget("file:///etc/passwd"), null);
   assert.equal(linkTarget("//evil.example/x"), null);
   assert.equal(linkTarget("../x"), null);
-  assert.deepEqual(linkTarget("?focus=aim-fal.5"), { kind: "focus", id: "aim-fal.5" });
-  assert.deepEqual(linkTarget("/?scope=idea&focus=aim-fal.5"), { kind: "focus", id: "aim-fal.5" });
-  assert.deepEqual(linkTarget("http://127.0.0.1:8730/?focus=aim-fal.5"), { kind: "focus", id: "aim-fal.5" });
+  assert.deepEqual(linkTarget("?focus=bg-fal.5"), { kind: "focus", id: "bg-fal.5" });
+  assert.deepEqual(linkTarget("/?scope=idea&focus=bg-fal.5"), { kind: "focus", id: "bg-fal.5" });
+  assert.deepEqual(linkTarget("http://127.0.0.1:8730/?focus=bg-fal.5"), { kind: "focus", id: "bg-fal.5" });
   assert.deepEqual(linkTarget("http://view.host:9/?focus=x", "view.host:9"), { kind: "focus", id: "x" });
   assert.deepEqual(linkTarget("https://example.com/?focus=x"), { kind: "web", url: "https://example.com/?focus=x" });
 
-  assert.deepEqual(parseInline("[the view](http://127.0.0.1:8730/?focus=aim-fal.5) [bad](javascript:alert(1))"), [
-    { t: "link", to: { kind: "focus", id: "aim-fal.5" }, c: [txt("the view")] },
+  assert.deepEqual(parseInline("[the view](http://127.0.0.1:8730/?focus=bg-fal.5) [bad](javascript:alert(1))"), [
+    { t: "link", to: { kind: "focus", id: "bg-fal.5" }, c: [txt("the view")] },
     txt(" bad"),
   ]);
   assert.deepEqual(parseInline("see https://example.com/x_(y). Or <https://a.b/c>"), [

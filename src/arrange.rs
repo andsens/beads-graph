@@ -1,4 +1,4 @@
-//! Arrangements for `layout_arrange` (aim-fal.42): positions for a set of nodes after one scheme of the placement
+//! Arrangements for `layout_arrange`: positions for a set of nodes after one scheme of the placement
 //! catalogue (in the description of the MCP tool layout_metrics), worked out from the nodes' sizes and the edges
 //! among them. A shortcut for geometry placers kept computing by hand (rows, columns, layers by dependency depth,
 //! rings); the placer is free to use the answer, change it, or not call this at all. Pure functions over a graph and a layout; writes nothing.

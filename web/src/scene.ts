@@ -1,4 +1,4 @@
-// Where each node is drawn: its stored position (aim-fal.21: no computed layout), animated from wherever it was.
+// Where each node is drawn: its stored position (no computed layout), animated from wherever it was.
 import { easeInOut } from "./camera";
 import { collapsedSize } from "./boxes";
 import { fallbackSpot, type Point } from "./layout";
@@ -14,12 +14,12 @@ export class Scene {
   stored = new Map<string, StoredPosition>();
   /** Where each node is drawn right now. */
   pos = new Map<string, Point>();
-  /** The sections placers defined (aim-fal.44), framed around their nodes wherever those are drawn. */
+  /** The sections placers defined, framed around their nodes wherever those are drawn. */
   sections: Section[] = [];
-  /** The project bases (aim-fal.46), from the core; their roots are drawn as the base, not as a box. */
+  /** The project bases, from the core; their roots are drawn as the base, not as a box. */
   bases: Base[] = [];
   /** The roots drawn as their base now, not as a box: those with a base that isn't collapsed. Every check of "is this
-   *  root drawn as a node" goes by this set (aim-fal.70). Until the first bases come, every project root (a top node
+   *  root drawn as a node" goes by this set. Until the first bases come, every project root (a top node
    *  some node names as its parent, as the core decides it) is in it, and draws as nothing until its base comes. */
   baseIds = new Set<string>();
   /** The first answer of GET /api/bases has come (setBases). */
@@ -31,7 +31,7 @@ export class Scene {
   /** The accent colours chosen with them, `#rrggbb`, by root ID; icons drawn before have none. */
   baseAccents = new Map<string, string>();
 
-  /** Collapsed ideas opened for now by a fly-to into them (aim-fal.55), by root ID; they fold back once something
+  /** Collapsed ideas opened for now by a fly-to into them, by root ID; they fold back once something
    *  outside them is selected. */
   opened = new Set<string>();
   /** Ideas the core collapsed that were expanded with the button on their card: they stay open. */
@@ -103,7 +103,7 @@ export class Scene {
     return this.folds.has(root);
   }
 
-  /** Works out from the bases which ideas show collapsed (aim-fal.55): those the core says are collapsed, unless
+  /** Works out from the bases which ideas show collapsed: those the core says are collapsed, unless
    *  expanded with their card button, and those collapsed with it; either unless a fly-to opened them for now. Their
    *  roots are drawn as one node at the collapsed spot instead of as a base, the nodes on them not at all; their
    *  stored positions stay as they are, so an idea that opens shows exactly as it was. */
@@ -146,7 +146,7 @@ export class Scene {
     }
   }
 
-  /** Opens a collapsed idea for now (a fly-to into it), or folds it back (aim-fal.55). True when that changed
+  /** Opens a collapsed idea for now (a fly-to into it), or folds it back. True when that changed
    *  anything. */
   setOpened(root: string, open: boolean): boolean {
     if (this.opened.has(root) === open) return false;
@@ -183,7 +183,7 @@ export class Scene {
   private animStart = 0;
   private animating = false;
 
-  /** Edge routes (aim-fal.23): `"<from> <to>"` to the waypoints between the ends, kept current by layout events. */
+  /** Edge routes: `"<from> <to>"` to the waypoints between the ends, kept current by layout events. */
   routes = new Map<string, Point[]>();
 
   loadStored(layout: Layout): void {
@@ -257,7 +257,7 @@ export class Scene {
     for (const id of ids) {
       const m = model.nodes.get(id)!;
       // A node with a place of its own shows at once, on the first load too: only a newcomer fades in. A fade needs
-      // frames to finish. One of two candidate causes of the graph showing blank in Paseo (aim-fal.21, not
+      // frames to finish. One of two candidate causes of the graph showing blank in Paseo (not
       // reproduced): a fade that got too few frames, or a canvas the browser lost (see the redraws in main.ts).
       let start = prev.get(id) ?? this.storedPoint(id);
       if (!start) {
@@ -317,7 +317,7 @@ export class Scene {
   }
 
   /** What focusOn frames for a node, in layout units. A project root drawn as its base: the whole base, since its
-   *  own stored position is where the hidden root was left, often beside its tree or off it (aim-fal.79). Any other
+   *  own stored position is where the hidden root was left, often beside its tree or off it. Any other
    *  node: centred on itself, wide enough to take in its subtree and decisions. */
   focusFrame(id: string): { x0: number; y0: number; x1: number; y1: number } | undefined {
     if (!this.model?.nodes.has(id)) return undefined;

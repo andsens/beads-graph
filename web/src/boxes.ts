@@ -1,6 +1,6 @@
-// Work nodes as boxes with the title inside (aim-fal.25): tasks, features and epics are drawn as rounded rectangles
+// Work nodes as boxes with the title inside: tasks, features and epics are drawn as rounded rectangles
 // of a fixed width per type, the title wrapped onto up to three lines inside; decisions are diamonds. A box keeps its
-// true size at every zoom (aim-fal.25); only its content simplifies: zoomed out its title shrinks
+// true size at every zoom; only its content simplifies: zoomed out its title shrinks
 // with it, at true scale, past readable size down to the plain step ("Mush is the point (kind
 // of)"), and further out it is drawn as a plain filled rectangle (render.ts). The core wraps titles with the same width table and the same rule
 // (src/boxes.rs), so its overlap checks and placement see the boxes drawn here.
@@ -34,7 +34,7 @@ export interface Box {
   maxW?: number;
   /** The lines are drawn at true scale, too small to read (below TEXT_MIN_PX): labels go by the box as by an empty one. */
   small?: boolean;
-  /** A collapsed idea (aim-fal.55): the side of its icon on screen, on the left; the title lines go right of it. */
+  /** A collapsed idea: the side of its icon on screen, on the left; the title lines go right of it. */
   icon?: number;
 }
 
@@ -43,14 +43,14 @@ export function isBox(m: ModelNode): boolean {
   return !!m.collapsed || (!m.satelliteOf && m.node.type !== "decision");
 }
 
-/** A collapsed idea (aim-fal.55): the project icon on the left, COLLAPSED_ICON square, and the root's title beside it,
+/** A collapsed idea: the project icon on the left, COLLAPSED_ICON square, and the root's title beside it,
  *  bold, wrapped as in a sun epic box. Mirrors `collapsed_size` in src/boxes.rs; the core sends the size it works out
  *  with each collapsed base. */
 export const COLLAPSED_ICON = 22;
 const COLLAPSED_TEXT = WIDTH.epic + SUN_EXTRA - 2 * PAD_X;
 
 /** The full size of a collapsed idea in layout units, as `collapsed_size` in src/boxes.rs works it out. The view needs
- *  it for an idea collapsed by hand (aim-fal.55), which the core doesn't count as collapsed. */
+ *  it for an idea collapsed by hand, which the core doesn't count as collapsed. */
 export function collapsedSize(title: string): { width: number; height: number } {
   const lines = Math.max(1, wrap(title, COLLAPSED_TEXT, true).length);
   return { width: PAD_X + COLLAPSED_ICON + PAD_X + COLLAPSED_TEXT + PAD_X, height: Math.max(2 * PAD_Y + lines * LINE, COLLAPSED_ICON + 2 * PAD_Y) };

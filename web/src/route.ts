@@ -1,5 +1,5 @@
-// Edge routes (aim-fal.23): the placing agent stores bend points (waypoints) per edge beside the positions; the view
-// draws an edge through them as a smooth curve (aim-fal.82.1: a centripetal Catmull-Rom spline, one cubic Bezier per
+// Edge routes: the placing agent stores bend points (waypoints) per edge beside the positions; the view
+// draws an edge through them as a smooth curve (a centripetal Catmull-Rom spline, one cubic Bezier per
 // leg between two points), and straight where it has none. The curve is sampled into a polyline, so what works on
 // lines (the crossing gaps, the arrow heads, the lift) works on it unchanged.
 import type { Point } from "./layout";
@@ -150,7 +150,7 @@ export function polyline(a: Point, via: readonly Point[] | undefined, b: Point):
   return via?.length ? [a, ...via, b] : [a, b];
 }
 
-/** Where a routed edge meets the box (half extents `hw`, `hh`) round `c`, coming from its next point `w` (aim-fal.25):
+/** Where a routed edge meets the box (half extents `hw`, `hh`) round `c`, coming from its next point `w`:
  *  where `w` lies level with the box (beside it, within its height), the left or right side at the height of `w`;
  *  where it lies straight above or below the box (within its width), the top or bottom at the x of `w`; otherwise the
  *  centre, to be cut at the outline (`side` false). No box (a diamond): the centre. Mirrors `attach` in

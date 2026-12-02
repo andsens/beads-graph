@@ -1,7 +1,7 @@
-// Rename and state by hand (aim-fal.75: "There should be the ability to manually rename a node, and change
+// Rename and state by hand ("There should be the ability to manually rename a node, and change
 // its state (e.g. close it)"): in the side panel, the title edits in place and the status changes to what br's
 // workflow allows, closing with a reason, reopening a closed issue. Every write goes through the core into br, as the
-// user (contract section 2). The title field and the close reason are the shared text input (aim-fal.74).
+// user (contract section 2). The title field and the close reason are the shared text input.
 import { closeIssue, fetchStatusOptions, postArchive, renameIssue, reopenIssue, setIssueStatus, type StatusOptions } from "./api";
 import { el } from "./dom";
 import { statusLabel, titleHint } from "./edit-text";
@@ -29,7 +29,7 @@ export class IssueEditor {
   private pendingTitles = new Map<string, string>();
   /** The close reason's text, per issue, while the close box is open */
   private closeDrafts = new Map<string, string>();
-  /** A subtree that holds open issues, waiting for the archive to be confirmed (aim-fal.83.1) */
+  /** A subtree that holds open issues, waiting for the archive to be confirmed */
   private archiveAsks = new Map<string, { ids: string[]; open: string[] }>();
   /** Writes on their way: `title:<id>`, `state:<id>` */
   private busy = new Set<string>();
@@ -175,7 +175,7 @@ export class IssueEditor {
       }
     }
 
-    // aim-fal.83.1: archive the node with its subtree; with open issues in it, a confirmation first. An archived node
+    // Archive the node with its subtree; with open issues in it, a confirmation first. An archived node
     // (the archive's clean view) comes back through Unarchive at the top instead.
     if (!archived && !this.archiveAsks.has(id)) {
       const archive = el("button", { class: "secondary", title: "Take it and everything under it off the graph, into the archive" }, "Archive");

@@ -5,7 +5,7 @@ import { waitForPlugin } from "./wait-for-plugin";
 
 /**
  * The served view's base URL; the plugin server starts the core on the first call. Waits while the
- * plugin server is not up yet (aim-fal.67).
+ * plugin server is not up yet.
  */
 export function useViewBase() {
   const call = useRpc(viewUrlRpc);

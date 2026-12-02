@@ -1,5 +1,5 @@
 // The session controls of a node, shared by the card and the side panel: its sessions with open and steering, and
-// start on a ready node. Steering on a node blocked in br files the message as a comment instead (aim-fal.29).
+// start on a ready node. Steering on a node blocked in br files the message as a comment instead.
 import { answerDecision, postComment } from "./api";
 import { el } from "./dom";
 import type { Host } from "./host";
@@ -64,18 +64,18 @@ export class SessionControls {
   private iconNotices = new Map<string, { ok: boolean; text: string }>();
   private iconSending = new Set<string>();
 
-  /** The model and effort picked for a start in the side panel, per node (aim-fal.87). */
+  /** The model and effort picked for a start in the side panel, per node. */
   private startPicks = new Map<string, Suggest>();
 
   /** `changed` runs after a held-back message was filed (or failed): the views showing the node render again.
-   *  `suggestOf` gives a node's suggested model and effort (aim-fal.87). */
+   *  `suggestOf` gives a node's suggested model and effort. */
   constructor(
     private host: Host,
     private changed: (nodeId: string) => void,
     private suggestOf: (nodeId: string) => Suggest | undefined = () => undefined,
   ) {}
 
-  /** Starts a session on the node, on what {@link startPick} says (aim-fal.87). */
+  /** Starts a session on the node, on what {@link startPick} says. */
   start(nodeId: string): void {
     this.host.startSession(nodeId, this.pickFor(nodeId));
   }
@@ -96,7 +96,7 @@ export class SessionControls {
     return [pick.model && this.modelLabel(pick.model), effort].filter(Boolean).join(" · ");
   }
 
-  /** The model and effort a start uses (aim-fal.87). In the side panel, with the host's models, two selects that
+  /** The model and effort a start uses. In the side panel, with the host's models, two selects that
    *  start on the node's suggestion (or the host's defaults) and can be changed before starting; otherwise a line
    *  saying what the suggestion is, or null without one. */
   private startChoice(nodeId: string, details: boolean): HTMLElement | null {
@@ -151,7 +151,7 @@ export class SessionControls {
   /** Prompts answered from here, per session and prompt, with when. */
   private sent = new Map<string, number>();
 
-  /** Whether the view can answer what this session asks (aim-fal.53). */
+  /** Whether the view can answer what this session asks. */
   answerable(s: Session): boolean {
     return this.host.can("answer") && s.state === "waiting" && !!s.prompts?.length;
   }
@@ -242,7 +242,7 @@ export class SessionControls {
       });
       let own: HTMLElement | null = null;
       if (q.other) {
-        // Multi-line like every answer box, so Ctrl+Enter sends the whole answer (aim-fal.74); Enter makes a new line.
+        // Multi-line like every answer box, so Ctrl+Enter sends the whole answer; Enter makes a new line.
         let had = !!(this.typed.get(qk) ?? "").trim();
         own = textInput({
           multiline: true,
@@ -288,7 +288,7 @@ export class SessionControls {
    *  stay short instead of scrolling. */
   block(nodeId: string, ready: boolean, blocked: boolean, sessions: Session[], compact = false, details = false): HTMLElement | null {
     if (!this.host.embedded || !this.host.name) return null;
-    // Newest first (aim-fal.4): latest updatedAt on top; without one, the later in the host's list.
+    // Newest first: latest updatedAt on top; without one, the later in the host's list.
     const time = (s: Session) => (s.updatedAt ? Date.parse(s.updatedAt) : NaN);
     const ordered = sessions
       .map((s, i) => ({ s, i }))
@@ -309,7 +309,7 @@ export class SessionControls {
       }
       let form: HTMLElement | null = null;
       if (this.host.can("send-message") && showForm) {
-        // On the card, a placeholder that fits its two short lines (aim-fal.71).
+        // On the card, a placeholder that fits its two short lines.
         const placeholder = blocked ? (details ? "The node is blocked: a message goes to the issue as a comment" : "Blocked: filed as a comment") : "Message to this session";
         const box = textInput({
           multiline: true,
@@ -343,14 +343,14 @@ export class SessionControls {
         { class: "session" },
         el("div", { class: "session-head" }, el("span", { class: `dot s-${s.state}` }), el("span", { class: "session-title" }, s.title || s.id), open),
         el("div", { class: "muted small" }, `${state} · ${s.harness} · ${s.where}`),
-        // The side panel: in full what the card shows short (aim-fal.36).
+        // The side panel: in full what the card shows short.
         details ? this.asks(nodeId, s) : null,
         form,
       );
     });
     let start: HTMLElement | null = null;
     if (this.host.can("start-session") && ready) {
-      // With a live session on the node, a start makes another one: say so (aim-fal.33).
+      // With a live session on the node, a start makes another one: say so.
       const live = sessions.some((x) => x.state !== "done");
       const button = el("button", {}, live ? "Start new session" : "Start a session");
       button.addEventListener("click", () => this.start(nodeId));
@@ -362,7 +362,7 @@ export class SessionControls {
   }
 
   /** The questions of a waiting session or the error of a failed one, in full; null without either. Answerable
-   *  questions come with their controls (aim-fal.53). */
+   *  questions come with their controls. */
   private asks(nodeId: string, s: Session): HTMLElement | null {
     if (this.answerable(s)) return el("ul", { class: "asks" }, ...this.promptsBlock(nodeId, s, false));
     const texts = s.state === "waiting" ? s.questions ?? [] : s.state === "failed" && s.error ? [s.error] : [];
@@ -371,7 +371,7 @@ export class SessionControls {
   }
 
   /** What happened to the last steering message on the node, or null. */
-  /** The answer box of an open decision (aim-fal.53), in the side panel and, `compact`, on the card
+  /** The answer box of an open decision, in the side panel and, `compact`, on the card
    *  ("Might make sense in the card"), sharing one draft: the text goes onto the issue as a comment and the
    *  open-decision label comes off, through the core; whoever picks the issue up acts on it. With what came of the
    *  last answer sent below it, which stays after the decision is no longer `open`. Null when there is neither. */
@@ -418,7 +418,7 @@ export class SessionControls {
     );
   }
 
-  /** The host's answer to a change-icon request (aim-fal.60). */
+  /** The host's answer to a change-icon request. */
   iconResult(id: string, ok: boolean, message: string): void {
     this.iconSending.delete(id);
     if (ok) this.iconDrafts.delete(id);
@@ -426,14 +426,14 @@ export class SessionControls {
     this.changed(id);
   }
 
-  /** Change icon (aim-fal.60: "A base detail should get a "change icon" prompt input"): on a project root, a
+  /** Change icon ("A base detail should get a "change icon" prompt input"): on a project root, a
    *  text field and a button that ask the host for an agent that redraws the icon following the text. In the side
    *  panel and, `compact`, on the card, sharing one draft. Only with a host that offers it. */
   iconBlock(id: string, project: boolean, compact: boolean): HTMLElement | null {
     if (!project || !this.host.can("change-icon")) return null;
     const last = this.iconNotices.get(id);
     const notice = last ? el("p", { class: `notice small${last.ok ? "" : " failed"}` }, last.text) : null;
-    // On the card one line that takes the row's free width, with a placeholder that fits it (aim-fal.71); in the
+    // On the card one line that takes the row's free width, with a placeholder that fits it; in the
     // side panel a box of several lines.
     const busy = this.iconSending.has(id);
     const box = textInput({

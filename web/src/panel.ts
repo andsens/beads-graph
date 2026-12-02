@@ -1,5 +1,5 @@
 // Details of the selected node, and the session controls the host announced. Text goes in as text only; issue text
-// as markdown, built as DOM nodes (aim-fal.63).
+// as markdown, built as DOM nodes.
 import { fetchComments } from "./api";
 import { type Child, el, keepFocus } from "./dom";
 import { IssueEditor } from "./edit";
@@ -51,7 +51,7 @@ function acceptanceBlock(text: string | undefined, md: RichTextOptions): HTMLEle
   return el("section", { class: "acceptance" }, el("h3", {}, title), richText(text!, md));
 }
 
-/** A project root (aim-fal.46): an issue at the top of its tree with children, drawn as its project's base. */
+/** A project root: an issue at the top of its tree with children, drawn as its project's base. */
 export function isProject(m: ModelNode): boolean {
   return m.root === m.node.id && m.children.length > 0;
 }
@@ -62,7 +62,7 @@ export class Panel {
   /** Held-back comments sent to a session from this panel, so the button says so. */
   private sentOn = new Set<string>();
   private last: [Model, string, Session[], string] | undefined;
-  /** Rename and state by hand (aim-fal.75) */
+  /** Rename and state by hand */
   private editor = new IssueEditor(() => this.rerender());
 
   constructor(private root: HTMLElement, private host: Host, private controls: SessionControls, private actions: PanelActions) {}
@@ -184,7 +184,7 @@ export class Panel {
   }
 
   /** The node's comments, oldest first. A held-back steering message has a button that sends it to the session after
-   *  all (aim-fal.29: the user keeps the power to wake it). */
+   *  all (the user keeps the power to wake it). */
   private commentBlock(nodeId: string, sessions: Session[], md: RichTextOptions): HTMLElement | null {
     const list = this.comments?.id === nodeId ? this.comments.list : undefined;
     if (!list?.length) return null;

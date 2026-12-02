@@ -1,5 +1,5 @@
-// Scopes (contract section 3) over one global layout (aim-y1f0). A scope picks what is highlighted and where the
-// camera looks, never what is drawn (aim-fal.28): every node shows, those outside the scope very dim.
+// Scopes (contract section 3) over one global layout. A scope picks what is highlighted and where the
+// camera looks, never what is drawn: every node shows, those outside the scope very dim.
 // scope=idea: the issue, its descendants and their decisions in full, plus every node that shares an edge with them,
 // faded. scope=repo: the nodes the core returns for that repository.
 import type { Model } from "./model";

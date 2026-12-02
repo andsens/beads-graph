@@ -115,7 +115,7 @@ pub fn svg(shape: &Shape, layout: &Layout, r: &Render) -> (String, u32, u32) {
 "##
     );
 
-    // Project bases under everything (aim-fal.46): light grey, the root's ID at the top edge for the asked ones
+    // Project bases under everything: light grey, the root's ID at the top edge for the asked ones
     for (root, members) in crate::bases::projects(shape) {
         let rects = crate::bases::member_rects(shape, layout, &root, &members);
         if rects.is_empty() {
@@ -175,7 +175,7 @@ pub fn svg(shape: &Shape, layout: &Layout, r: &Render) -> (String, u32, u32) {
         if !shape.drawn_as_line(&e.from, &e.to) {
             continue;
         }
-        // through the route's waypoints, if it has one (aim-fal.23)
+        // through the route's waypoints, if it has one
         let Some(path) = crate::placement::edge_path(shape, layout, &e.from, &e.to) else {
             continue;
         };
@@ -190,7 +190,7 @@ pub fn svg(shape: &Shape, layout: &Layout, r: &Render) -> (String, u32, u32) {
         let (ux, uy) = ((x2 - x1) / len, (y2 - y1) / len);
         let to_c = pos(&e.to).map(to_px).unwrap_or((x2, y2));
         let (hw, hh) = shape.size(&e.to);
-        // an end on a box side (a routed edge, aim-fal.25) is on the outline already; one at the centre is cut there
+        // an end on a box side (a routed edge) is on the outline already; one at the centre is cut there
         let at_centre = (x2 - to_c.0).abs() < 0.01 && (y2 - to_c.1).abs() < 0.01;
         let rb = if at_centre {
             rim_along(hw * scale / 2.0, hh * scale / 2.0, ux, uy).max(2.5)
@@ -233,7 +233,7 @@ pub fn svg(shape: &Shape, layout: &Layout, r: &Render) -> (String, u32, u32) {
         let stroke = if status == "closed" { "#999" } else { "#222" };
         let op = if asked.contains(id) { 1.0 } else { 0.45 };
         let common = format!(r#"fill="{fill}" stroke="{stroke}" opacity="{op}""#);
-        // Boxes as the view draws them (aim-fal.25), the border heavier for features and heavier still for epics;
+        // Boxes as the view draws them, the border heavier for features and heavier still for epics;
         // decisions as diamonds
         let _ = if kind == "decision" {
             writeln!(
@@ -381,9 +381,9 @@ mod tests {
 
     #[test]
     fn prefix_stops_at_a_separator() {
-        assert_eq!(common_prefix(["aim-fal.2", "aim-fal.21"]), "aim-fal.");
-        assert_eq!(common_prefix(["aim-fal", "aim-rw0"]), "aim-");
+        assert_eq!(common_prefix(["bg-fal.2", "bg-fal.21"]), "bg-fal.");
+        assert_eq!(common_prefix(["bg-fal", "bg-rw0"]), "bg-");
         assert_eq!(common_prefix(["x"]), "");
-        assert_eq!(common_prefix(["aim-fal"]), "");
+        assert_eq!(common_prefix(["bg-fal"]), "");
     }
 }

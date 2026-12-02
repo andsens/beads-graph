@@ -1,4 +1,4 @@
-// The search box (aim-fal.48): any text of the loaded graph, bead IDs especially, listed best first in a dropdown
+// The search box: any text of the loaded graph, bead IDs especially, listed best first in a dropdown
 // ("Highlighting is useless unless completely zoomed out. Soo fuzzy search basically."). An exact ID is the top
 // match; picking a match, by Enter or a click, selects that node and opens its side panel ("more").
 import { el } from "./dom";
@@ -93,7 +93,7 @@ function scoreToken(m: ModelNode, t: string): { score: number; field?: string; t
  *  it top"), then every one in the current scope before every one outside it ("Inside current project matches
  *  higher"; a done one inside above an open one outside: "Closed wins"), then within each, every issue that isn't done
  *  before every done one ("way lower than anything else"), then by score and graph order. Without a match of all words, the IDs and titles that hold the query's characters in
- *  order (typos of omission, "afl48" for aim-fal.48). */
+ *  order (typos of omission, "bfl48" for bg-fal.48). */
 export function search(model: Model, query: string): Match[] {
   const ts = tokens(query);
   if (!ts.length) return [];

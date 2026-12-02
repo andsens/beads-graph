@@ -11,15 +11,15 @@ export interface ViewParams {
   focus?: string;
   theme?: ThemeMode;
   me: string;
-  /** Trials of depth that carries meaning (aim-fal.57, aim-fal.58): `elevation=0`, `crossings=0` turn them off. */
+  /** Trials of depth that carries meaning: `elevation=0`, `crossings=0` turn them off. */
   elevation: boolean;
   crossings: boolean;
   /** Related edges drawn at rest too, not only at the selected or hovered node ("Try it with all
-   *  on."); `related=selected` brings back the aim-fal.22 behaviour. */
+   *  on."); `related=selected` brings back the earlier behaviour. */
   relatedAll: boolean;
-  /** Related edges dip under the plane in an arch (aim-fal.76), a trial: `arch=0` draws them flat on the surface. */
+  /** Related edges dip under the plane in an arch, a trial: `arch=0` draws them flat on the surface. */
   arch: boolean;
-  /** Blocks edges arch up over the plane (aim-fal.85), a trial: `lift=0` draws them flat on the surface. */
+  /** Blocks edges arch up over the plane, a trial: `lift=0` draws them flat on the surface. */
   lift: boolean;
 }
 

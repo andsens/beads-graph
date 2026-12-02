@@ -1,4 +1,4 @@
-// The title hint and status names of rename and state by hand (aim-fal.75). Run: node --test test/
+// The title hint and status names of rename and state by hand (bg-fal.75). Run: node --test test/
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { statusLabel, TITLE_LIMIT, titleHint, titleLength } from "../src/edit-text.ts";

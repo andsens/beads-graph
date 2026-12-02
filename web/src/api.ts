@@ -10,14 +10,14 @@ export async function fetchGraphText(repo?: string): Promise<string> {
   return res.text();
 }
 
-/** The archived issues and the edges between them (aim-fal.83.1), as graph JSON text. */
+/** The archived issues and the edges between them, as graph JSON text. */
 export async function fetchArchiveText(): Promise<string> {
   const res = await fetch("api/archive");
   if (!res.ok) throw new Error(`GET api/archive: ${res.status}`);
   return res.text();
 }
 
-/** Archives an issue with its subtree, or brings it back (`archived` false), as the user (aim-fal.83.1); with
+/** Archives an issue with its subtree, or brings it back (`archived` false), as the user; with
  *  `dryRun` it only answers. Answers the IDs of the subtree and those of them still open; throws with the core's words
  *  when it refuses. */
 export async function postArchive(id: string, archived: boolean, dryRun = false): Promise<{ ids: string[]; open: string[] }> {
@@ -27,7 +27,7 @@ export async function postArchive(id: string, archived: boolean, dryRun = false)
 }
 
 /** The stored layout. Throws when the core can't give it (an error, no answer, or not a layout): the caller keeps
- *  what it has and draws no stand-in positions of its own (aim-fal.68). */
+ *  what it has and draws no stand-in positions of its own. */
 export async function fetchLayout(): Promise<Layout> {
   const res = await fetch("api/layout");
   if (!res.ok) throw new Error(`GET api/layout: ${res.status}`);
@@ -38,7 +38,7 @@ export async function fetchLayout(): Promise<Layout> {
   return { positions: body.positions ?? {}, routes: body.routes ?? {} };
 }
 
-/** The sections placers defined (aim-fal.44); none when the core can't say. */
+/** The sections placers defined; none when the core can't say. */
 export async function fetchSections(): Promise<Section[]> {
   try {
     const res = await fetch("api/sections");
@@ -59,7 +59,7 @@ export async function fetchHighlights(): Promise<unknown[]> {
   }
 }
 
-/** The locks the core holds (contract section 2, aim-fal.73), as `{"locks": [...]}`; undefined when it can't say. */
+/** The locks the core holds (contract section 2), as `{"locks": [...]}`; undefined when it can't say. */
 export async function fetchLocks(): Promise<unknown> {
   try {
     const res = await fetch("api/locks");
@@ -106,7 +106,7 @@ function validSections(body: unknown): Section[] {
 }
 
 /** What changed in the layout: positions set, or dropped (`null`). The view only reads it: agents place nodes
- *  (aim-fal.24). */
+ * . */
 export type LayoutChange = Record<string, StoredPosition | null>;
 
 export interface LayoutEvent {
@@ -154,7 +154,7 @@ export function putCamera(view: string, c: StoredCamera, keepalive = false): voi
   }).catch(() => {});
 }
 
-/** The project bases (aim-fal.46); none when the core can't say. */
+/** The project bases; none when the core can't say. */
 export async function fetchBases(): Promise<Base[]> {
   try {
     const res = await fetch("api/bases");
@@ -171,7 +171,7 @@ export async function fetchBases(): Promise<Base[]> {
   }
 }
 
-/** The project icons (aim-fal.46): root ID to SVG text, root ID to the base colour (`#rrggbb`) chosen with the icon,
+/** The project icons: root ID to SVG text, root ID to the base colour (`#rrggbb`) chosen with the icon,
  *  and root ID to its accent colour (`#rrggbb`, none for icons drawn before accents); empty when the core can't say. */
 export async function fetchIcons(): Promise<{ icons: Map<string, string>; colors: Map<string, string>; accents: Map<string, string> }> {
   const strings = (v: unknown, ok: (s: string) => boolean = () => true) =>
@@ -202,7 +202,7 @@ export function watchEvents(
   onSections?: (sections: Section[] | undefined) => void,
   onHighlight?: (data: unknown) => void,
   onIcons?: () => void,
-  /** `event: locks` (aim-fal.73): the locks whole, or undefined after a miss (fetch them with fetchLocks). */
+  /** `event: locks`: the locks whole, or undefined after a miss (fetch them with fetchLocks). */
   onLocks?: (data: unknown) => void,
 ): void {
   if (typeof EventSource === "undefined") return;
@@ -289,7 +289,7 @@ export async function answerDecision(id: string, text: string): Promise<Comment>
   return (await res.json()) as Comment;
 }
 
-/** What the user may do with an issue's state now (contract section 2, aim-fal.75). */
+/** What the user may do with an issue's state now (contract section 2). */
 export interface StatusOptions {
   status: string;
   /** The other statuses the core takes from here */
@@ -311,7 +311,7 @@ export async function fetchStatusOptions(id: string): Promise<StatusOptions | un
   }
 }
 
-/** A write the user makes by hand through the core (aim-fal.75). Throws with the core's (br's) words when it
+/** A write the user makes by hand through the core. Throws with the core's (br's) words when it
  *  refuses. */
 async function issueWrite(path: string, body: Record<string, string>): Promise<void> {
   const res = await fetch(`api/issues/${path}`, {

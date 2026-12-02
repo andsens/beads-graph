@@ -1,4 +1,4 @@
-//! The size of a work node as the view draws it (aim-fal.25): tasks, features and epics are boxes of a fixed width per
+//! The size of a work node as the view draws it: tasks, features and epics are boxes of a fixed width per
 //! type with the title wrapped inside on up to three lines, so a box is as tall as its title needs. The view
 //! (web/src/boxes.ts) wraps with the same width table and the same rule, so the core's overlap checks and placement
 //! see the boxes the view draws.
@@ -109,7 +109,7 @@ pub fn size(kind: &str, title: &str, sun: bool, done: bool) -> (f64, f64) {
     (w * s, h * s)
 }
 
-/// A collapsed idea (aim-fal.55): one node with the project icon on the left, `COLLAPSED_ICON` square, and the root's
+/// A collapsed idea: one node with the project icon on the left, `COLLAPSED_ICON` square, and the root's
 /// title beside it, bold, wrapped as in the box of a sun epic; never drawn smaller when done. Mirrors `collapsedSize`
 /// in web/src/boxes.ts.
 pub const COLLAPSED_ICON: f64 = 22.0;

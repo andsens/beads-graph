@@ -1,4 +1,4 @@
-// The model and effort a start sends (aim-fal.87). Run: node --test test/
+// The model and effort a start sends (bg-fal.87). Run: node --test test/
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { startPick } from "../src/start-pick.ts";

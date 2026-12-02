@@ -22,7 +22,7 @@ export interface PillTarget {
 }
 
 /**
- * One "Show on graph" composer pill per agent that works on a node (aim-fal.64), kept in step with
+ * One "Show on graph" composer pill per agent that works on a node, kept in step with
  * the agent list: `add` registers the pill of a target and returns its remover. An agent without a
  * node label, or without a workspace, has no pill. A pill whose agent moves to another node or
  * workspace is registered anew.

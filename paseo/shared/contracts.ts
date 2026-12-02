@@ -41,7 +41,7 @@ export const PromptActionSchema = z.object({
 });
 
 /**
- * What a waiting session asks, structured so the view can answer it (aim-fal.53): a pending
+ * What a waiting session asks, structured so the view can answer it: a pending
  * permission of Paseo, by its request ID. `text` is the plain-text form `questions` carries.
  */
 export const PromptSchema = z.object({
@@ -92,18 +92,18 @@ export const startSessionRpc = defineRpc({
     nodeId: z.string().min(1),
     workspaceId: z.string().min(1).optional(),
     cwd: z.string().min(1).optional(),
-    /** aim-fal.87: the model picked for this start, `provider/model`; without it the settings' provider. */
+    /** The model picked for this start, `provider/model`; without it the settings' provider. */
     model: z.string().min(1).optional(),
-    /** aim-fal.87: the effort picked for this start, a thinking option ID of the model's provider. */
+    /** The effort picked for this start, a thinking option ID of the model's provider. */
     effort: z.string().min(1).optional(),
   }),
   output: z.object({ sessionId: z.string() }),
 });
 
-/** One effort a model takes: a thinking option of its provider (aim-fal.87). */
+/** One effort a model takes: a thinking option of its provider. */
 export const EffortChoiceSchema = z.object({ id: z.string(), label: z.string() });
 
-/** A model a start can use (aim-fal.87): `provider/model`, its label, its efforts and the default one. */
+/** A model a start can use: `provider/model`, its label, its efforts and the default one. */
 export const ModelChoiceSchema = z.object({
   id: z.string(),
   label: z.string(),
@@ -113,7 +113,7 @@ export const ModelChoiceSchema = z.object({
 export type ModelChoice = z.infer<typeof ModelChoiceSchema>;
 
 /**
- * The models a start can pick from (aim-fal.87): those of Paseo's ready providers, and the
+ * The models a start can pick from: those of Paseo's ready providers, and the
  * settings' provider as the model a start uses without a suggestion.
  */
 export const ModelCatalogSchema = z.object({
@@ -137,12 +137,12 @@ export const reorderRpc = defineRpc({
   name: "layout.reorder",
   input: z.object({
     scope: z.string().min(1),
-    /** aim-fal.59: `all` (the default) may move every node; `areas` moves projects whole. */
+    /** `all` (the default) may move every node; `areas` moves projects whole. */
     level: z.enum(["all", "areas"]).optional(),
-    /** aim-fal.59: free text from the user for this reorder's placer. */
+    /** Free text from the user for this reorder's placer. */
     steering: z.string().optional(),
     /**
-     * aim-fal.72, Allow restructure: the placer may first change the structure of the scope in br
+     * Allow restructure: the placer may first change the structure of the scope in br
      * (blocks and related dependencies, new epics as bases, re-parenting), then lays it out.
      */
     restructure: z.boolean().optional(),
@@ -153,7 +153,7 @@ export const reorderRpc = defineRpc({
 });
 
 /**
- * Start an agent that archives finished work in a scope (aim-fal.83.1, Auto-archive): whole
+ * Start an agent that archives finished work in a scope (Auto-archive): whole
  * projects or epics, by its own judgement, through the core's graph_archive tool. Same scopes and
  * where as a reorder. Answers null for the session when one for the same scope still runs.
  */
@@ -168,7 +168,7 @@ export const autoArchiveRpc = defineRpc({
 });
 
 /**
- * Redraw the icon of a project (aim-fal.60): one icon agent for that project root, with the job
+ * Redraw the icon of a project: one icon agent for that project root, with the job
  * prompt and the user's request, on the Icon model setting. Refuses with an error saying so when
  * that setting is empty. Answers null for the session when a redraw of that icon still runs.
  */
@@ -198,7 +198,7 @@ export const AnswerSchema = z.object({
 });
 export type Answer = z.infer<typeof AnswerSchema>;
 
-/** Answers a pending permission of a session (aim-fal.53). */
+/** Answers a pending permission of a session. */
 export const answerRpc = defineRpc({
   name: "sessions.answer",
   input: AnswerSchema,
@@ -235,12 +235,12 @@ export const bridgeSettings = defineSettings({
     /** The skill for filing issues in agents' system prompts (a setting, on by default). */
     filingSkill: z.boolean().default(true),
     /**
-     * Project icons (aim-fal.46): the small model that draws them, `provider/model`. Empty (the
+     * Project icons: the small model that draws them, `provider/model`. Empty (the
      * default): no icon agent starts.
      */
     iconProvider: z.string().default(""),
     /**
-     * Standing rules (aim-fal.59): the path of a text file (`~/` for the home directory) with
+     * Standing rules: the path of a text file (`~/` for the home directory) with
      * arranging preferences that every placer gets, placements and reorders alike. A file so
      * the rules can sync, through a repo for instance. Read on every placer
      * start; empty, missing or unreadable: placers run without rules and the log says so.
@@ -252,7 +252,7 @@ export const bridgeSettings = defineSettings({
 });
 export type BridgeSettings = z.infer<typeof bridgeSettings.schema>;
 
-/** What the settings screen shows about the standing rules file (aim-fal.59). */
+/** What the settings screen shows about the standing rules file. */
 export const rulesStatusRpc = defineRpc({
   name: "rules.status",
   input: z.object({ path: z.string() }),

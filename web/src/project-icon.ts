@@ -1,4 +1,4 @@
-// The project icon small, beside a node in the DOM (aim-fal.48): in the search dropdown and on the
+// The project icon small, beside a node in the DOM: in the search dropdown and on the
 // parent line of the side panel. The images are the ones the scene decoded once
 // from the core's SVG (main.ts applyIcons): an <img> on their object URL, so typing re-parses nothing.
 import { el } from "./dom";

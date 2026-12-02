@@ -1,4 +1,4 @@
-// Routed edges as splines (aim-fal.82.1). Run: node --test test/
+// Routed edges as splines (bg-fal.82.1). Run: node --test test/
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { bends, cutAtHead, headBase, mixPoint, reversed, spline, subSteps } from "../src/route.ts";
@@ -66,7 +66,7 @@ test("a line of two points stays straight", () => {
   assert.deepEqual(spline([{ x: 0, y: 0 }, { x: 5, y: 5 }]), [{ x: 0, y: 0 }, { x: 5, y: 5 }]);
 });
 
-test("an arrow head's base lies one head length back on the curve, and the line stops there (aim-fal.88)", () => {
+test("an arrow head's base lies one head length back on the curve, and the line stops there (bg-fal.88)", () => {
   const line = spline(pts, bends(pts));
   const end = line[line.length - 1]!;
   const h = headBase(line, 12)!;

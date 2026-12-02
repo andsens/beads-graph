@@ -1,4 +1,4 @@
-// Markdown in issue text (aim-fal.63): descriptions, notes, acceptance criteria and comments, written by agents and
+// Markdown in issue text: descriptions, notes, acceptance criteria and comments, written by agents and
 // by the user. A hand-written subset, parsed into a tree that `rich-text.ts` turns into DOM nodes; nothing ever goes in
 // as HTML, so raw HTML in the text shows as text. No imports, so node runs the tests on it directly.
 //

@@ -1,7 +1,7 @@
-// The model and effort a start on a node uses (aim-fal.87), without the DOM so it can be tested.
+// The model and effort a start on a node uses, without the DOM so it can be tested.
 import type { ModelCatalog, Suggest } from "./types";
 
-/** What a start on a node sends (aim-fal.87): the model and effort picked in the side panel, else the node's
+/** What a start on a node sends: the model and effort picked in the side panel, else the node's
  *  suggestion. An effort the catalog doesn't list for the model is dropped, the picked one first, so the host's
  *  default for the model applies. Empty without a suggestion or a pick: the host starts on its defaults. */
 export function startPick(suggest: Suggest | undefined, picked: Suggest | undefined, catalog: ModelCatalog | null): Suggest {

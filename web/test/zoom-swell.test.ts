@@ -1,4 +1,4 @@
-// The zoom pips swell by their distance to the pointer (aim-fal.89). Run: node --test test/
+// The zoom pips swell by their distance to the pointer (bg-fal.89). Run: node --test test/
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { swell } from "../src/pip-swell.ts";

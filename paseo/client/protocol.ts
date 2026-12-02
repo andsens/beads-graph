@@ -18,7 +18,7 @@ export type HostMessage =
   | { type: "focus"; nodeId: string }
   | { type: "theme"; mode: ThemeMode }
   | { type: "change-icon-result"; nodeId: string; ok: boolean; message: string }
-  /** aim-fal.87: the models and efforts a start can pick from, with start-session. */
+  /** The models and efforts a start can pick from, with start-session. */
   | { type: "models"; catalog: ModelCatalog };
 
 export type Envelope<M> = M & { source: typeof SOURCE; version: typeof VERSION };
@@ -29,7 +29,7 @@ const ViewMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("start-session"),
     nodeId: z.string().min(1),
-    /** aim-fal.87: the picked model (`provider/model`) and effort; without them the host's defaults. */
+    /** The picked model (`provider/model`) and effort; without them the host's defaults. */
     model: z.string().min(1).optional(),
     effort: z.string().min(1).optional(),
   }),
@@ -45,7 +45,7 @@ const ViewMessageSchema = z.discriminatedUnion("type", [
     steering: z.string().optional(),
     restructure: z.boolean().optional(),
   }),
-  /** aim-fal.83.1: start an agent that archives finished work in a scope. */
+  /** Start an agent that archives finished work in a scope. */
   z.object({ type: z.literal("auto-archive"), scope: z.string().min(1) }),
   AnswerSchema.extend({ type: z.literal("answer") }),
   z.object({ type: z.literal("change-icon"), nodeId: z.string().min(1), text: z.string().trim().min(1) }),

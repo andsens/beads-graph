@@ -8,13 +8,13 @@ const KNOWN_CAPS: Capability[] = ["open-session", "start-session", "send-message
 export interface HostEvents {
   hello(host: string, caps: Set<Capability>): void;
   sessions(list: Session[]): void;
-  /** The IDs of the placer agents running now (aim-fal.41). */
+  /** The IDs of the placer agents running now. */
   placers(ids: string[]): void;
   focus(nodeId: string): void;
   theme(mode: ThemeMode): void;
-  /** What came of a `change-icon` (aim-fal.60): started, or why not, as text for the root's details. */
+  /** What came of a `change-icon`: started, or why not, as text for the root's details. */
   changeIconResult(nodeId: string, ok: boolean, message: string): void;
-  /** The models a start can pick from came or changed (aim-fal.87). */
+  /** The models a start can pick from came or changed. */
   models(catalog: ModelCatalog): void;
 }
 
@@ -22,7 +22,7 @@ export class Host {
   readonly embedded = window.parent !== window;
   name?: string;
   caps = new Set<Capability>();
-  /** The models a start can pick from (aim-fal.87); null until the host sends them. */
+  /** The models a start can pick from; null until the host sends them. */
   models: ModelCatalog | null = null;
 
   constructor(private on: HostEvents) {
@@ -43,7 +43,7 @@ export class Host {
     if (this.can("open-session")) this.post("open-session", { sessionId });
   }
 
-  /** Start a session on the node, on the picked model and effort when given (aim-fal.87). */
+  /** Start a session on the node, on the picked model and effort when given. */
   startSession(nodeId: string, pick: Suggest = {}): void {
     if (!this.can("start-session")) return;
     this.post("start-session", { nodeId, ...(pick.model ? { model: pick.model } : {}), ...(pick.effort ? { effort: pick.effort } : {}) });
@@ -53,15 +53,15 @@ export class Host {
     if (this.can("send-message")) this.post("send-message", { sessionId, text });
   }
 
-  /** Answer a question or permission a session waits on (aim-fal.53). */
+  /** Answer a question or permission a session waits on. */
   answer(answer: Answer): void {
     if (this.can("answer")) this.post("answer", { ...answer });
   }
 
   /**
    * Ask the host for an agent that rearranges the layout of a scope (`everything`, `repo:…`, `idea:…`), at a level
-   * (`all` nodes or only `areas`), with optional steering text for it (aim-fal.59). `restructure`: it may first
-   * change the structure of the scope in br (aim-fal.72); sent only when true.
+   * (`all` nodes or only `areas`), with optional steering text for it. `restructure`: it may first
+   * change the structure of the scope in br; sent only when true.
    */
   reorder(scope: string, level: "all" | "areas", steering: string, restructure = false): void {
     if (!this.can("reorder")) return;
@@ -69,12 +69,12 @@ export class Host {
     this.post("reorder", { scope, level, ...(text ? { steering: text } : {}), ...(restructure ? { restructure: true } : {}) });
   }
 
-  /** Ask the host for an agent that archives finished work in a scope (aim-fal.83.1, Auto-archive). */
+  /** Ask the host for an agent that archives finished work in a scope (Auto-archive). */
   autoArchive(scope: string): void {
     if (this.can("auto-archive")) this.post("auto-archive", { scope });
   }
 
-  /** Ask the host to redraw a project icon following the user's request (aim-fal.60). False without the capability. */
+  /** Ask the host to redraw a project icon following the user's request. False without the capability. */
   changeIcon(nodeId: string, text: string): boolean {
     if (!this.can("change-icon") || !text.trim()) return false;
     this.post("change-icon", { nodeId, text: text.trim() });

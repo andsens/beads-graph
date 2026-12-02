@@ -12,21 +12,21 @@ describe("parseScope", () => {
   it("takes the view's scope names", () => {
     expect(parseScope("everything")).toEqual({ kind: "everything" });
     expect(parseScope("repo:andsens/beads-graph")).toEqual({ kind: "repo", repo: "andsens/beads-graph" });
-    expect(parseScope("idea:aim-fal")).toEqual({ kind: "idea", id: "aim-fal" });
+    expect(parseScope("idea:bg-fal")).toEqual({ kind: "idea", id: "bg-fal" });
     expect(parseScope("repo:nope")).toBeNull();
     expect(parseScope("anything")).toBeNull();
   });
 });
 
-describe("auto-archive (aim-fal.83.1)", () => {
+describe("auto-archive (bg-fal.83.1)", () => {
   it("is its own job per scope, without a lock or the standing rules", () => {
-    const job: PlacerJob = { kind: "archive", scope: "idea:aim-fal" };
-    expect(jobKey(job)).toBe("archive:idea:aim-fal");
-    expect(placerTitle(job)).toBe("Auto-archive (aim-fal)");
+    const job: PlacerJob = { kind: "archive", scope: "idea:bg-fal" };
+    expect(jobKey(job)).toBe("archive:idea:bg-fal");
+    expect(placerTitle(job)).toBe("Auto-archive (bg-fal)");
     expect(placerTitle({ kind: "archive", scope: "everything" })).toBe("Auto-archive (whole graph)");
     expect(lockRequest(job, "x")).toBeNull();
     const prompt = placerPrompt(job, "keep decisions left");
-    expect(prompt).toContain(`{"subtree": "aim-fal"}`);
+    expect(prompt).toContain(`{"subtree": "bg-fal"}`);
     expect(prompt).toContain("graph_archive");
     expect(prompt).toContain("dryRun");
     expect(prompt).not.toContain("keep decisions left");
@@ -35,21 +35,21 @@ describe("auto-archive (aim-fal.83.1)", () => {
 
 describe("placer prompts", () => {
   it("name the nodes, or the scope as a selector", () => {
-    expect(placerPrompt({ kind: "placement", ids: ["aim-1", "aim-2"] })).toContain("aim-1, aim-2");
-    expect(placerPrompt({ kind: "placement", ids: ["aim-1"] })).toContain("layout_unplaced");
-    expect(placerPrompt({ kind: "reorder", scope: "idea:aim-fal" })).toContain(`{"subtree": "aim-fal"}`);
+    expect(placerPrompt({ kind: "placement", ids: ["bg-1", "bg-2"] })).toContain("bg-1, bg-2");
+    expect(placerPrompt({ kind: "placement", ids: ["bg-1"] })).toContain("layout_unplaced");
+    expect(placerPrompt({ kind: "reorder", scope: "idea:bg-fal" })).toContain(`{"subtree": "bg-fal"}`);
     expect(placerPrompt({ kind: "reorder", scope: "repo:o/x" })).toContain(`{"repo": "o/x"}`);
     expect(placerPrompt({ kind: "reorder", scope: "everything" })).toContain(`{"all": true}`);
     expect(placerPrompt({ kind: "reorder", scope: "everything" })).toContain("layout_unplaced");
-    expect(placerPrompt({ kind: "reorder", scope: "idea:aim-fal" })).toMatch(/sections.*scheme/s);
-    expect(placerPrompt({ kind: "reorder", scope: "idea:aim-fal" })).toContain("reason");
-    // aim-fal.86: compactness first, crossings a minor cost
-    expect(placerPrompt({ kind: "reorder", scope: "idea:aim-fal" })).toContain("never spread a layout out to remove them");
-    expect(placerPrompt({ kind: "reorder", scope: "idea:aim-fal" })).not.toContain("as few crossing edges");
-    expect(placerPrompt({ kind: "reorder", scope: "idea:aim-fal", level: "areas" })).toContain("the whole stays compact");
-    expect(placerTitle({ kind: "placement", ids: ["aim-1"] })).toBe("Placer (aim-1)");
+    expect(placerPrompt({ kind: "reorder", scope: "idea:bg-fal" })).toMatch(/sections.*scheme/s);
+    expect(placerPrompt({ kind: "reorder", scope: "idea:bg-fal" })).toContain("reason");
+    // bg-fal.86: compactness first, crossings a minor cost
+    expect(placerPrompt({ kind: "reorder", scope: "idea:bg-fal" })).toContain("never spread a layout out to remove them");
+    expect(placerPrompt({ kind: "reorder", scope: "idea:bg-fal" })).not.toContain("as few crossing edges");
+    expect(placerPrompt({ kind: "reorder", scope: "idea:bg-fal", level: "areas" })).toContain("the whole stays compact");
+    expect(placerTitle({ kind: "placement", ids: ["bg-1"] })).toBe("Placer (bg-1)");
     expect(placerTitle({ kind: "placement", ids: ["a", "b", "c"] })).toBe("Placer (3 new nodes)");
-    expect(placerTitle({ kind: "reorder", scope: "idea:aim-fal" })).toBe("Placer (aim-fal)");
+    expect(placerTitle({ kind: "reorder", scope: "idea:bg-fal" })).toBe("Placer (bg-fal)");
     expect(placerTitle({ kind: "reorder", scope: "repo:o/x" })).toBe("Placer (o/x)");
     expect(placerTitle({ kind: "reorder", scope: "everything" })).toBe("Placer (whole graph)");
     expect(jobKey({ kind: "reorder", scope: "everything" })).toBe("reorder:everything");
@@ -110,7 +110,7 @@ describe("Placers", () => {
     expect(await placers.dispatch(paseo, settings, { kind: "placement", ids: ["c"] }, { cwd: "/w" })).toBe("p3");
   });
 
-  it("takes the job's lock before the agent starts and hands it to the agent (aim-fal.73)", async () => {
+  it("takes the job's lock before the agent starts and hands it to the agent (bg-fal.73)", async () => {
     let state: { status: string; archivedAt: string | null } | null = { status: "running", archivedAt: null };
     const { paseo, create } = fakePaseo(() => state);
     const locks = fakeLocks();
@@ -223,14 +223,14 @@ describe("followPlacement", () => {
   });
 });
 
-describe("icon agents (aim-fal.46)", () => {
+describe("icon agents (bg-fal.46)", () => {
   it("name their ideas and the tool, one job key for all", async () => {
     const { iconPrompt } = await import("../server/icons");
-    const prompt = placerPrompt({ kind: "icons", ids: ["aim-fal", "aim-lzu"] });
-    expect(prompt).toBe(iconPrompt(["aim-fal", "aim-lzu"]));
-    expect(prompt).toContain("aim-fal, aim-lzu");
+    const prompt = placerPrompt({ kind: "icons", ids: ["bg-fal", "bg-lzu"] });
+    expect(prompt).toBe(iconPrompt(["bg-fal", "bg-lzu"]));
+    expect(prompt).toContain("bg-fal, bg-lzu");
     expect(prompt).toContain("graph_icon_set");
-    expect(placerTitle({ kind: "icons", ids: ["aim-fal"] })).toBe("Icons (aim-fal)");
+    expect(placerTitle({ kind: "icons", ids: ["bg-fal"] })).toBe("Icons (bg-fal)");
     expect(placerTitle({ kind: "icons", ids: ["a", "b"] })).toBe("Icons (2 projects)");
     expect(jobKey({ kind: "icons", ids: ["a"] })).toBe("icons");
   });
@@ -244,16 +244,16 @@ describe("icon agents (aim-fal.46)", () => {
     );
   });
 
-  it("redraws one project icon on request, as a session on the root, on the icon model (aim-fal.60)", async () => {
+  it("redraws one project icon on request, as a session on the root, on the icon model (bg-fal.60)", async () => {
     const { redrawPrompt, iconPrompt } = await import("../server/icons");
-    const job = { kind: "redraw-icon" as const, id: "aim-cbcj", request: " two gears, teal and amber " };
+    const job = { kind: "redraw-icon" as const, id: "bg-cbcj", request: " two gears, teal and amber " };
     expect(placerPrompt(job)).toBe(
-      `${iconPrompt(["aim-cbcj"])}\n\nRedraw this idea's icon, replacing the current one, following this request: two gears, teal and amber`,
+      `${iconPrompt(["bg-cbcj"])}\n\nRedraw this idea's icon, replacing the current one, following this request: two gears, teal and amber`,
     );
     expect(redrawPrompt("x", "y")).toContain("following this request: y");
     expect(placerPrompt(job, "Keep work apart.")).not.toContain("Keep work apart.");
-    expect(placerTitle(job)).toBe("Icon redraw (aim-cbcj)");
-    expect(jobKey(job)).toBe("icon:aim-cbcj");
+    expect(placerTitle(job)).toBe("Icon redraw (bg-cbcj)");
+    expect(jobKey(job)).toBe("icon:bg-cbcj");
     const { paseo, create } = fakePaseo(() => ({ status: "running", archivedAt: null }));
     const placers = new Placers();
     const icons = { ...settings, iconProvider: "claude/sonnet" };
@@ -261,14 +261,14 @@ describe("icon agents (aim-fal.46)", () => {
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({
         config: expect.objectContaining({ provider: "claude/sonnet" }),
-        title: "Icon redraw (aim-cbcj)",
-        labels: { [PLACER_LABEL]: "icon:aim-cbcj", [NODE_LABEL]: "aim-cbcj" },
+        title: "Icon redraw (bg-cbcj)",
+        labels: { [PLACER_LABEL]: "icon:bg-cbcj", [NODE_LABEL]: "bg-cbcj" },
         autoArchive: true,
       }),
     );
     // One at a time per project, but another project's redraw starts
     expect(await placers.dispatch(paseo, icons, job, { cwd: "/w" })).toBeNull();
-    expect(await placers.dispatch(paseo, icons, { ...job, id: "aim-fal" }, { cwd: "/w" })).toBe("p2");
+    expect(await placers.dispatch(paseo, icons, { ...job, id: "bg-fal" }, { cwd: "/w" })).toBe("p2");
   });
 
   it("refuses an icon agent without an icon model, even with a provider set", async () => {
@@ -282,16 +282,16 @@ describe("icon agents (aim-fal.46)", () => {
     const { followIcons } = await import("../server/icons");
     const seen: string[][] = [];
     const fetchImpl = vi.fn(async (url: URL | string) => {
-      if (String(url).endsWith("api/icons")) return new Response(JSON.stringify({ icons: {}, missing: ["aim-fal"] }));
+      if (String(url).endsWith("api/icons")) return new Response(JSON.stringify({ icons: {}, missing: ["bg-fal"] }));
       return { ok: true, body: new ReadableStream({ start() {} }) } as unknown as Response;
     }) as unknown as typeof fetch;
     const stop = followIcons("http://core/", (ids) => seen.push(ids), () => {}, fetchImpl);
-    await vi.waitFor(() => expect(seen).toEqual([["aim-fal"]]));
+    await vi.waitFor(() => expect(seen).toEqual([["bg-fal"]]));
     stop();
   });
 });
 
-describe("steering and standing rules (aim-fal.59)", () => {
+describe("steering and standing rules (bg-fal.59)", () => {
   const RULES = "Keep work and private projects apart.";
 
   it("give placements and reorders the standing rules, ranked above the catalogue", () => {
@@ -308,7 +308,7 @@ describe("steering and standing rules (aim-fal.59)", () => {
   });
 
   it("carry a reorder's steering after the rules, and fence text with backticks in it", () => {
-    const prompt = placerPrompt({ kind: "reorder", scope: "idea:aim-fal", steering: "  timeline, ```left``` to right " }, RULES);
+    const prompt = placerPrompt({ kind: "reorder", scope: "idea:bg-fal", steering: "  timeline, ```left``` to right " }, RULES);
     expect(prompt.indexOf("Standing rules.")).toBeLessThan(prompt.indexOf("Steering for this rearrangement"));
     expect(prompt).toContain("````\ntimeline, ```left``` to right\n````");
     expect(placerPrompt({ kind: "reorder", scope: "everything", steering: "  " })).not.toContain("Steering");
@@ -332,7 +332,7 @@ describe("steering and standing rules (aim-fal.59)", () => {
     expect((await readStandingRules(join(dir, "none.md"))).problem).toMatch(/can't be read \(ENOENT\); placers run without rules/);
     await writeFile(file, "  \n");
     expect((await readStandingRules(file)).problem).toMatch(/is empty/);
-    expect((await readStandingRules("~/surely-no-such-file-aim-fal-59")).problem).toContain(process.env.HOME ?? "");
+    expect((await readStandingRules("~/surely-no-such-file-bg-fal-59")).problem).toContain(process.env.HOME ?? "");
   });
 
   it("read the file anew at every placer start and log when it can't", async () => {
@@ -356,14 +356,14 @@ describe("steering and standing rules (aim-fal.59)", () => {
     expect(create.mock.calls.length).toBe(3);
   });
 
-  it("say Rearrange in the reorder prompts (aim-fal.72)", () => {
+  it("say Rearrange in the reorder prompts (bg-fal.72)", () => {
     expect(placerPrompt({ kind: "reorder", scope: "everything" })).toMatch(/^Rearrange the layout of the whole graph/);
     expect(placerPrompt({ kind: "reorder", scope: "everything", steering: "x" }, RULES)).not.toMatch(/reorder/i);
   });
 
   it("composed prompts, for the report", () => {
     if (!process.env.SHOW_PROMPTS) return;
-    console.log(placerPrompt({ kind: "placement", ids: ["aim-1"] }, RULES));
+    console.log(placerPrompt({ kind: "placement", ids: ["bg-1"] }, RULES));
     console.log("\n=====\n");
     console.log(placerPrompt({ kind: "reorder", scope: "everything", level: "areas", steering: "Shared between work and private." }, RULES));
     console.log("\n=====\n");
@@ -371,7 +371,7 @@ describe("steering and standing rules (aim-fal.59)", () => {
       placerPrompt(
         {
           kind: "reorder",
-          scope: "idea:aim-0bsd1",
+          scope: "idea:bg-0bsd1",
           restructure: true,
           steering: "This one 100% had an order. Which means dependencies. Before reordering. Figure out the order, *and then* rearrange.",
           store: { dir: "/workspace/agent-beads" },
@@ -382,9 +382,9 @@ describe("steering and standing rules (aim-fal.59)", () => {
   });
 });
 
-describe("Allow restructure (aim-fal.72)", () => {
+describe("Allow restructure (bg-fal.72)", () => {
   const RULES = "Keep work and private projects apart.";
-  const job = (over: Partial<Extract<PlacerJob, { kind: "reorder" }>> = {}): PlacerJob => ({ kind: "reorder", scope: "idea:aim-fal", ...over });
+  const job = (over: Partial<Extract<PlacerJob, { kind: "reorder" }>> = {}): PlacerJob => ({ kind: "reorder", scope: "idea:bg-fal", ...over });
 
   it("leaves the prompt unticked as it was: nothing changes in br", () => {
     for (const level of ["all", "areas"] as const) {
@@ -400,12 +400,12 @@ describe("Allow restructure (aim-fal.72)", () => {
   it("puts the structure first, with what it may and may not do in br", () => {
     for (const level of ["all", "areas"] as const) {
       const prompt = placerPrompt(job({ level, restructure: true }), RULES);
-      expect(prompt).toMatch(/^Allow restructure: before you lay anything out, fix the structure of aim-fal and its descendants in br/);
+      expect(prompt).toMatch(/^Allow restructure: before you lay anything out, fix the structure of bg-fal and its descendants in br/);
       expect(prompt.indexOf("Allow restructure")).toBeLessThan(prompt.indexOf(level === "all" ? "Rearrange the layout" : "Rearrange the areas"));
-      expect(prompt).toContain(`layout_read with {"subtree": "aim-fal"}`);
+      expect(prompt).toContain(`layout_read with {"subtree": "bg-fal"}`);
       expect(prompt).toContain("`br dep add <issue> <depends-on> --type blocks|related`");
       expect(prompt).toContain("`br dep remove");
-      expect(prompt).toContain("First step, before you add anything: review the existing edges of aim-fal and its descendants and remove those that don't hold");
+      expect(prompt).toContain("First step, before you add anything: review the existing edges of bg-fal and its descendants and remove those that don't hold");
       expect(prompt).toContain("A→C that A→B→C already implies");
       expect(prompt).toContain("an edge to a \"moved to\" note where a direct edge to its target exists");
       expect(prompt).toMatch(/Each removal goes in the report with its reason and the command that undoes it/);
@@ -438,12 +438,12 @@ describe("Allow restructure (aim-fal.72)", () => {
   });
 
   it("starts through the same job key and label as a plain rearrangement", async () => {
-    expect(jobKey(job({ restructure: true }))).toBe("reorder:idea:aim-fal");
+    expect(jobKey(job({ restructure: true }))).toBe("reorder:idea:bg-fal");
     const { paseo, create } = fakePaseo(() => null);
     const placers = new Placers();
     await placers.dispatch(paseo, settings, job({ restructure: true, store: { dir: "/w" } }), { cwd: "/w" });
     const options = (create.mock.calls[0] as unknown as [{ prompt: string; labels: Record<string, string> }])[0];
-    expect(options.labels).toEqual({ "beads-graph.placer": "reorder:idea:aim-fal" });
+    expect(options.labels).toEqual({ "beads-graph.placer": "reorder:idea:bg-fal" });
     expect(options.prompt).toContain("Allow restructure");
   });
 });

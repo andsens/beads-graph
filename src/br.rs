@@ -36,7 +36,7 @@ pub struct Options {
     /// br's `--actor`. Without it br resolves the actor from its config and environment.
     pub actor: Option<String>,
     /// The actor of the writes the user makes by hand in the view: title, status, close, reopen, comments and
-    /// decision answers (aim-fal.75).
+    /// decision answers.
     /// Without it those carry the actor above too.
     pub user_actor: Option<String>,
     /// How often [`Tracker::changes`] looks at the JSONL
@@ -580,7 +580,7 @@ impl Tracker for BrTracker {
             if text.is_empty() {
                 bail!("an answer needs text");
             }
-            // The user's actor says who answered (aim-fal.75); it replaced the "User: " prefix of aim-fal.53.
+            // The user's actor says who answered; it replaced an earlier "User: " prefix.
             self.mutate_as_user(|res, actor, _| {
                 let storage = &mut res.storage;
                 require_issue(storage, id)?;

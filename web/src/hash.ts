@@ -5,7 +5,7 @@ export function hash32(s: string, salt = 0): number {
     h ^= s.charCodeAt(i);
     h = Math.imul(h, 0x01000193);
   }
-  // Final avalanche so neighbouring IDs (aim-fal.1, aim-fal.2) spread out.
+  // Final avalanche so neighbouring IDs spread out.
   h ^= h >>> 16;
   h = Math.imul(h, 0x85ebca6b);
   h ^= h >>> 13;

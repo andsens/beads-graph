@@ -47,7 +47,7 @@ const state: RenderState = {
   arch: params.arch,
   lift: params.lift,
 };
-// A highlight on a project root frames its base (aim-fal.70).
+// A highlight on a project root frames its base.
 state.attention!.baseBounds = (id) => scene.baseBounds(id);
 let sessions: Session[] = [];
 let dirty = true;
@@ -100,12 +100,12 @@ const host = new Host({
     invalidate();
   },
   placers() {
-    // The frames of where placers work come from their locks in the core now (aim-fal.73, applyLocks).
+    // The frames of where placers work come from their locks in the core now (applyLocks).
   },
   focus(nodeId) {
     params.focus = nodeId;
     writeParams(params);
-    // The same fly-to as everywhere (aim-fal.50: "Yup. Same flying"): the panel opens on arrival.
+    // The same fly-to as everywhere ("Yup. Same flying"): the panel opens on arrival.
     flyTo(nodeId);
   },
   theme(mode) {
@@ -120,7 +120,7 @@ const host = new Host({
   },
 });
 
-// A click on a node opens its card; More opens the side panel in its place (aim-fal.33).
+// A click on a node opens its card; More opens the side panel in its place.
 let panelOpen = false;
 const controls = new SessionControls(
   host,
@@ -146,7 +146,7 @@ const card = new Card(document.getElementById("card")!, controls, {
   focused(id) {
     return params.scope === "idea" && params.id === id;
   },
-  // Collapse and expand stay in this view, like an idea opened for now (aim-fal.55).
+  // Collapse and expand stay in this view, like an idea opened for now.
   collapse(id, collapse) {
     if (!scene.setCollapsed(id, collapse)) return;
     state.attention!.rebox();
@@ -167,7 +167,7 @@ const panel = new Panel(document.getElementById("panel")!, host, controls, {
   icon: (id) => projectIcon(scene, scene.model!, id),
 });
 
-// Notes at the top: the log of highlights (aim-fal.47) and of locks where work happens (aim-fal.73); a click frames the
+// Notes at the top: the log of highlights and of locks where work happens; a click frames the
 // target.
 const notes = new Notes(document.getElementById("notes")!, {
   go(t) {
@@ -192,7 +192,7 @@ const notes = new Notes(document.getElementById("notes")!, {
   },
 });
 
-// The search box (aim-fal.48): a picked match opens the side panel on its node, as if More was pressed on its card,
+// The search box: a picked match opens the side panel on its node, as if More was pressed on its card,
 // and the camera moves to it. A match outside the current scope first switches the view to its idea: the system it
 // belongs to, the same root the model gives every node ("It should switch the view to that idea").
 const search = new Search(document.getElementById("search") as HTMLInputElement, document.getElementById("search-results")!, {
@@ -207,7 +207,7 @@ const search = new Search(document.getElementById("search") as HTMLInputElement,
   },
 });
 
-// The archive (aim-fal.83.1). The core leaves archived issues out of the graph. The Archive button beside the search
+// The archive. The core leaves archived issues out of the graph. The Archive button beside the search
 // switches the search to them; picking one shows its archived epic (the top of its archived tree) alone, opened, the
 // canvas fitted to it, with a bar at the top to unarchive it or to go back.
 let archiveSearch = false;
@@ -315,16 +315,16 @@ document.getElementById("unarchive")!.addEventListener("click", async (e) => {
   }
 });
 
-/** Fly to a node and open it (aim-fal.50): once the camera is there it is selected, its side panel opens as if More
+/** Fly to a node and open it: once the camera is there it is selected, its side panel opens as if More
  *  was pressed on its card, and it pulses. Every move to a node goes this way: a search pick, a node picked in the side
- *  panel, the host focus, a band on the canvas edge, an edge end (aim-fal.51). */
+ *  panel, the host focus, a band on the canvas edge, an edge end. */
 function flyTo(id: string, approach = false): void {
   const m = scene.model?.nodes.get(id);
   if (!m) return;
   frameAfterBases = undefined;
   // An open card would ride along with its node; it closes. A side panel already open stays on its node till then.
   if (!panelOpen) select(undefined);
-  // A project root drawn as its base (aim-fal.70): the camera frames the base, and on arrival the root's card opens
+  // A project root drawn as its base: the camera frames the base, and on arrival the root's card opens
   // beside the base title, as a click on the title opens it, and the base outline pulses. Before the bases come
   // (a deep link on page load) it waits for them, from the start of its zoom in round the root's tree.
   const bb = scene.baseBounds(id);
@@ -355,7 +355,7 @@ function flyTo(id: string, approach = false): void {
     invalidate();
     return;
   }
-  // A node folded into a collapsed idea: the idea opens, as on a click on its node (aim-fal.55).
+  // A node folded into a collapsed idea: the idea opens, as on a click on its node.
   if (m.foldedInto) scene.setOpened(m.foldedInto, true);
   const p = scene.target(id);
   // The panel that opens on arrival covers the right of the canvas: the node lands in the middle of the rest, small
@@ -365,7 +365,7 @@ function flyTo(id: string, approach = false): void {
   const fit = cam.fitZoom(p.x - hw / FLY_NODE_SHARE, p.y - hh / FLY_NODE_SHARE, p.x + hw / FLY_NODE_SHARE, p.y + hh / FLY_NODE_SHARE, view, 0, FLY_MAX_K);
   const k = Math.min(Math.max(cam.k, FLY_MIN_K), fit);
   // A deep link on page load has nowhere to fly from: the camera starts zoomed out round the node and zooms in to it
-  // (aim-fal.50: "You can zoom in to it from a bit further away.").
+  // ("You can zoom in to it from a bit further away.").
   if (approach) cam.moveTo(p.x, p.y, clampZoom(k / FLY_APPROACH), { view, instant: true });
   cam.moveTo(p.x, p.y, k, {
     view,
@@ -393,7 +393,7 @@ const FLY_NODE_SHARE = 0.5;
 const FLY_APPROACH = 4;
 
 /** Fly to an area (a highlight, a lock's frame) and frame it, beside the side panel when it is open; it opens
- *  nothing (aim-fal.50). */
+ *  nothing. */
 function flyToArea(b: { x0: number; y0: number; x1: number; y1: number }): void {
   cam.frame(b.x0, b.y0, b.x1, b.y1, false, 1.5, viewRect(panelOpen && !!state.selected));
   invalidate();
@@ -421,7 +421,7 @@ function updateNotes(): void {
   notes.update(state.attention!.targets(cam, sessions, performance.now()));
 }
 
-// The tag of a highlight tells its age in minutes (aim-fal.71): redraw it now and then, also while it holds.
+// The tag of a highlight tells its age in minutes: redraw it now and then, also while it holds.
 window.setInterval(() => {
   if (state.attention?.highlighting) wakeOverlay();
 }, AGE_TICK);
@@ -448,7 +448,7 @@ function applyHighlight(data: unknown): void {
 }
 
 /** The user is active on the graph (the mouse moves over it, a press, the wheel, a zoom key): held highlights start
- *  their countdown, and ended log entries their clear (aim-fal.47). */
+ *  their countdown, and ended log entries their clear. */
 function activity(): void {
   notes.interacted();
   const now = performance.now();
@@ -491,7 +491,7 @@ function refreshPanel(): void {
     return;
   }
   const list = sessions.filter((s) => s.nodeId === state.selected);
-  // The card (or the panel) is open on the node: its orange and red rings stop pulsing (aim-fal.36).
+  // The card (or the panel) is open on the node: its orange and red rings stop pulsing.
   quieten(state.selected, list);
   if (panelOpen) {
     card.hide();
@@ -503,7 +503,7 @@ function refreshPanel(): void {
   }
 }
 
-/** Collapsed ideas opened for now fold back once something outside them is selected (aim-fal.55); a
+/** Collapsed ideas opened for now fold back once something outside them is selected; a
  *  click on empty canvas leaves them open. */
 function foldOthers(id: string): void {
   const m = scene.model?.nodes.get(id);
@@ -521,7 +521,7 @@ function openCard(id: string | undefined): void {
 }
 
 /** Centre on a node and frame it with its subtree and decisions. A project root drawn as its base frames the whole
- *  base: its own stored position is where the hidden root was left, often beside its tree or off it (aim-fal.79). */
+ *  base: its own stored position is where the hidden root was left, often beside its tree or off it. */
 function focusOn(id: string, instant = false): void {
   const m = scene.model?.nodes.get(id);
   if (!m) return;
@@ -547,13 +547,13 @@ function fitAll(instant = false): void {
 
 // --- Loading ---------------------------------------------------------------------------------------------
 
-// The view writes no positions (aim-fal.24): agents place nodes through the core's MCP server, and the view draws
+// The view writes no positions: agents place nodes through the core's MCP server, and the view draws
 // what the core holds, applying every `event: layout` as it comes.
 /** An `event: layout`: apply the change. */
 async function applyLayout(e: LayoutEvent | undefined): Promise<void> {
   if (!e) {
     // Missed changes: take the layout whole. One the core can't give, or an empty one while this view has positions
-    // (a broken file, aim-fal.68), changes nothing: the last good positions stay.
+    // (a broken file), changes nothing: the last good positions stay.
     let layout;
     try {
       layout = await fetchLayout();
@@ -570,7 +570,7 @@ async function applyLayout(e: LayoutEvent | undefined): Promise<void> {
   flyIfPlaced();
 }
 
-// Section frames (aim-fal.44): the list comes whole with every `event: sections`; without data (missed changes) and
+// Section frames: the list comes whole with every `event: sections`; without data (missed changes) and
 // once at the start it is fetched. A fetch answered after a newer event is dropped.
 let sectionsSeq = 0;
 async function applySections(list: Section[] | undefined): Promise<void> {
@@ -584,7 +584,7 @@ async function applySections(list: Section[] | undefined): Promise<void> {
   invalidate();
 }
 
-// Project bases (aim-fal.46): the core works them out from the layout; fetched once at the start and again shortly
+// Project bases: the core works them out from the layout; fetched once at the start and again shortly
 // after every graph or layout change (a burst of changes, one fetch). A fetch answered after a newer one is dropped.
 let basesSeq = 0;
 let basesTimer: number | undefined;
@@ -708,7 +708,7 @@ async function load(first: boolean): Promise<void> {
     if (params.scope === "repo" && !params.repo) throw new Error("scope=repo needs a repo parameter (owner/name).");
     if (first && params.scope === "repo") {
       // The store's own repo opens as everything, the address following, so the camera and a reload are
-      // everything's too. A repo without issues stays: every node shows dim (aim-fal.28), the view shows it dim.
+      // everything's too. A repo without issues stays: every node shows dim, the view shows it dim.
       fallback = await repoFallback(params.repo!);
       if (fallback) {
         params.scope = "everything";
@@ -728,7 +728,7 @@ async function load(first: boolean): Promise<void> {
     if (!first && key === lastGraphKey) return;
     lastGraphKey = key;
     const graph = JSON.parse(text) as Graph;
-    // No graph drawn before its layout is there (aim-fal.68): without it every node would fall back to a spot of its
+    // No graph drawn before its layout is there: without it every node would fall back to a spot of its
     // own, one big pile. A quiet note says so, and the load tries again shortly.
     const missing =
       layout instanceof Error ? layout.message : layout && graph.nodes.length && !Object.keys(layout.positions).length ? "the layout is empty" : undefined;
@@ -753,7 +753,7 @@ async function load(first: boolean): Promise<void> {
     const shown = (id: string | undefined) => (id && model.nodes.has(id) ? id : undefined);
     const back = initial ? readViewState() : undefined;
     if (back) {
-      // A reload or a remount puts back what was there (aim-fal.50): the camera, the selection, and its
+      // A reload or a remount puts back what was there: the camera, the selection, and its
       // card or side panel only if one was open.
       cam.moveTo(back.x, back.y, back.k, true);
       const sel = shown(back.selected);
@@ -763,9 +763,9 @@ async function load(first: boolean): Promise<void> {
       }
       initial = false;
     } else if (first) {
-      // Where to look (aim-fal.15): focus in the URL, else where this view was left, else (the idea scope) its
+      // Where to look: focus in the URL, else where this view was left, else (the idea scope) its
       // sun, else everything fitted. A deep link on page load zooms in to its node from a bit farther out and opens
-      // it, as every fly-to does (aim-fal.50).
+      // it, as every fly-to does.
       const focus = shown(params.focus);
       if (focus && initial) {
         flyTo(focus, true);
@@ -788,7 +788,7 @@ async function load(first: boolean): Promise<void> {
 }
 
 /** The Everything button, and the scope flag the renderer reads. (The status line that also said scope, issue count
- *  and host went with aim-fal.54.) */
+ *  and host went when the zoom bar came.) */
 function scopeState(): void {
   state.everything = params.scope === "everything" && !archiveView;
   document.getElementById("everything")!.hidden = params.scope === "everything" || !!archiveView;
@@ -804,7 +804,7 @@ function showError(msg: string | undefined, quiet = false): void {
   box.classList.toggle("quiet", quiet);
 }
 
-/** The first load found no layout to draw (aim-fal.68): say so quietly and load again in a moment. */
+/** The first load found no layout to draw: say so quietly and load again in a moment. */
 const LAYOUT_RETRY_MS = 2000;
 let layoutRetry: number | undefined;
 function waitForLayout(why: string): void {
@@ -842,13 +842,13 @@ watchDpr();
 resize();
 
 const pointers = new Map<number, { x: number; y: number }>();
-// A drag pans, wherever it starts: on a node too (aim-fal.24, nodes are the agents' to place). `id` is the node under
+// A drag pans, wherever it starts: on a node too (nodes are the agents' to place). `id` is the node under
 // the press, selected when the press ends without moving.
-// `fly` is the node a press flies to when it ends without moving: on its band at the canvas edge (aim-fal.50), or on the
-// knob of an edge end at the selected node (aim-fal.51). `area` is the frame (placer or highlight) a press on its band flies to.
+// `fly` is the node a press flies to when it ends without moving: on its band at the canvas edge, or on the
+// knob of an edge end at the selected node. `area` is the frame (placer or highlight) a press on its band flies to.
 type Area = { x0: number; y0: number; x1: number; y1: number };
 let gesture: { kind: "pan" | "pinch"; id?: string; fly?: string; area?: Area; moved: boolean; startX: number; startY: number; dist?: number } | undefined;
-// With the space bar held, moving the mouse pans without a button (as in drawing apps; aim-fal.24).
+// With the space bar held, moving the mouse pans without a button (as in drawing apps).
 let spaceHeld = false;
 let lastMove: { x: number; y: number } | undefined;
 
@@ -955,12 +955,12 @@ canvas.addEventListener("dblclick", (e) => {
   if (!id) return;
   const s = sessionToOpen(id);
   if (s) host.openSession(s.id); // sends only with open-session
-  // Starts only on a ready node, the same rule as the panel's button (aim-fal.4).
-  // On the node's suggested model and effort, or what its side panel picked (aim-fal.87).
+  // Starts only on a ready node, the same rule as the panel's button.
+  // On the node's suggested model and effort, or what its side panel picked.
   else if (scene.model?.nodes.get(id)?.node.ready) controls.start(id); // sends only with start-session
 });
 
-/** Of the sessions on a node, the most recent, whatever its state (aim-fal.4): the latest updatedAt,
+/** Of the sessions on a node, the most recent, whatever its state: the latest updatedAt,
  *  and where that's missing on either, the later in the host's list. */
 function sessionToOpen(nodeId: string): Session | undefined {
   const time = (s: Session) => (s.updatedAt ? Date.parse(s.updatedAt) : NaN);
@@ -979,7 +979,7 @@ function visibleSessions(list: Session[]): string {
   return JSON.stringify(list.map((s) => [s.id, s.nodeId, s.title, s.state, s.harness, s.where, s.questions, s.error]));
 }
 
-// Rings that stopped pulsing because their node's card or panel was opened (aim-fal.36): waiting and
+// Rings that stopped pulsing because their node's card or panel was opened: waiting and
 // failed sessions per session and what it asks or reports (quietKey), open decisions per node. Kept in localStorage
 // so a reload doesn't start them again. A session that leaves the state, or asks or reports something new, pulses
 // again; a decision that was settled and reopened stays quiet.
@@ -1136,7 +1136,7 @@ everything.addEventListener("click", () => void setView({ scope: "everything" })
 let devMode = false;
 let markerOn = false;
 const markerButton = document.getElementById("marker")!;
-// The dev controls box (aim-fal.78): hidden until dev mode and an open job with controls.
+// The dev controls box: hidden until dev mode and an open job with controls.
 mountDevControls(document.body, () => invalidate());
 
 function setMarker(on: boolean): void {
@@ -1182,14 +1182,14 @@ async function loadDev(): Promise<void> {
   invalidate();
 }
 
-// --- Rearrange (aim-fal.21; called Reorder until aim-fal.72, the code keeps that name) ----------------------
+// --- Rearrange (formerly Reorder; the code keeps that name) ----------------------
 // An agent lays out a scope again through the host. The scopes on offer: the current view (the default), the
 // selected node with its descendants, and everything. A level, all nodes or only areas (projects move whole), and
-// optional steering text go along (aim-fal.59), and Allow restructure: the agent may first change the structure of
-// the scope in br (aim-fal.72).
+// optional steering text go along, and Allow restructure: the agent may first change the structure of
+// the scope in br.
 
 const reorderMenu = document.getElementById("reorder-menu") as HTMLFormElement;
-// The steering field (aim-fal.74): Ctrl+Enter starts as Start does, Esc closes the menu as Cancel does.
+// The steering field: Ctrl+Enter starts as Start does, Esc closes the menu as Cancel does.
 const reorderSteering = textInput({
   multiline: true,
   rows: 3,
@@ -1262,7 +1262,7 @@ reorderMenu.addEventListener("submit", (e) => {
   // The agent shows up in the host; its placements move the nodes here as they land.
 });
 
-// Auto-archive (aim-fal.83.1: "Yes, but call it Auto-archive or something."): an agent archives the finished
+// Auto-archive ("Yes, but call it Auto-archive or something."): an agent archives the finished
 // work of a scope, the same scopes as Rearrange, whole projects or epics by its own judgement, and reports each.
 const autoArchiveMenu = document.getElementById("auto-archive-menu") as HTMLFormElement;
 function openAutoArchive(): void {
@@ -1300,7 +1300,7 @@ document.getElementById("legend-toggle")!.addEventListener("click", () => {
 
 // --- Frame loop ------------------------------------------------------------------------------------------
 
-// --- The camera per view (aim-fal.15) ------------------------------------------------------------------
+// --- The camera per view ------------------------------------------------------------------
 
 /** The view's name for the core's camera store (contract section 2). */
 function viewKey(): string {
@@ -1343,7 +1343,7 @@ document.addEventListener("visibilitychange", () => {
 // lost its surface) comes back blank: draw it again.
 for (const c of [canvas, overlay]) c.addEventListener("contextrestored", () => invalidate());
 
-// What a reload or a remount puts back (aim-fal.50: "a. If possible. Assuming it's a client side state
+// What a reload or a remount puts back ("a. If possible. Assuming it's a client side state
 // save"): per view, in this tab only, the camera, the selection, whether its card or side panel was open, and the
 // focus in the URL then, which this view wrote by selecting or went to already. A focus in the URL that is neither is a
 // deep link (a chat link, a typed URL): it flies there and opens the node instead.
@@ -1387,7 +1387,7 @@ function readViewState(): ViewState | undefined {
     if (!raw) return undefined;
     const v = JSON.parse(raw) as ViewState;
     if (![v.x, v.y, v.k].every(Number.isFinite)) return undefined;
-    // A focus in the URL of a page that wasn't reloaded is a deep link (aim-fal.70): the graph screen opened on a node
+    // A focus in the URL of a page that wasn't reloaded is a deep link: the graph screen opened on a node
     // from a "Show on graph" pill or a chat link, also again on the node it showed last, flies there and zooms in. A
     // reload (or back and forward) puts back what was there, as does a focus this view wrote or loaded with.
     const nav = (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)?.type;
@@ -1443,7 +1443,7 @@ function frame(now: number): void {
     grid.update(cam, pal);
     minimap.draw(scene, pal);
   }
-  // The moving rings and edge bands, each on its own small canvas (aim-fal.56).
+  // The moving rings and edge bands, each on its own small canvas.
   // Live while the camera or the nodes move (the page draws every frame then anyway); at rest they play by themselves.
   if (sceneDirty || movingLive) {
     const live = camMoving || sceneMoving || !!state.moving;

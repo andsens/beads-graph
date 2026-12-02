@@ -16,11 +16,11 @@ export interface GraphNode {
   /** The acceptance criteria as the tracker holds them, usually a `- [ ]` checklist; left out when empty. */
   acceptance?: string;
   parent?: string;
-  /** The model and effort whoever filed the issue suggests for a session on it (aim-fal.87); left out without. */
+  /** The model and effort whoever filed the issue suggests for a session on it; left out without. */
   suggest?: Suggest;
 }
 
-/** A suggested or picked model (`provider/model`) and effort (a thinking option ID of its provider), aim-fal.87. */
+/** A suggested or picked model (`provider/model`) and effort (a thinking option ID of its provider). */
 export interface Suggest {
   model?: string;
   effort?: string;
@@ -67,7 +67,7 @@ export interface StoredPosition {
   auto?: boolean;
 }
 
-/** A section of the layout (aim-fal.44): nodes a placer laid out together by one scheme, drawn inside a frame. */
+/** A section of the layout: nodes a placer laid out together by one scheme, drawn inside a frame. */
 export interface Section {
   id: string;
   label: string;
@@ -75,15 +75,15 @@ export interface Section {
   ids: string[];
 }
 
-/** A bend point of an edge route (aim-fal.23), in layout units. */
-/** A project base (aim-fal.46, GET /api/bases): the root drawn as a shape under its descendants. */
+/** A bend point of an edge route, in layout units. */
+/** A project base (GET /api/bases): the root drawn as a shape under its descendants. */
 export interface Base {
   id: string;
   title: string;
   /** A closed polygon, smooth enough to draw as is, as [x, y] pairs in layout units. */
   outline: [number, number][];
   nodes: number;
-  /** The idea is collapsed (aim-fal.55): everything in it is closed. The node drawn in place of the base and the
+  /** The idea is collapsed: everything in it is closed. The node drawn in place of the base and the
    *  nodes on it, its centre and full size in layout units. */
   collapsed?: { x: number; y: number; width: number; height: number };
 }
@@ -112,7 +112,7 @@ export interface Session {
   updatedAt?: string;
   /** While waiting: what the session asks, one entry per pending question or permission, plain text. */
   questions?: string[];
-  /** While waiting: the same, structured and answerable, one per pending question or permission (aim-fal.53). */
+  /** While waiting: the same, structured and answerable, one per pending question or permission. */
   prompts?: Prompt[];
   /** When failed: the error the harness reports. */
   error?: string;

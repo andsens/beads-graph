@@ -1,11 +1,11 @@
-// What keeps moving at rest (aim-fal.56): the moving status rings and the bands on the canvas edge towards those out
+// What keeps moving at rest: the moving status rings and the bands on the canvas edge towards those out
 // of view. Each is a small canvas of its own, just large enough for it, moved into place by a transform.
 //
 // At rest a sprite is a sheet: one period of its animation drawn once, frame under frame, and played by a stepped
 // transform animation that the compositor runs. The page then asks for no animation frames at all. Every frame the
 // page draws costs a commit, and in Chromium a commit costs time for each full-screen canvas on the page whether it
 // changed or not: drawing these on the overlay every frame cost 500 to 900 ms of main thread per second at zoom 0.8
-// (aim-fal.56; an empty requestAnimationFrame loop alone cost about 220). While the camera or the nodes move the
+// (an empty requestAnimationFrame loop alone cost about 220). While the camera or the nodes move the
 // page draws every frame anyway, and the sprites are drawn live, one frame each, as the overlay drew them.
 
 /** A rectangle in CSS pixels of the view. */

@@ -29,7 +29,7 @@ export function withMe(url: string, me: string): string {
 }
 
 /** The view's URL parameters that a Paseo screen carries as its own params (contract section 3); elevation,
- *  crossings and arch so a chat link can switch the depth trials (aim-fal.57, aim-fal.58, aim-fal.76). */
+ *  crossings and arch so a chat link can switch the depth trials. */
 export const VIEW_PARAMS = ["scope", "repo", "id", "focus", "elevation", "crossings", "related", "arch", "lift"] as const;
 
 /** The plugin screen that shows the view; its params are the view's URL parameters. */

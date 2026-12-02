@@ -13,9 +13,9 @@ describe("parseViewMessage", () => {
       type: "open-session",
       sessionId: "a1",
     });
-    expect(parseViewMessage(wrap({ type: "start-session", nodeId: "aim-fal.4" }))).toEqual({
+    expect(parseViewMessage(wrap({ type: "start-session", nodeId: "bg-fal.4" }))).toEqual({
       type: "start-session",
-      nodeId: "aim-fal.4",
+      nodeId: "bg-fal.4",
     });
     expect(parseViewMessage(wrap({ type: "send-message", sessionId: "a1", text: "hi" }))).toEqual(
       { type: "send-message", sessionId: "a1", text: "hi" },
@@ -66,8 +66,8 @@ describe("originOf", () => {
 
 const session: Session = {
   id: "a1",
-  nodeId: "aim-fal.4",
-  title: "aim-fal.4",
+  nodeId: "bg-fal.4",
+  title: "bg-fal.4",
   state: "running",
   harness: "paseo",
   where: "desktop",
@@ -94,24 +94,24 @@ function setup(
 }
 
 describe("createHostBridge", () => {
-  it("starts an icon redraw and tells the view it runs (aim-fal.60)", async () => {
+  it("starts an icon redraw and tells the view it runs (bg-fal.60)", async () => {
     const { posted, options, bridge } = setup(["change-icon"]);
     bridge.receive(wrap({ type: "ready" }));
     posted.length = 0;
-    bridge.receive(wrap({ type: "change-icon", nodeId: "aim-cbcj", text: "two gears, teal and amber" }));
-    expect(options.changeIcon).toHaveBeenCalledWith("aim-cbcj", "two gears, teal and amber");
+    bridge.receive(wrap({ type: "change-icon", nodeId: "bg-cbcj", text: "two gears, teal and amber" }));
+    expect(options.changeIcon).toHaveBeenCalledWith("bg-cbcj", "two gears, teal and amber");
     await vi.waitFor(() => expect(posted).toHaveLength(1));
-    expect(posted[0]).toMatchObject({ type: "change-icon-result", nodeId: "aim-cbcj", ok: true });
+    expect(posted[0]).toMatchObject({ type: "change-icon-result", nodeId: "bg-cbcj", ok: true });
   });
 
-  it("passes a refusal to the view as its message (aim-fal.60)", async () => {
+  it("passes a refusal to the view as its message (bg-fal.60)", async () => {
     const { posted, options, bridge } = setup(["change-icon"]);
     options.changeIcon.mockRejectedValueOnce(new Error("No icon model is set"));
     bridge.receive(wrap({ type: "ready" }));
     posted.length = 0;
-    bridge.receive(wrap({ type: "change-icon", nodeId: "aim-cbcj", text: "gears" }));
+    bridge.receive(wrap({ type: "change-icon", nodeId: "bg-cbcj", text: "gears" }));
     await vi.waitFor(() => expect(posted).toHaveLength(1));
-    expect(posted[0]).toEqual(wrap({ type: "change-icon-result", nodeId: "aim-cbcj", ok: false, message: "No icon model is set" }));
+    expect(posted[0]).toEqual(wrap({ type: "change-icon-result", nodeId: "bg-cbcj", ok: false, message: "No icon model is set" }));
   });
 
   it("says when a redraw of the icon still runs, and ignores a blank request or a missing capability", async () => {
@@ -176,14 +176,14 @@ describe("createHostBridge", () => {
   it("carries the view's requests to the host", async () => {
     const { options, bridge } = setup();
     bridge.receive(wrap({ type: "open-session", sessionId: "a1" }));
-    bridge.receive(wrap({ type: "start-session", nodeId: "aim-fal.4" }));
+    bridge.receive(wrap({ type: "start-session", nodeId: "bg-fal.4" }));
     bridge.receive(wrap({ type: "send-message", sessionId: "a1", text: "status?" }));
     expect(options.openSession).toHaveBeenCalledWith("a1");
-    expect(options.startSession).toHaveBeenCalledWith("aim-fal.4", {});
+    expect(options.startSession).toHaveBeenCalledWith("bg-fal.4", {});
     expect(options.sendMessage).toHaveBeenCalledWith("a1", "status?");
   });
 
-  it("carries the model and effort a start picked (aim-fal.87)", () => {
+  it("carries the model and effort a start picked (bg-fal.87)", () => {
     const { options, bridge } = setup();
     bridge.receive(wrap({ type: "start-session", nodeId: "n", model: "claude/claude-haiku-5-5", effort: "low" }));
     expect(options.startSession).toHaveBeenLastCalledWith("n", { model: "claude/claude-haiku-5-5", effort: "low" });
@@ -193,7 +193,7 @@ describe("createHostBridge", () => {
     expect(options.startSession).toHaveBeenCalledTimes(2);
   });
 
-  it("sends the models catalog with start-session, on ready and when it changes (aim-fal.87)", () => {
+  it("sends the models catalog with start-session, on ready and when it changes (bg-fal.87)", () => {
     const catalog = { models: [{ id: "claude/claude-opus-5-5", label: "Opus 5.5", efforts: [{ id: "high", label: "High" }], defaultEffort: "medium" }], defaultModel: "claude/claude-sonnet-5-5" };
     const { posted, bridge } = setup();
     bridge.setModels(catalog);
@@ -211,14 +211,14 @@ describe("createHostBridge", () => {
 
   it("carries a reorder only when it offers one", () => {
     const { options, bridge } = setup();
-    bridge.receive(wrap({ type: "reorder", scope: "idea:aim-fal" }));
+    bridge.receive(wrap({ type: "reorder", scope: "idea:bg-fal" }));
     expect(options.reorder).not.toHaveBeenCalled();
     const offered = setup(["sessions", "reorder"]);
-    offered.bridge.receive(wrap({ type: "reorder", scope: "idea:aim-fal" }));
-    expect(offered.options.reorder).toHaveBeenCalledWith("idea:aim-fal", { level: undefined, steering: undefined });
+    offered.bridge.receive(wrap({ type: "reorder", scope: "idea:bg-fal" }));
+    expect(offered.options.reorder).toHaveBeenCalledWith("idea:bg-fal", { level: undefined, steering: undefined });
     offered.bridge.receive(wrap({ type: "reorder", scope: "" }));
     expect(offered.options.reorder).toHaveBeenCalledTimes(1);
-    // aim-fal.59: the level and the steering go along; an unknown level is dropped with the message
+    // bg-fal.59: the level and the steering go along; an unknown level is dropped with the message
     offered.bridge.receive(wrap({ type: "reorder", scope: "everything", level: "areas", steering: "work left" }));
     expect(offered.options.reorder).toHaveBeenLastCalledWith("everything", { level: "areas", steering: "work left" });
     offered.bridge.receive(wrap({ type: "reorder", scope: "everything", restructure: true }));
@@ -245,7 +245,7 @@ describe("createHostBridge", () => {
   it("ignores requests for capabilities it did not offer", () => {
     const { options, bridge } = setup(["sessions"]);
     bridge.receive(wrap({ type: "open-session", sessionId: "a1" }));
-    bridge.receive(wrap({ type: "start-session", nodeId: "aim-fal.4" }));
+    bridge.receive(wrap({ type: "start-session", nodeId: "bg-fal.4" }));
     bridge.receive(wrap({ type: "send-message", sessionId: "a1", text: "x" }));
     expect(options.openSession).not.toHaveBeenCalled();
     expect(options.startSession).not.toHaveBeenCalled();
@@ -256,7 +256,7 @@ describe("createHostBridge", () => {
     const { options, bridge } = setup();
     const error = new Error("no provider");
     options.startSession.mockRejectedValueOnce(error);
-    bridge.receive(wrap({ type: "start-session", nodeId: "aim-fal.4" }));
+    bridge.receive(wrap({ type: "start-session", nodeId: "bg-fal.4" }));
     await vi.waitFor(() => expect(options.onError).toHaveBeenCalledWith(error));
   });
 
@@ -268,11 +268,11 @@ describe("createHostBridge", () => {
     posted.length = 0;
     bridge.setCapabilities(["sessions"]);
     bridge.setCapabilities(["sessions", "start-session"]);
-    bridge.focus("aim-fal");
+    bridge.focus("bg-fal");
     bridge.theme("light");
     expect(posted).toEqual([
       wrap({ type: "hello", host: "paseo", capabilities: ["sessions", "start-session"] }),
-      wrap({ type: "focus", nodeId: "aim-fal" }),
+      wrap({ type: "focus", nodeId: "bg-fal" }),
       wrap({ type: "theme", mode: "light" }),
     ]);
   });

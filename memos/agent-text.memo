@@ -113,7 +113,7 @@ EOF
 -- node-session-prompt/pragmas --
 filter=beads-graph.text=node-session
 -- node-session-prompt/annotations --
-rationale=Agreed on 2026-11-29 (aim-fal.40).
+rationale=Agreed on 2026-11-29.
 -- node-session-prompt/instructions --
 Work on <id>: `br show <id>` and the issues it links to hold the spec, and its acceptance items are what done means.
 Claim it first: `br update <id> --claim --actor claude --harness paseo --agent-name $PASEO_AGENT_ID`.

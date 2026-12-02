@@ -1,10 +1,10 @@
-// One text input for every free-text box of the view (aim-fal.74): the session message box, the decision answer, the
+// One text input for every free-text box of the view: the session message box, the decision answer, the
 // answer typed to a session question, Change icon, the dev note box and the Rearrange steering field.
 //
 // One key rule: Ctrl+Enter (Cmd+Enter on a Mac) submits a multi-line box, Enter submits a single-line field, Esc
 // cancels where the caller has a cancel. The placeholder names the key the same way everywhere. A multi-line box grows
 // with its text up to a cap and scrolls past it, without a resize handle or a visible scrollbar, and wraps long words
-// (the overflow lessons of aim-fal.71). The submit button, when the box has one beside it, never gets pushed out. A
+// (lessons from earlier overflow bugs). The submit button, when the box has one beside it, never gets pushed out. A
 // draft lives in a map of the caller, keyed by `draftKey`, so a re-render keeps it; `keepFocus` (dom.ts) finds the box
 // again by the same key and puts the focus and caret back.
 //

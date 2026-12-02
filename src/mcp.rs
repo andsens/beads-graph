@@ -20,7 +20,7 @@ use crate::tracker::Tracker;
 const RENDER_MARGIN: f64 = 60.0;
 
 /// Whether the section tools (layout_section_set, layout_section_clear) are offered and layout_read answers name
-/// sections. Off while section frames are on hold (aim-fal.44); the code stays so they can be switched back on.
+/// sections. Off while section frames are on hold; the code stays so they can be switched back on.
 const SECTIONS: bool = false;
 
 /// The tools a section belongs to (see [`SECTIONS`])
@@ -33,7 +33,7 @@ const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-0
 /// The server instructions: what the server is, the core rules, and which tool description holds the rest of the
 /// guidance (projects, sections and the rearrange steps in layout_read, rules 1 to 7 and the checks in layout_place,
 /// rule 8 in layout_route, the scheme catalogue in layout_metrics). Claude Code cuts the instructions and each tool
-/// description at 4,096 characters (aim-fal.61), so the instructions stay short and no description grows past it;
+/// description at 4,096 characters, so the instructions stay short and no description grows past it;
 /// tests/serve.rs checks both. The answer to `initialize` adds [`link_instructions`].
 pub const INSTRUCTIONS: &str = "\
 beads-graph lays out the issue graph by hand: every node sits where an agent or the user put it, and the view draws \
@@ -204,7 +204,7 @@ fn tools() -> Value {
                             "properties": {"x": {"type": "number"}, "y": {"type": "number"}},
                             "required": ["x", "y"]
                         },
-                        "description": "Issue ID to position, e.g. {\"aim-fal.21\": {\"x\": 120, \"y\": -40}}"
+                        "description": "Issue ID to position, e.g. {\"bg-fal.21\": {\"x\": 120, \"y\": -40}}"
                     }
                 },
                 "required": ["positions"]
@@ -339,7 +339,7 @@ fn tools() -> Value {
                                 "required": ["x", "y"]
                             }
                         },
-                        "description": "\"<from> <to>\" to its waypoints, e.g. {\"aim-fal.23 aim-fal\": [{\"x\": 40, \"y\": -80}, {\"x\": 120, \"y\": -80}]}"
+                        "description": "\"<from> <to>\" to its waypoints, e.g. {\"bg-fal.23 bg-fal\": [{\"x\": 40, \"y\": -80}, {\"x\": 120, \"y\": -80}]}"
                     }
                 },
                 "required": ["routes"]
@@ -453,13 +453,13 @@ fn tools() -> Value {
     Creates or replaces a section: a set of nodes you laid out together by one placement scheme. The view draws a \
     light frame around them with the label at its top edge, under the edges and nodes, following them as they move. \
     `id` names the section, unique in the graph: start it with the root issue of the tree it is in, e.g. \
-    `aim-fal/core`. Setting an `id` again replaces that section whole. `scheme` names the scheme the section \
+    `bg-fal/core`. Setting an `id` again replaces that section whole. `scheme` names the scheme the section \
     follows; `ids` are its nodes. Keep sections apart, so their frames don't overlap. layout_read answers name the \
     sections its nodes are in.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "id": {"type": "string", "description": "The section's name, e.g. aim-fal/core"},
+                    "id": {"type": "string", "description": "The section's name, e.g. bg-fal/core"},
                     "label": {"type": "string", "description": "Shown at the top of the frame: a few words"},
                     "scheme": {"type": "string", "description": "The placement scheme the section follows"},
                     "ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "Issue IDs of its nodes"}
@@ -514,7 +514,7 @@ fn tools() -> Value {
             "title": "Archive a finished subtree",
             "description": "\
     Archives the issue `id` with its whole subtree (every issue below it by parent): each gets the label `archived`, \
-    and the graph leaves them out from then on (aim-fal.83.1). Archive finished work as a whole, a project or an \
+    and the graph leaves them out from then on. Archive finished work as a whole, a project or an \
     epic, not single leaves. The answer lists the subtree (`ids`) and those of it that aren't closed (`open`). \
     `dryRun: true` answers the same and archives nothing: use it to check a subtree first. Nothing is lost: the user \
     brings a subtree back from the view's archive. Changes no issue but its labels, and no layout.",
@@ -569,7 +569,7 @@ fn tools() -> Value {
     Points the user to part of the graph: the view draws a frame round the nodes `ids` and the rectangle `region` \
     (either or both), with `label` on it, e.g. the nodes you are asking about or a plan you just filed. When the \
     frame is out of their view, an entry in the log at the upper right says who highlights what; a click on it takes \
-    them there. `from` names you in the log (a few words, e.g. `Orchestrator (aim-fal)`). The highlight stays for `seconds` (default \
+    them there. `from` names you in the log (a few words, e.g. `Orchestrator`). The highlight stays for `seconds` (default \
     30) once the user is at the view, beside any others of yours; they may drop it sooner. The answer gives its `id`. \
     `clear: true` drops all of yours, `clear: [<id>, …]` those of yours with these IDs. \
     Changes nothing in the graph or the layout.",
@@ -659,7 +659,7 @@ where
     }
 }
 
-/// How to link to a node in a chat (aim-fal.5): a link to the view at the address the agent reached this server on,
+/// How to link to a node in a chat: a link to the view at the address the agent reached this server on,
 /// from the `Host` header when it is a loopback address with a port, else a placeholder.
 fn link_instructions(host: Option<&str>) -> String {
     let address = host
@@ -667,7 +667,7 @@ fn link_instructions(host: Option<&str>) -> String {
         .unwrap_or("<this server's host:port>");
     format!(
         "To point the user at an issue in a chat, write a markdown link to the view with its ID as `focus`: \
-[aim-fal.5](http://{address}/?focus=aim-fal.5). In Paseo with the beads-graph plugin a click opens the graph \
+[bg-fal.5](http://{address}/?focus=bg-fal.5). In Paseo with the beads-graph plugin a click opens the graph \
 screen on that node; elsewhere it opens the view in the browser."
     )
 }
@@ -771,14 +771,14 @@ where
 }
 
 fn text_result(v: &Value, is_error: bool) -> Value {
-    // Compact: indentation would cost a third of the answer in tokens (aim-fal.69)
+    // Compact: indentation would cost a third of the answer in tokens
     let text = serde_json::to_string(v).expect("JSON serialises");
     json!({"content": [{"type": "text", "text": text}], "structuredContent": v, "isError": is_error})
 }
 
 /// How many IDs `event: attention` lists; `more` counts the rest
 const ATTENTION_IDS: usize = 400;
-/// The longest label of a highlight, in characters (aim-fal.47: "Max chars: 20 (?)")
+/// The longest label of a highlight, in characters ("Max chars: 20 (?)")
 const LABEL_CHARS: usize = 20;
 
 /// `event: attention`: where a layout call looked (`region`, joined with the bounds of the outlines of `ids` where they
@@ -846,7 +846,7 @@ fn args<A: for<'de> Deserialize<'de>>(v: Value) -> Result<A, Failure> {
     serde_json::from_value(v).map_err(|e| Failure::Tool(format!("arguments: {e}")))
 }
 
-/// How many nodes one `layout_read` answer holds unless asked otherwise, and at most (aim-fal.69). On the whole store
+/// How many nodes one `layout_read` answer holds unless asked otherwise, and at most. On the whole store
 /// (1412 nodes, 2026-11-30) a node cost 250 characters of compact JSON with its edges on average and the fullest page
 /// 46 kB, some 15k tokens: under the 25k tokens Claude Code takes from a tool by default (MAX_MCP_OUTPUT_TOKENS).
 /// The whole store was 352 kB, too much for one answer however compact, hence pages.
@@ -1045,7 +1045,7 @@ fn arrange_request(shape: &Shape, a: ArrangeArgs) -> Result<arrange::Request, Fa
     {
         add(id, &mut named);
     }
-    // a project root isn't drawn: it moves with its project (aim-fal.46)
+    // a project root isn't drawn: it moves with its project
     let roots: Vec<String> = a
         .roots
         .iter()
@@ -1139,7 +1139,7 @@ fn short(text: &str, max: usize) -> String {
     }
 }
 
-/// graph_archive (aim-fal.83.1)
+/// graph_archive
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct ArchiveArgs {
@@ -1354,7 +1354,7 @@ async fn call<T>(s: &AppState<T>, name: &str, raw: Value, agent: &str) -> Result
 where
     T: Tracker + Clone + Send + Sync + 'static,
 {
-    // every call of the holder renews its lock (aim-fal.73)
+    // every call of the holder renews its lock
     s.locks_touch(agent);
     let graph = read_graph(&s.tracker).await?;
     let shape = Shape::new(&graph);

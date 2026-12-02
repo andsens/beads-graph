@@ -11,8 +11,8 @@ import { ViewServer, listeningUrl, serveArgs } from "../server/view-server";
 
 describe("viewUrl", () => {
   it("carries the view parameters and the theme", () => {
-    expect(viewUrl("http://127.0.0.1:4000/", { scope: "idea", id: "aim-fal", focus: "aim-fal.5" }, "dark")).toBe(
-      "http://127.0.0.1:4000/?scope=idea&id=aim-fal&focus=aim-fal.5&theme=dark",
+    expect(viewUrl("http://127.0.0.1:4000/", { scope: "idea", id: "bg-fal", focus: "bg-fal.5" }, "dark")).toBe(
+      "http://127.0.0.1:4000/?scope=idea&id=bg-fal&focus=bg-fal.5&theme=dark",
     );
   });
   it("drops other params and empty values, and encodes", () => {
@@ -24,7 +24,7 @@ describe("viewUrl", () => {
     expect(viewUrl("http://h/?me=claude&scope=repo#x", { focus: "a" }, "dark")).toBe("http://h/?me=claude&focus=a&theme=dark");
   });
   it("keeps a configured URL's view parameters as defaults when the surface brings none", () => {
-    expect(viewUrl("http://h/?scope=idea&id=aim-fal", {}, "dark")).toBe("http://h/?scope=idea&id=aim-fal&theme=dark");
+    expect(viewUrl("http://h/?scope=idea&id=bg-fal", {}, "dark")).toBe("http://h/?scope=idea&id=bg-fal&theme=dark");
   });
   it("picks only the view parameters", () => {
     expect(viewParams({ scope: "everything", theme: "light", x: "y" })).toEqual({ scope: "everything" });
@@ -32,8 +32,8 @@ describe("viewUrl", () => {
   it("titles a screen", () => {
     expect(viewTitle({})).toBe("Beads graph");
     expect(viewTitle({ scope: "repo", repo: "o/n" })).toBe("o/n");
-    expect(viewTitle({ scope: "idea", id: "aim-fal", focus: "aim-fal.5" })).toBe("aim-fal · aim-fal.5");
-    expect(viewTitle({ focus: "aim-fal.5" })).toBe("Beads graph · aim-fal.5");
+    expect(viewTitle({ scope: "idea", id: "bg-fal", focus: "bg-fal.5" })).toBe("bg-fal · bg-fal.5");
+    expect(viewTitle({ focus: "bg-fal.5" })).toBe("Beads graph · bg-fal.5");
   });
 });
 

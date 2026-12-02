@@ -3,9 +3,9 @@ import { issueTitles, withId } from "../server/titles";
 
 describe("titles", () => {
   it("puts the ID after the title, or stands alone", () => {
-    expect(withId("aim-fal.34", "Show where a placer is looking")).toBe("Show where a placer is looking (aim-fal.34)");
-    expect(withId("aim-fal.34", " ")).toBe("aim-fal.34");
-    expect(withId("aim-fal.34", undefined)).toBe("aim-fal.34");
+    expect(withId("bg-fal.34", "Show where a placer is looking")).toBe("Show where a placer is looking (bg-fal.34)");
+    expect(withId("bg-fal.34", " ")).toBe("bg-fal.34");
+    expect(withId("bg-fal.34", undefined)).toBe("bg-fal.34");
   });
 
   it("reads the titles from the core's graph, and none when it can't", async () => {

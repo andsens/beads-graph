@@ -70,7 +70,7 @@ export function useHostBridge(config: HostBridgeConfig) {
 
   useEffect(() => current.setCapabilities(capabilities), [current, capabilities]);
   useEffect(() => current.theme(config.theme), [current, config.theme]);
-  // aim-fal.87: the models a start can pick from, fetched once a start is offered; without them the
+  // The models a start can pick from, fetched once a start is offered; without them the
   // view starts on its suggestion or the settings' provider.
   const canStart = config.startIn !== null;
   useEffect(() => {

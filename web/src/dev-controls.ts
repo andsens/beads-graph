@@ -1,4 +1,4 @@
-// The dev controls box (aim-fal.78): a job drops sliders, toggles and number fields in here for the user to tune its
+// The dev controls box: a job drops sliders, toggles and number fields in here for the user to tune its
 // parameters live, in dev mode only. Each control belongs to a job, a br issue: it shows while that issue is not
 // closed (the view knows the statuses from /api/graph) and goes away when it is, and then its stored value no longer
 // applies, the code's default does. One call to devControl per control; values persist per control in localStorage.

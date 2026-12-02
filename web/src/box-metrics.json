@@ -1,5 +1,5 @@
 {
-  "//": "Advance widths of the title font inside a box (system-ui in headless Chromium 158, measured at 100 px), in em, for the characters U+0020 to U+007E in order; other characters count as \"other\". The view and the core wrap titles with the same table (aim-fal.25), so they agree on the size of every box.",
+  "//": "Advance widths of the title font inside a box (system-ui in headless Chromium 158, measured at 100 px), in em, for the characters U+0020 to U+007E in order; other characters count as \"other\". The view and the core wrap titles with the same table, so they agree on the size of every box.",
   "normal": [
     0.26,
     0.269,

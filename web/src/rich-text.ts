@@ -1,4 +1,4 @@
-// Issue text as DOM (aim-fal.63): the tree of `markdown.ts` built with createElement and text nodes, never HTML. Web
+// Issue text as DOM: the tree of `markdown.ts` built with createElement and text nodes, never HTML. Web
 // links open in a new tab; deep links of the view (`?focus=ID`) fly to their node within it.
 import { type Block, type Inline, parse, parseInline, type LinkTarget, plainText, truncateInline } from "./markdown";
 

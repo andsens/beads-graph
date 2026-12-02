@@ -18,18 +18,18 @@ export type PlacerJob =
   | { kind: "reorder"; scope: string; level?: ReorderLevel; steering?: string; restructure?: boolean; store?: BrStore }
   | { kind: "icons"; ids: string[] }
   | { kind: "redraw-icon"; id: string; request: string }
-  /** aim-fal.83.1, Auto-archive: archive finished work in a scope. */
+  /** Auto-archive: archive finished work in a scope. */
   | { kind: "archive"; scope: string };
 
 /**
- * How deep a reorder goes (aim-fal.59): `all` may move every node of the scope; `areas` moves
- * projects and loose roots whole, as the core pushes them (aim-fal.46), and rearranges nothing
+ * How deep a reorder goes: `all` may move every node of the scope; `areas` moves
+ * projects and loose roots whole, as the core pushes them, and rearranges nothing
  * inside them.
  */
 export type ReorderLevel = "all" | "areas";
 
 /**
- * Where the br store of the graph is, for a reorder that may restructure (aim-fal.72): `db`, the
+ * Where the br store of the graph is, for a reorder that may restructure: `db`, the
  * database path of the settings, else `dir`, the core's br workspace directory, where br finds it
  * the way the core did. Neither: br finds it on its own.
  */
@@ -39,7 +39,7 @@ export interface BrStore {
 }
 
 /**
- * The standing rules of the settings (aim-fal.59): the text of the file `rulesFile` names, read
+ * The standing rules of the settings: the text of the file `rulesFile` names, read
  * anew for every placer so edits apply without a reload. `text` is null when there are none:
  * no file set, or one that is empty or can't be read (`problem` says which, for the log).
  */
@@ -72,7 +72,7 @@ export function parseScope(scope: string): { kind: "everything" } | { kind: "rep
   return null;
 }
 
-/** Why an icon agent can't start: the setting it needs is empty (aim-fal.60 shows this in the view). */
+/** Why an icon agent can't start: the setting it needs is empty (the view shows this). */
 export const NO_ICON_MODEL = "No icon model is set: set Icon model in the beads-graph settings (a provider/model), then try again.";
 
 /** One placer at a time per job key: one for new nodes, one per reorder scope. */
@@ -84,7 +84,7 @@ export function jobKey(job: PlacerJob): string {
 
 /**
  * The title of a placer agent: `Placer` and what it places, so tabs and lists that cut titles
- * short still tell placers apart from sessions on nodes: `Placer (aim-fal)`, `Placer (owner/name)`,
+ * short still tell placers apart from sessions on nodes: `Placer`, `Placer (owner/name)`,
  * `Placer (whole graph)`, `Placer (3 new nodes)`.
  */
 export function placerTitle(job: PlacerJob): string {
@@ -96,13 +96,13 @@ export function placerTitle(job: PlacerJob): string {
   return job.kind === "archive" ? `Auto-archive (${what})` : `Placer (${what})`;
 }
 
-/** Where the rest of the guidance is: Claude Code cuts MCP server instructions at 4,096 characters (aim-fal.61). */
+/** Where the rest of the guidance is: Claude Code cuts MCP server instructions at 4,096 characters. */
 const TOOL_GUIDANCE =
   "The rest of its guidance is in the descriptions of its tools: projects, sections and the rearrange steps in layout_read, the rules and the checks in layout_place, routing (rule 8) in layout_route, the scheme catalogue in layout_metrics. Read those before you place anything.";
 
 /**
  * The first prompt of a placer. The how is in the beads-graph MCP server's instructions and tool descriptions
- * (aim-fal.61: the instructions point to the descriptions that hold the rest). `rules`:
+ * (the instructions point to the descriptions that hold the rest). `rules`:
  * the standing rules, given to placements and reorders alike; a reorder adds its steering.
  */
 export function placerPrompt(job: PlacerJob, rules: string | null = null): string {
@@ -126,7 +126,7 @@ export function placerPrompt(job: PlacerJob, rules: string | null = null): strin
         : [`${scope.id} and its descendants`, `{"subtree": "${scope.id}"}`];
   const steering = job.steering?.trim() || null;
   const restructure = job.restructure === true;
-  // aim-fal.72: with Allow restructure, the structure in br comes first, then the layout as without it.
+  // With Allow restructure, the structure in br comes first, then the layout as without it.
   const first = restructure ? [restructurePrompt(what, selector, job.store ?? {})] : [];
   if (job.level === "areas") {
     return withGuidance(rules, steering, [
@@ -147,7 +147,7 @@ export function placerPrompt(job: PlacerJob, rules: string | null = null): strin
 }
 
 /**
- * The prompt of an Auto-archive agent (aim-fal.83.1: "Nobody's going to go through all nodes to archive
+ * The prompt of an Auto-archive agent ("Nobody's going to go through all nodes to archive
  * them. That needs to be a job for an agent."): it archives finished work in the scope through the core's
  * graph_archive tool, whole projects or epics rather than single leaves, by its own judgement, and reports each
  * subtree it archived. Undo is the view's archive: Unarchive.
@@ -173,7 +173,7 @@ const CHANGES_REPORT =
   "Begin your report with every change you made in br, one per line: what changed, the br command you ran, and the br command that undoes it. Say so when you changed nothing.";
 
 /**
- * The paragraph a reorder with Allow restructure (aim-fal.72) starts with: first fix the structure
+ * The paragraph a reorder with Allow restructure starts with: first fix the structure
  * of the scope in br (blocks and related dependencies, new epics as bases, re-parenting) with the
  * br CLI as actor claude, following the steering and the standing rules; issues keep their text.
  */
@@ -225,7 +225,7 @@ function fence(text: string): string {
 }
 
 /**
- * The lock a job takes in the core (aim-fal.73), under a placeholder holder until the agent has an ID: a rearrangement
+ * The lock a job takes in the core, under a placeholder holder until the agent has an ID: a rearrangement
  * its scope, a placement its nodes (the core adds their siblings), icon agents their project roots.
  */
 export function lockRequest(job: PlacerJob, holder: string): LockRequest | null {
@@ -250,7 +250,7 @@ interface Held {
  * (the core announces what is still unplaced again later). Placers carry the label
  * `beads-graph.placer` and archive themselves when they finish.
  *
- * With `locks` (aim-fal.73), every job first takes its lock in the core: a refusal (another job holds an overlapping
+ * With `locks`, every job first takes its lock in the core: a refusal (another job holds an overlapping
  * scope) throws LockBusy and starts nothing. `tend` renews the locks of placers that still work and releases the rest.
  */
 export class Placers {
@@ -271,11 +271,11 @@ export class Placers {
     const key = jobKey(job);
     const last = this.running.get(key);
     if (last && (await stillRuns(paseo, last))) return null;
-    // Icons take the model of their own setting (aim-fal.46), in the same mode.
+    // Icons take the model of their own setting, in the same mode.
     const icon = job.kind === "icons" || job.kind === "redraw-icon";
     if (icon && !settings.iconProvider.trim()) throw new Error(NO_ICON_MODEL);
     const config = icon ? agentConfig({ ...settings, provider: settings.iconProvider }) : agentConfig(settings);
-    // Read on every start (aim-fal.59), so an edit of the file applies to the next placer.
+    // Read on every start, so an edit of the file applies to the next placer.
     let rules: string | null = null;
     // The standing rules are arranging preferences: an Auto-archive agent arranges nothing.
     if (!icon && job.kind !== "archive") {
@@ -287,7 +287,7 @@ export class Placers {
       config,
       title: placerTitle(job),
       prompt: placerPrompt(job, rules),
-      // A redraw also works on the project root (aim-fal.60): it shows as a session on the root's card and panel.
+      // A redraw also works on the project root: it shows as a session on the root's card and panel.
       labels: (job.kind === "redraw-icon" ? { [PLACER_LABEL]: key, [NODE_LABEL]: job.id } : { [PLACER_LABEL]: key }) as Record<string, string>,
       autoArchive: true,
     };
@@ -480,7 +480,7 @@ export function followPlacement(
 }
 
 /**
- * Follows the core's `event: locks` (aim-fal.73): `onChange` after each, and once on every (re)connect, since a change
+ * Follows the core's `event: locks`: `onChange` after each, and once on every (re)connect, since a change
  * may have been missed meanwhile. Reconnects after a lost stream, waiting longer each time up to a minute. Returns the
  * stop function.
  */

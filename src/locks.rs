@@ -1,4 +1,4 @@
-//! Scope locks (aim-fal.73: "sounds like a lock tbh"): a job that writes the layout holds a lock
+//! Scope locks ("sounds like a lock tbh"): a job that writes the layout holds a lock
 //! on its scope, so two jobs never arrange the same nodes at once and the view can show where work happens.
 //!
 //! A lock has a holder (the agent ID from `?agent=` on the MCP URL), a scope (the whole graph, an idea's subtree, a
@@ -6,7 +6,7 @@
 //! bridge while it sees the holder's job running; a lock nobody renews runs out. Locks whose scopes share a node refuse
 //! each other. A write to the layout from an agent goes through only inside that agent's own lock: no lock, a lock
 //! that ran out, or a node outside its scope or inside someone else's lock, and the write is refused with the reason.
-//! The core's own writes (new nodes beside their parent, the push of neighbours, aim-fal.46) and the user's (the view)
+//! The core's own writes (new nodes beside their parent, the push of neighbours) and the user's (the view)
 //! need no lock. Everything here is in memory: a restarted core holds no locks, and the bridge takes them again.
 //!
 //! The functions take `now` so tests can move time.
@@ -21,7 +21,7 @@ use crate::placement::Shape;
 /// How long a lock holds without a renewal, unless the router is set up otherwise (contract section 2)
 pub const LEASE: Duration = Duration::from_secs(120);
 
-/// What a lock is for: the view says it ("Placer (aim-fal) is rearranging"), and a placement's scope takes in the
+/// What a lock is for: the view says it ("Placer is rearranging"), and a placement's scope takes in the
 /// siblings of its nodes
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -30,7 +30,7 @@ pub enum Job {
     Rearrange,
     /// New nodes placed by a placer: the nodes and their siblings, which may move a little to make room
     Placement,
-    /// Project icons drawn by an icon agent (aim-fal.46) or redrawn on request (aim-fal.60)
+    /// Project icons drawn by an icon agent or redrawn on request
     Icons,
     /// Any other agent that took a lock itself with `layout_lock` (an agent on a node, an orchestrator)
     Manual,
@@ -101,7 +101,7 @@ impl Scope {
         }
     }
 
-    /// The scope in words, for messages: "aim-fal and its descendants"
+    /// The scope in words, for messages: "bg-fal and its descendants"
     pub fn describe(&self, job: Job) -> String {
         match self {
             Self::Everything => "the whole graph".into(),
@@ -183,7 +183,7 @@ fn group(id: &str, job: Job, shape: &Shape) -> Vec<String> {
     out
 }
 
-/// The nodes that belong to a repository, as the bridge's hold read them before (aim-fal.72): those labelled with it
+/// The nodes that belong to a repository, as the bridge's hold read them before: those labelled with it
 /// and their descendants without a `repo:` label of their own; no ancestors
 fn repo_members(repo: &str, shape: &Shape) -> HashSet<String> {
     let label = crate::tracker::repo_label(repo);
@@ -220,7 +220,7 @@ pub struct Lock {
     /// The agent that holds it (`?agent=` on the MCP URL); the bridge may take it under a placeholder and hand it to
     /// the agent once that has an ID
     pub holder: String,
-    /// Who holds it, as the view says it: the agent's title, e.g. `Placer (aim-fal)`
+    /// Who holds it, as the view says it: the agent's title, e.g. `Placer`
     pub name: Option<String>,
     pub job: Job,
     pub scope: Scope,
@@ -230,7 +230,7 @@ pub struct Lock {
 }
 
 impl Lock {
-    /// "Placer (aim-fal) (agent 3f2a) has held aim-fal and its descendants for 2m 5s, rearranging (lock l3)"
+    /// "Placer (agent 3f2a) has held bg-fal and its descendants for 2m 5s, rearranging (lock l3)"
     pub fn describe(&self, now: Instant) -> String {
         let who = match &self.name {
             Some(n) => format!("{n} (agent {})", self.holder),

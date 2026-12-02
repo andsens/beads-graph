@@ -1,7 +1,7 @@
 import type { Point } from "./layout";
 
 /** The part of the canvas a move is for, in CSS pixels: all of it, unless something covers a side, as the side panel
- *  covers the right (aim-fal.50). */
+ *  covers the right. */
 export interface ViewRect {
   x0: number;
   y0: number;
@@ -14,7 +14,7 @@ export interface MoveOptions {
   instant?: boolean;
   /** Where on the canvas the target lands, centred; the whole canvas by default. */
   view?: ViewRect;
-  /** Called once the flight arrives; not when a pan or zoom of the user aborts it (aim-fal.50: "It's an
+  /** Called once the flight arrives; not when a pan or zoom of the user aborts it ("It's an
    *  abort/"cancel flying"") nor when another move replaces it. */
   done?: () => void;
 }
@@ -73,7 +73,7 @@ export class Camera {
     this.moveTo((x0 + x1) / 2, (y0 + y1) / 2, k, { instant, view });
   }
 
-  /** Fly to (x, y) at zoom k (aim-fal.50), unless instant: out partway, across, back in, longer the farther. The point
+  /** Fly to (x, y) at zoom k, unless instant: out partway, across, back in, longer the farther. The point
    *  lands in the centre of `view`. */
   moveTo(x: number, y: number, k: number, opts: MoveOptions | boolean = {}): void {
     const { instant = false, view, done } = typeof opts === "boolean" ? { instant: opts } : opts;
@@ -94,7 +94,7 @@ export class Camera {
     const w = Math.min(this.width, this.height);
     const path = flyPath([this.x, this.y, w / this.k], [x, y, w / k]);
     // The clock starts with the first frame that draws the flight, not now: a frame that comes late (the first one
-    // after a page load, a view not yet on screen) would otherwise skip most of it (aim-fal.70).
+    // after a page load, a view not yet on screen) would otherwise skip most of it.
     this.anim = { path, start: NaN, dur: flyDuration(path.S), done };
   }
 

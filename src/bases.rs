@@ -1,4 +1,4 @@
-//! Project bases (aim-fal.46): the root of a tree with children is drawn as a base under its descendants instead of
+//! Project bases: the root of a tree with children is drawn as a base under its descendants instead of
 //! as a box they hang off. A base is a smooth shape round the outlines of the nodes on it, `MARGIN` out from them,
 //! following their dents. The core works the shapes out from the positions (never stored), and serves them to the
 //! view (`GET /api/bases`), the render and the push.
@@ -77,12 +77,12 @@ pub struct Base {
     pub outline: Vec<[f64; 2]>,
     /// How many nodes are on it (placed descendants)
     pub nodes: usize,
-    /// The idea is collapsed (aim-fal.55): the view draws this node in place of the base and the nodes on it
+    /// The idea is collapsed: the view draws this node in place of the base and the nodes on it
     #[serde(skip_serializing_if = "Option::is_none")]
     pub collapsed: Option<Collapsed>,
 }
 
-/// A collapsed idea as one node (aim-fal.55): its centre and its full width and height, in layout units
+/// A collapsed idea as one node: its centre and its full width and height, in layout units
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct Collapsed {
     pub x: f64,
@@ -868,7 +868,7 @@ const REACH: f64 = 1500.0;
 /// 15 % longer, at 90 degrees as 50 %
 const OFF_LINE: f64 = 0.5;
 
-/// The push after a write that took the layout from `before` to `after` (aim-fal.46): for every project whose base
+/// The push after a write that took the layout from `before` to `after`: for every project whose base
 /// changed, the units its new base comes too close to, that its old base didn't, move away; each moves whole, once,
 /// the shortest way that clears it of every unit fixed so far (within 90 degrees of straight away from its pusher,
 /// and taken as longer the farther off that line it goes, [`OFF_LINE`]),

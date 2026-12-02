@@ -32,14 +32,14 @@ pub struct Node {
     /// Held up by open blockers, as the tracker itself decides it (br's blocked set)
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub blocked: bool,
-    /// The model and effort whoever filed the issue suggests for working on it (aim-fal.87)
+    /// The model and effort whoever filed the issue suggests for working on it
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggest: Option<Suggest>,
 }
 
 /// A suggested model (`provider/model`, as Paseo names them) and effort (the provider's thinking option ID) for a
 /// session on an issue; either may be missing. br holds it in the issue's `agent_context` JSON under `suggest`
-/// (aim-fal.87), next to whatever else is kept there.
+///, next to whatever else is kept there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Suggest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -142,7 +142,7 @@ pub struct NewIssue {
     pub acceptance: Option<String>,
 }
 
-/// What the user may do with an issue's state now, as the tracker's workflow decides it (aim-fal.75).
+/// What the user may do with an issue's state now, as the tracker's workflow decides it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StatusOptions {
     /// The issue's status now
@@ -160,7 +160,7 @@ pub struct StatusOptions {
 }
 
 /// Reads the graph and writes only through the tracker's own interface. The writes the user makes by hand in the
-/// view (title, status, close, reopen: aim-fal.75) carry the user's name as their actor; the rest the configured one.
+/// view (title, status, close, reopen) carry the user's name as their actor; the rest the configured one.
 pub trait Tracker {
     fn graph(&self) -> anyhow::Result<Graph>;
     /// Receives after each change to the tracker's data; changes that arrive before the last one was received fold
@@ -184,15 +184,15 @@ pub trait Tracker {
     fn comments(&self, id: &str) -> anyhow::Result<Vec<Comment>>;
     /// Adds a comment by the user's actor, with the steering marker when `steering`, and returns it.
     fn add_comment(&self, id: &str, text: &str, steering: bool) -> anyhow::Result<Comment>;
-    /// Answers an open decision (aim-fal.53): the text as a comment by the user's actor (aim-fal.75),
+    /// Answers an open decision: the text as a comment by the user's actor,
     /// then the [`OPEN_DECISION`] label off. Refuses an issue that isn't a decision or carries no such label.
     fn answer_decision(&self, id: &str, text: &str) -> anyhow::Result<Comment>;
-    /// Puts the [`ARCHIVED`] label on each of `ids` (`archived`) or takes it off (aim-fal.83.1), as the user when
+    /// Puts the [`ARCHIVED`] label on each of `ids` (`archived`) or takes it off, as the user when
     /// `by_user` (the view), else as the configured actor (an agent); IDs that already are that way stay as they are.
     fn set_archived(&self, ids: &[String], archived: bool, by_user: bool) -> anyhow::Result<()>;
 }
 
-/// The label of an archived issue (aim-fal.83.1): the main graph leaves it out, the archive lists it.
+/// The label of an archived issue: the main graph leaves it out, the archive lists it.
 pub const ARCHIVED: &str = "archived";
 
 /// The label of a decision that waits on someone (contract section 1).
@@ -211,13 +211,13 @@ impl Node {
 }
 
 impl Graph {
-    /// The graph without its archived issues and the edges that touch them (aim-fal.83.1): what the view, placement,
+    /// The graph without its archived issues and the edges that touch them: what the view, placement,
     /// locks and the layout tools see.
     pub fn live(self) -> Graph {
         self.keep(|n| !n.archived())
     }
 
-    /// Only the archived issues and the edges between them (aim-fal.83.1).
+    /// Only the archived issues and the edges between them.
     pub fn archive(self) -> Graph {
         self.keep(Node::archived)
     }
@@ -411,11 +411,11 @@ mod tests {
 
     #[test]
     fn steering_marker_round_trips() {
-        let stored = Comment::tracker_text("wait for aim-1", true);
+        let stored = Comment::tracker_text("wait for bg-1", true);
         assert!(stored.starts_with(STEERING_PREFIX));
         let c = Comment::from_tracker("user".into(), stored, "2026-11-29T08:00:00Z".into());
         assert!(c.steering);
-        assert_eq!(c.text, "wait for aim-1");
+        assert_eq!(c.text, "wait for bg-1");
         let plain = Comment::from_tracker("user".into(), "just a note".into(), "t".into());
         assert!(!plain.steering);
         assert_eq!(plain.text, "just a note");

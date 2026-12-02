@@ -14,7 +14,7 @@ import { type BridgeSettings, bridgeSettings, rulesStatusRpc } from "../shared/c
 const RULES_HINT =
   "A text file (~/ for your home) with arranging preferences for the layout, in your own words: groupings, neighbours, schemes per project, spacing. Every placer gets it, for new nodes and rearrangements alike, and ranks it above its own layout habits; a rule it can't apply, it names in its report. Read anew at each placer start, so edits apply without a reload; a file in a repo syncs. Empty: no rules.";
 
-/** Whether the standing rules file reads (aim-fal.59), for the path being edited. */
+/** Whether the standing rules file reads, for the path being edited. */
 function useRulesStatus(path: string | null) {
   const call = useRpc(rulesStatusRpc);
   return useQuery({

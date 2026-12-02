@@ -1,4 +1,4 @@
-// How much a pip of the zoom bar swells under the pointer (aim-fal.89), apart from zoombar.ts so tests can load it.
+// How much a pip of the zoom bar swells under the pointer, apart from zoombar.ts so tests can load it.
 
 /** How far to either side of the pointer the pips swell, in px: about five pips at the usual 4px pitch. */
 export const SWELL_REACH = 20;

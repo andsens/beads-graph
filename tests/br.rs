@@ -21,7 +21,7 @@ fn edge(from: &str, to: &str, kind: &str) -> Edge {
     }
 }
 
-/// aim-fal.87: the `suggest` object in an issue's agent_context, set as `br update --agent-context` sets it
+/// bg-fal.87: the `suggest` object in an issue's agent_context, set as `br update --agent-context` sets it
 #[test]
 fn suggestion_from_agent_context() {
     let ws = workspace();

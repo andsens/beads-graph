@@ -1,4 +1,4 @@
-// What a view opened on a project frames (aim-fal.79). Run: node --test test/
+// What a view opened on a project frames (bg-fal.79). Run: node --test test/
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -27,7 +27,7 @@ const { Scene } = await import("../src/scene.ts");
 
 const node = (id: string, parent?: string): GraphNode => ({ id, title: id, type: "task", status: "open", priority: 2, ready: true, parent });
 
-// A project whose root was left far to the left of its tree, as aim-g8gij is in the real layout: the root is drawn
+// A project whose root was left far to the left of its tree, as bg-g8gij is in the real layout: the root is drawn
 // as its base, so where it is stored draws nothing.
 function scene(): InstanceType<typeof Scene> {
   const graph: Graph = { nodes: [node("p"), node("p.1", "p"), node("p.2", "p"), node("q")], edges: [] };

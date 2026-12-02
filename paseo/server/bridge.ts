@@ -138,20 +138,20 @@ export interface StartInput {
   title?: string;
   workspaceId?: string;
   cwd?: string;
-  /** aim-fal.87: the model picked for this start, `provider/model`; without it the settings' provider. */
+  /** The model picked for this start, `provider/model`; without it the settings' provider. */
   model?: string;
-  /** aim-fal.87: the effort picked for this start (a thinking option ID); without it the model's default. */
+  /** The effort picked for this start (a thinking option ID); without it the model's default. */
   effort?: string;
 }
 
-/** The model and effort a start picked (aim-fal.87); missing parts fall back to the settings. */
+/** The model and effort a start picked; missing parts fall back to the settings. */
 export interface Pick {
   model?: string;
   effort?: string;
 }
 
 /**
- * The agent config of the settings, or of the model and effort a start picked (aim-fal.87).
+ * The agent config of the settings, or of the model and effort a start picked.
  * `provider` goes to the SDK whole: its create takes `provider/model` and splits it itself
  * (parseProviderModel in @getpaseo/client 0.18.0), and refuses a provider without a model. The
  * settings' mode is a mode of the settings' provider: a picked model of another provider starts in
@@ -209,7 +209,7 @@ export interface ProviderEntryLike {
 }
 
 /**
- * The models a start can pick from (aim-fal.87): every selectable model of the enabled, ready
+ * The models a start can pick from: every selectable model of the enabled, ready
  * providers in Paseo's provider snapshot, as `provider/model` with the provider's thinking
  * options as efforts; and the settings' provider as the default model.
  */
@@ -259,7 +259,7 @@ export async function sendMessage(paseo: PaseoApi, sessionId: string, text: stri
 }
 
 /**
- * Answers a pending permission (aim-fal.53) through the agent handle's respondToPermission
+ * Answers a pending permission through the agent handle's respondToPermission
  * (@getpaseo/client 0.18.0, PaseoAgentHandle), which the MCP tool respond_to_permission also
  * reaches. The daemon refuses a question allowed without an answer and keeps it pending.
  */

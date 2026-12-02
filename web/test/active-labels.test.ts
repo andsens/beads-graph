@@ -1,4 +1,4 @@
-// Zoomed-out label order and the deferred rule (aim-fal.25). Run: node --test test/
+// Zoomed-out label order and the deferred rule (bg-fal.25). Run: node --test test/
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { activeRank } from "../src/active-labels.ts";

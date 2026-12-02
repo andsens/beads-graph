@@ -16,11 +16,11 @@ export interface GraphViewProps {
   params: PluginScreenParams;
   /** Where a start from the view opens its agent; null offers no start. */
   startIn: { workspaceId?: string; cwd?: string } | null;
-  /** Where the view is, for chat links that fly an open graph (aim-fal.5). */
+  /** Where the view is, for chat links that fly an open graph. */
   place: { kind: "panel"; workspaceId: string } | { kind: "screen" };
 }
 
-/** What a surface shows while the plugin server and the core come up (aim-fal.67). */
+/** What a surface shows while the plugin server and the core come up. */
 export const STARTING = "Starting the graph…";
 
 /** A quiet line of muted text on the surface colour. */
@@ -34,7 +34,7 @@ export function GraphMessage({ theme, text }: { theme: PluginHostProps["theme"];
 
 /**
  * The served view in a frame, wired to the host bridge. Draws nothing of the graph itself. Shows
- * "Starting the graph…" until the plugin server answers with the view URL (aim-fal.67).
+ * "Starting the graph…" until the plugin server answers with the view URL.
  */
 export function GraphView({ theme, navigation, params, startIn, place }: GraphViewProps) {
   const base = useViewBase();

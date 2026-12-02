@@ -25,7 +25,7 @@ pub struct Shape<'a> {
     has_children: HashSet<&'a str>,
     /// Every edge's other end, per node, both directions
     adjacent: HashMap<&'a str, Vec<&'a str>>,
-    /// The project roots whose idea is collapsed (aim-fal.55): the root and every node below it closed
+    /// The project roots whose idea is collapsed: the root and every node below it closed
     collapsed: HashSet<&'a str>,
 }
 
@@ -82,7 +82,7 @@ impl<'a> Shape<'a> {
         shape
     }
 
-    /// Whether a project root's idea is collapsed into one node (aim-fal.55): it collapses on its
+    /// Whether a project root's idea is collapsed into one node: it collapses on its
     /// own once everything in it is closed, the root included, and a new open issue in it expands it again. The view
     /// draws it as one node in its base colour with its icon, at [`crate::bases::collapsed_node`]; the nodes on it keep
     /// their stored positions, so it expands to exactly where they were.
@@ -143,7 +143,7 @@ impl<'a> Shape<'a> {
             .is_some_and(|n| n.parent.as_deref().is_none_or(|p| !self.contains(p)))
     }
 
-    /// Whether a node is the root of a project (aim-fal.46): at the top of a tree that has children. The view draws
+    /// Whether a node is the root of a project: at the top of a tree that has children. The view draws
     /// it as the base under its descendants, not as a box; its parent links aren't drawn.
     pub fn is_base(&self, id: &str) -> bool {
         self.has_children.contains(id) && self.is_top(id)
@@ -167,12 +167,12 @@ impl<'a> Shape<'a> {
     }
 
     /// Whether the view draws this edge as a line: not a parent link to a project root, and no edge whose end is a
-    /// project root's box that isn't drawn (aim-fal.46)
+    /// project root's box that isn't drawn
     pub fn drawn_as_line(&self, from: &str, to: &str) -> bool {
         !self.is_base(from) && !self.is_base(to)
     }
 
-    /// The full width and height of a node's outline as the view draws it, in layout units (aim-fal.25). A task,
+    /// The full width and height of a node's outline as the view draws it, in layout units. A task,
     /// feature or epic is a box: its width by type, 10 more at the top of a tree with children, its height what the
     /// title needs on up to three lines (crate::boxes, web/src/boxes.ts), a tenth smaller when done. A decision is
     /// a diamond, taken as the square round it: 11.25 without children of its own; with children, 2.5 times the
@@ -304,7 +304,7 @@ pub fn bounds(points: &[Position]) -> Option<Region> {
     Region::bounds(points)
 }
 
-/// The bounds of the outlines of those of `ids` that are placed: what a frame round them has to hold (aim-fal.25)
+/// The bounds of the outlines of those of `ids` that are placed: what a frame round them has to hold
 pub fn outline_bounds(shape: &Shape, layout: &Layout, ids: &[String]) -> Option<Region> {
     ids.iter()
         .filter_map(|id| {
@@ -345,13 +345,13 @@ pub struct NodeReport {
     /// The outline the view draws, centred on `x`, `y` ([`Shape::size`])
     pub width: f64,
     pub height: f64,
-    /// The root of a project (aim-fal.46): drawn as the base under its descendants, not as a box
+    /// The root of a project: drawn as the base under its descendants, not as a box
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub base: bool,
-    /// A project root whose idea is collapsed (aim-fal.55): everything in it is closed, the view draws it as one node
+    /// A project root whose idea is collapsed: everything in it is closed, the view draws it as one node
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub collapsed: bool,
-    /// The collapsed idea this node is folded into (aim-fal.55): the view doesn't draw it until the idea is opened;
+    /// The collapsed idea this node is folded into: the view doesn't draw it until the idea is opened;
     /// its position stays as stored
     #[serde(skip_serializing_if = "Option::is_none")]
     pub folded_into: Option<String>,
@@ -374,13 +374,13 @@ pub struct EdgeReport {
     pub to: String,
     #[serde(rename = "type")]
     pub kind: String,
-    /// The route's bend points, from `from` (aim-fal.23); absent when the edge is drawn straight
+    /// The route's bend points, from `from`; absent when the edge is drawn straight
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waypoints: Option<Vec<Waypoint>>,
 }
 
 /// The line an edge is drawn along: from `from` through its route's waypoints to `to`. A straight edge runs between
-/// the centres. A routed one ends on the side of a box its end segment comes in square to (aim-fal.25): where the
+/// the centres. A routed one ends on the side of a box its end segment comes in square to: where the
 /// waypoint next to an end lies level with the box (beside it, within its height), the edge meets the left or right
 /// side at the waypoint's height; where it lies above or below the box within its width, the top or bottom side at
 /// the waypoint's x; otherwise it runs to the centre, and the view cuts it at the outline. Mirrors `attach` in
@@ -459,7 +459,7 @@ pub struct Checks {
     /// Asked nodes without a stored position
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unplaced: Vec<String>,
-    /// Asked nodes on or too close to the base of another project (aim-fal.46)
+    /// Asked nodes on or too close to the base of another project
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub bases: Vec<OnBase>,
 }
@@ -578,7 +578,7 @@ pub fn read(shape: &Shape, layout: &Layout, ids: &[String], margin: Option<f64>)
     read_page(shape, layout, ids, margin, 0, usize::MAX)
 }
 
-/// One page of the report on `ids` (aim-fal.69): the nodes `ids[offset..offset + limit]` in full, and every edge
+/// One page of the report on `ids`: the nodes `ids[offset..offset + limit]` in full, and every edge
 /// and check item of the whole report whose first node in `ids` is on the page, so the pages together hold each of
 /// them once. `outside` lists the far ends (outside `ids`) of the page's edges; `bounds` are those of all of `ids`;
 /// `nearby` comes on the first page only.
@@ -712,8 +712,8 @@ pub fn read_page(
 
 /// The overlaps and crossings that involve `ids`: each of them against every placed node, each edge at one of them
 /// against every edge whose ends are placed. Edges are taken as the view draws them: straight lines between centres,
-/// or through their route's waypoints (aim-fal.23). Only the edges the view always draws count: parent-child and blocks. The rest (related and
-/// the like) show only for a selected or hovered node (aim-fal.22).
+/// or through their route's waypoints. Only the edges the view always draws count: parent-child and blocks. The rest (related and
+/// the like) show only for a selected or hovered node.
 pub fn checks(shape: &Shape, layout: &Layout, ids: &[String]) -> Checks {
     let pos = |id: &str| layout.positions.get(id).filter(|p| p.is_valid()).copied();
     let focus: BTreeSet<&str> = ids.iter().map(String::as_str).collect();
@@ -894,7 +894,7 @@ pub fn crossing_list(shape: &Shape, layout: &Layout, focus: &BTreeSet<&str>) -> 
     out
 }
 
-/// The stored routes a layout write leaves running through something they didn't run through before it (aim-fal.84):
+/// The stored routes a layout write leaves running through something they didn't run through before it:
 /// in `after` the route's path crosses the box of a node other than its ends, or enters the base of a project neither
 /// end is on (for a collapsed idea, its node), and in `before` it did neither. Routes `skip` names (the write sets
 /// them) and routes not stored in `before` aren't asked about. A route that already ran through something keeps
@@ -1104,7 +1104,7 @@ fn segment_hits(a: Position, b: Position, r: &Region) -> bool {
     true
 }
 
-/// Whether the view draws edges of this kind without a selection: parent-child and blocks (aim-fal.22)
+/// Whether the view draws edges of this kind without a selection: parent-child and blocks
 pub fn drawn_always(kind: &str) -> bool {
     kind == "parent-child" || kind == "blocks"
 }

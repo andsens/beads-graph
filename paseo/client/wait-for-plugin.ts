@@ -1,7 +1,7 @@
 /**
  * How long a surface waits for the plugin server to come up before it shows the error. On a
  * fresh Paseo start the daemon prepares and starts plugin processes after the app shows its
- * screens; the first start on a machine installs the plugin first, which takes a while (aim-fal.67).
+ * screens; the first start on a machine installs the plugin first, which takes a while.
  */
 export const PLUGIN_START_TIMEOUT_MS = 120_000;
 /** The pause between two tries while the plugin server is not up yet. */

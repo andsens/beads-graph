@@ -2,13 +2,13 @@ import type { ThemeMode } from "./types";
 
 export interface Palette {
   bg: string;
-  /** The background texture (aim-fal.30): grid dots; the vignette is CSS (--vignette). */
+  /** The background texture: grid dots; the vignette is CSS (--vignette). */
   gridDot: string;
   text: string;
   textMuted: string;
   edgeTree: string;
   edgeBlocks: string;
-  /** A blocks edge and its arrow at rest (aim-fal.38): clearly above the faint parent links, below the hovered or
+  /** A blocks edge and its arrow at rest: clearly above the faint parent links, below the hovered or
    *  selected emphasis in edgeBlocks; readable on a tinted project base. */
   edgeBlocksRest: string;
   edgeRelated: string;
@@ -17,9 +17,9 @@ export interface Palette {
   ready: string;
   waiting: string;
   deferred: string;
-  /** Full-size nodes in the grey states (aim-fal.19): done filled with a border, blocked and open decisions
+  /** Full-size nodes in the grey states: done filled with a border, blocked and open decisions
    *  hollow with a solid border, deferred hollow with a dashed one; each border stands out from the background. */
-  /** The ring of a finished node (aim-fal.36): a closed issue, or a node whose session is done. */
+  /** The ring of a finished node: a closed issue, or a node whose session is done. */
   finished: string;
   doneFill: string;
   doneStroke: string;
@@ -27,10 +27,10 @@ export interface Palette {
   deferredStroke: string;
   me: string;
   selection: string;
-  /** Where a placer looks (aim-fal.34): its viewfinder frame, the rings on nodes it moves, its edge band. */
+  /** Where a placer looks: its viewfinder frame, the rings on nodes it moves, its edge band. */
   attention: string;
-  /** Section frames (aim-fal.44): a light fill and border behind their nodes, the label at the top edge. */
-  /** Project bases (aim-fal.46): a neutral placeholder until their colour is decided. */
+  /** Section frames: a light fill and border behind their nodes, the label at the top edge. */
+  /** Project bases: a neutral placeholder until their colour is decided. */
   baseFill: string;
   baseStroke: string;
   sectionFill: string;

@@ -1,9 +1,9 @@
 /**
- * Scope locks (aim-fal.73, docs/contracts.md sections 2 and 4): the core holds a lock per placer job, and refuses
+ * Scope locks (docs/contracts.md sections 2 and 4): the core holds a lock per placer job, and refuses
  * writes outside it and jobs whose scopes overlap. The bridge takes the lock before it starts the placer, under a
  * placeholder holder, and hands it to the agent as soon as the agent has an ID; it renews the lock while the agent
  * still works and releases it when the job ends. Automatic placement waits for a free scope instead of racing a
- * rearrangement (this replaces the bridge's in-memory hold of aim-fal.72).
+ * rearrangement (this replaces an earlier in-memory hold in the bridge).
  */
 
 /** What a lock is for, as the core takes it. */

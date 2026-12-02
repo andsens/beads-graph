@@ -1,4 +1,4 @@
-// The key rule of the one text input (aim-fal.74). Run: node --test test/ (Node 24 strips the types).
+// The key rule of the one text input (bg-fal.74). Run: node --test test/ (Node 24 strips the types).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type KeyPress, keyAction, placeholderWithKey, submitKey } from "../src/text-input.ts";

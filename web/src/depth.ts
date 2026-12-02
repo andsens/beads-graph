@@ -1,4 +1,4 @@
-// Depth that carries meaning, two trials (aim-fal.57, aim-fal.58; the camera parallax of aim-e2ux carried none).
+// Depth that carries meaning, two trials (an earlier camera parallax carried none).
 //
 // Elevation: every node stands a little off the ground with a small soft shadow under it; one with a running session
 // a step higher, one with a waiting session (it needs you) highest. The shadows are blurred once per size into small canvases and stamped
@@ -96,7 +96,7 @@ export interface Stroke {
   /** Pixels at the end of the line that stay whole (the arrow head). */
   keepEnd: number;
   /** Segments of the line per segment of its edge in the index: a curve sampled finer on screen than in layout units
-   *  (aim-fal.82.1). 1 when left out. */
+   * . 1 when left out. */
   sub?: number;
 }
 
@@ -115,7 +115,7 @@ export interface Shape {
   hw: number;
   hh: number;
   diamond: boolean;
-  /** Where its text starts and ends on screen (aim-fal.88): the rectangle x0, y0, x1, y1 of the title lines, for the
+  /** Where its text starts and ends on screen: the rectangle x0, y0, x1, y1 of the title lines, for the
    *  fade of a lifted edge over the box. */
   text?: [number, number, number, number];
 }
@@ -139,9 +139,9 @@ export class CrossingIndex {
   /** What it was built from. */
   version = -1;
   model?: object;
-  /** Whether related edges were left out, as arches (aim-fal.76). */
+  /** Whether related edges were left out, as arches. */
   arch = false;
-  /** Whether blocks edges were left out, lifted (aim-fal.85). */
+  /** Whether blocks edges were left out, lifted. */
   lift = false;
   /** Time the last build took, in ms (for measuring). */
   buildMs = 0;
@@ -308,13 +308,13 @@ export class ShapeGrid {
   }
 }
 
-/** Steps of the fade of a lifted edge over a box (aim-fal.88): a segment's fade runs from 0, as faint as it gets, to
+/** Steps of the fade of a lifted edge over a box: a segment's fade runs from 0, as faint as it gets, to
  *  FADE_STEPS, full strength (not over a box). Fine enough that the steps don't show along the ramp. */
 export const FADE_STEPS = 10;
 /** Longest piece of a line over a box, in pixels, that takes one fade step. */
 const FADE_PIECE = 1.5;
 
-/** How far point `p` inside shape `sh` is from fading out (aim-fal.88): 1 at its border, down to 0 where its text
+/** How far point `p` inside shape `sh` is from fading out: 1 at its border, down to 0 where its text
  *  starts, in x or y, whichever is nearer the border; 0 throughout without text. */
 export function fadeAt(p: Point, sh: Shape): number {
   const t = sh.text;
@@ -326,7 +326,7 @@ export function fadeAt(p: Point, sh: Shape): number {
 }
 
 /** A lifted line (points `pts` at height shares `u`) where it passes over a shape of `grid` on screen other than those
- *  of its ends `a` and `b` (aim-fal.88): the points with points added at each border crossed and every FADE_PIECE
+ *  of its ends `a` and `b`: the points with points added at each border crossed and every FADE_PIECE
  *  pixels over a shape, and for each segment its fade step (FADE_STEPS where it lies over none; over several, the
  *  faintest). None when it passes over none. */
 export function overSplit(pts: Point[], u: number[], grid: ShapeGrid, a: string, b: string): { pts: Point[]; u: number[]; fade: number[] } | undefined {
@@ -497,7 +497,7 @@ function pieces(line: Point[], at: number[], gaps: [number, number][]): Point[][
 
 // --- Arches -------------------------------------------------------------------------------------------------------
 //
-// Related edges dip under the plane in an arch (aim-fal.76): each runs from the rim of one node down to a depth that
+// Related edges dip under the plane in an arch: each runs from the rim of one node down to a depth that
 // grows with its length and back up to the other. Seen from the viewer, who looks straight down on the plane from
 // above the middle of the window, a point below the plane shows nearer that middle, the vanishing point (perspective:
 // the deep part moves less when panning). Nothing else moves it, so an arch reads as one perspective anywhere in the
@@ -505,7 +505,7 @@ function pieces(line: Point[], at: number[], gaps: [number, number][]): Point[][
 // get shorter and thinner and fade into the background. The deep middle is drawn under the bases, the whole arch under
 // the nodes; as it lies under every surface edge, it takes no part in the crossings.
 
-/** The arches as tuned (aim-fal.76). */
+/** The arches as tuned. */
 export const ARCH: {
   share: number; max: number; drop: number; eye: number; shrink: number; fade: number; under: number; dash: number;
 } = {
@@ -608,7 +608,7 @@ export function archLevelDepth(level: number): number {
 
 // --- Lifted edges -------------------------------------------------------------------------------------------------
 //
-// Blocks edges arch up over the plane (aim-fal.85), the mirror of the related arches: each rises from the rim of one
+// Blocks edges arch up over the plane, the mirror of the related arches: each rises from the rim of one
 // node to a height at its middle that grows with its length, and comes down on the other. The same viewer as for the
 // arches (ARCH.eye above the window middle) sees a point above the plane further from that middle, by the factor
 // eye / (eye − height): the lifted middle bows away from the window middle, moves a little more than the ends when

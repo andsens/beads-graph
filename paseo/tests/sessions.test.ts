@@ -15,10 +15,10 @@ import { NODE_LABEL, PLACER_LABEL } from "../shared/contracts";
 function agent(overrides: Partial<AgentLike> = {}): AgentLike {
   return {
     id: "a1",
-    title: "aim-fal.4: bridge",
+    title: "bg-fal.4: bridge",
     updatedAt: "2026-11-28T18:35:12.345Z",
     status: "idle",
-    labels: { [NODE_LABEL]: "aim-fal.4" },
+    labels: { [NODE_LABEL]: "bg-fal.4" },
     pendingPermissions: [],
     ...overrides,
   };
@@ -26,8 +26,8 @@ function agent(overrides: Partial<AgentLike> = {}): AgentLike {
 
 describe("nodeIdOf", () => {
   it("reads the node ID from the agent label", () => {
-    expect(nodeIdOf(agent())).toBe("aim-fal.4");
-    expect(nodeIdOf(agent({ labels: { [NODE_LABEL]: "  aim-x " } }))).toBe("aim-x");
+    expect(nodeIdOf(agent())).toBe("bg-fal.4");
+    expect(nodeIdOf(agent({ labels: { [NODE_LABEL]: "  bg-x " } }))).toBe("bg-x");
   });
 
   it("is null without one", () => {
@@ -59,8 +59,8 @@ describe("toSession", () => {
   it("gives the contract's session object", () => {
     expect(toSession(agent({ status: "running" }), "desktop")).toEqual({
       id: "a1",
-      nodeId: "aim-fal.4",
-      title: "aim-fal.4: bridge",
+      nodeId: "bg-fal.4",
+      title: "bg-fal.4: bridge",
       state: "running",
       harness: "paseo",
       where: "desktop",
@@ -85,7 +85,7 @@ describe("toSession", () => {
   });
 
   it("falls back to the node ID as title, and is null for agents on no node", () => {
-    expect(toSession(agent({ title: null }), "d")?.title).toBe("aim-fal.4");
+    expect(toSession(agent({ title: null }), "d")?.title).toBe("bg-fal.4");
     expect(toSession(agent({ labels: {} }), "d")).toBeNull();
   });
 });
@@ -240,22 +240,22 @@ describe("startSession", () => {
 
   it("starts in a workspace with the node in its label and a first prompt", async () => {
     const fake = fakePaseo([[]]);
-    const id = await startSession(fake.paseo, settings, { nodeId: "aim-fal.4", workspaceId: "w1" });
+    const id = await startSession(fake.paseo, settings, { nodeId: "bg-fal.4", workspaceId: "w1" });
     expect(id).toBe("ws-agent");
     expect(fake.workspaceCreate).toHaveBeenCalledWith({
       config: { provider: "claude/opus" },
-      title: "aim-fal.4",
-      prompt: firstPrompt("aim-fal.4"),
-      labels: { [NODE_LABEL]: "aim-fal.4" },
+      title: "bg-fal.4",
+      prompt: firstPrompt("bg-fal.4"),
+      labels: { [NODE_LABEL]: "bg-fal.4" },
     });
-    expect(firstPrompt("aim-fal.4")).toContain("br show aim-fal.4");
-    expect(firstPrompt("aim-fal.4")).not.toContain("<id>");
+    expect(firstPrompt("bg-fal.4")).toContain("br show bg-fal.4");
+    expect(firstPrompt("bg-fal.4")).not.toContain("<id>");
   });
 
   it("titles the agent with the issue title and the ID", async () => {
     const fake = fakePaseo([[]]);
-    await startSession(fake.paseo, settings, { nodeId: "aim-fal.34", title: "Show where a placer is looking", workspaceId: "w1" });
-    expect(fake.workspaceCreate).toHaveBeenCalledWith(expect.objectContaining({ title: "Show where a placer is looking (aim-fal.34)" }));
+    await startSession(fake.paseo, settings, { nodeId: "bg-fal.34", title: "Show where a placer is looking", workspaceId: "w1" });
+    expect(fake.workspaceCreate).toHaveBeenCalledWith(expect.objectContaining({ title: "Show where a placer is looking (bg-fal.34)" }));
   });
 
   it("starts in the workspace of a directory, opened rather than made anew, with the mode", async () => {
@@ -271,7 +271,7 @@ describe("startSession", () => {
     );
   });
 
-  it("starts on the model and effort picked for it (aim-fal.87)", async () => {
+  it("starts on the model and effort picked for it (bg-fal.87)", async () => {
     const fake = fakePaseo([[]]);
     await startSession(fake.paseo, settings, { nodeId: "n", workspaceId: "w1", model: "claude/haiku", effort: "low" });
     expect(fake.workspaceCreate).toHaveBeenCalledWith(expect.objectContaining({ config: { provider: "claude/haiku", thinkingOptionId: "low" } }));
@@ -303,7 +303,7 @@ describe("agentConfig", () => {
     expect(() => agentConfig({ ...base, provider: "claude" })).toThrow(/provider\/model/);
   });
 
-  it("takes a picked model and effort over the settings (aim-fal.87)", () => {
+  it("takes a picked model and effort over the settings (bg-fal.87)", () => {
     const set = { ...base, provider: "claude/claude-sonnet-5-5", modeId: "auto" };
     expect(agentConfig(set, {})).toEqual({ provider: "claude/claude-sonnet-5-5", modeId: "auto" });
     expect(agentConfig(set, { model: "claude/claude-opus-5-5", effort: "high" })).toEqual({ provider: "claude/claude-opus-5-5", modeId: "auto", thinkingOptionId: "high" });
@@ -316,7 +316,7 @@ describe("agentConfig", () => {
   });
 });
 
-describe("modelCatalog (aim-fal.87)", () => {
+describe("modelCatalog (bg-fal.87)", () => {
   const settings = { provider: " claude/claude-sonnet-5-5 ", modeId: "", viewUrl: "", binary: "", db: "", autoPlace: false, filingSkill: true, iconProvider: "", rulesFile: "", me: "" };
   const opus = {
     provider: "claude",
@@ -354,7 +354,7 @@ describe("modelCatalog (aim-fal.87)", () => {
   });
 });
 
-describe("prompts (aim-fal.53)", () => {
+describe("prompts (bg-fal.53)", () => {
   const ask = {
     id: "perm-1",
     kind: "question",

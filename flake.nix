@@ -99,7 +99,7 @@
             cp -r ${self.packages.${pkgs.stdenv.hostPlatform.system}.view} web/dist
           '';
           nativeBuildInputs = [ pkgs.pkg-config ];
-          # the test of restoring a broken graph file from git (aim-fal.68)
+          # the test of restoring a broken graph file from git
           nativeCheckInputs = [ pkgs.git ];
           buildInputs = [ pkgs.openssl ];
           inherit env;

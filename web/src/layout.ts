@@ -1,4 +1,4 @@
-// Where nodes go (aim-fal.21): the stored layout only. Agents place nodes through the core's MCP server, the user drags
+// Where nodes go: the stored layout only. Agents place nodes through the core's MCP server, the user drags
 // them; the view computes no layout of its own. A node the view has no position for yet (the core gives every new
 // node a spot beside its parent within moments, contract section 2) is drawn beside its parent until then.
 import { unit } from "./hash";

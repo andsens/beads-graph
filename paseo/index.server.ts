@@ -43,7 +43,7 @@ export default function contribute(server: PluginServerContext) {
   // The daemon gives handlers and hooks one Paseo client per connection; the placement follower,
   // which runs outside any handler, uses the latest one seen.
   let latest: PaseoApi | null = null;
-  // Every placer job takes a lock on its scope in the core first (aim-fal.73).
+  // Every placer job takes a lock on its scope in the core first.
   const locks = new CoreLocks(() => {
     if (!following) throw new Error("no core yet");
     return following.base;
@@ -69,7 +69,7 @@ export default function contribute(server: PluginServerContext) {
     return { sessionId: await startSession(paseo, state.values, { ...input, title }) };
   });
 
-  // aim-fal.87: what a start in the view can pick from
+  // What a start in the view can pick from
   server.handle(modelsRpc, async (_input, context) => {
     const paseo = (latest = context.paseo);
     const state = await settings.read();
@@ -184,7 +184,7 @@ export default function contribute(server: PluginServerContext) {
     return (await res.json()) as T;
   };
 
-  // aim-fal.73: new issues get a placer unless their scope is locked (a rearrangement places them) or the last
+  // New issues get a placer unless their scope is locked (a rearrangement places them) or the last
   // placement placer still runs; then they wait, and go again when a lock is released.
   const queue = new PlacementQueue({
     dispatch: async (ids) => {
@@ -237,7 +237,7 @@ export default function contribute(server: PluginServerContext) {
   // Where icon agents work: the core's workspace directory, else the home directory.
   const iconCwd = async (): Promise<string> => (await coreDir()) ?? homedir();
 
-  // Project icons (aim-fal.46): one small-model agent per batch of projects without one, one at a
+  // Project icons: one small-model agent per batch of projects without one, one at a
   // time, only once a model for them is set.
   const makeIcons = async (missing: string[]) => {
     const state = await settings.read();
@@ -251,7 +251,7 @@ export default function contribute(server: PluginServerContext) {
     }
   };
 
-  // A redraw of one project icon on the user's request (aim-fal.60), from the root's details.
+  // A redraw of one project icon on the user's request, from the root's details.
   server.handle(changeIconRpc, async ({ nodeId, text }, context) => {
     latest = context.paseo;
     const state = await settings.read();
@@ -274,14 +274,14 @@ export default function contribute(server: PluginServerContext) {
     const state = await settings.read();
     if (state.status !== "ready") throw new Error(`beads-graph settings: ${state.error}`);
     await coreBase();
-    // aim-fal.72: a placer that may restructure learns where the br store is, the one the core shows.
+    // A placer that may restructure learns where the br store is, the one the core shows.
     const store = restructure ? { db: state.values.db.trim() || undefined, dir: await coreDir() } : undefined;
     const job = { kind: "reorder" as const, scope, level, steering, restructure, store };
     const sessionId = await placers.dispatch(context.paseo, state.values, job, { workspaceId, cwd });
     return { sessionId };
   });
 
-  // aim-fal.83.1, Auto-archive: an agent that archives finished work in a scope, started the way placers are.
+  // Auto-archive: an agent that archives finished work in a scope, started the way placers are.
   server.handle(autoArchiveRpc, async ({ scope, workspaceId, cwd }, context) => {
     latest = context.paseo;
     const state = await settings.read();
@@ -292,7 +292,7 @@ export default function contribute(server: PluginServerContext) {
     return { sessionId };
   });
 
-  // The settings screen shows whether the standing rules file reads (aim-fal.59); the path may be
+  // The settings screen shows whether the standing rules file reads; the path may be
   // one not saved yet.
   server.handle(rulesStatusRpc, async ({ path }) => {
     if (!path.trim()) return { ok: true, message: "" };
@@ -317,7 +317,7 @@ export default function contribute(server: PluginServerContext) {
       ? { ...request, appendSystemPrompt: [...(request.appendSystemPrompt ?? []), FILING_INSTRUCTIONS] }
       : request;
     if (!request.labels[NODE_LABEL] && !request.labels[PLACER_LABEL]) return withSkill;
-    // A placer's lock goes to it before its first call (aim-fal.73).
+    // A placer's lock goes to it before its first call.
     const job = request.labels[PLACER_LABEL];
     if (job) await placers.claim(job, request.agentId).catch((error) => log(`handing a lock to ${request.agentId}: ${error}`));
     if (MCP_SERVER in request.mcpServers) return withSkill;

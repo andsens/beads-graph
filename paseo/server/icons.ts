@@ -1,7 +1,7 @@
 import { SseParser } from "./placer";
 
 /**
- * Project icons (aim-fal.46, aim-cxzq): the core keeps one SVG per idea (an issue at the top of a
+ * Project icons: the core keeps one SVG per idea (an issue at the top of a
  * tree) and lists the projects without one (`GET /api/icons`, `missing`). The bridge starts one
  * small-model agent per batch of them, with a fixed prompt; the agent makes each icon through the
  * MCP tool graph_icon_set, whose description says how an icon should look.
@@ -24,7 +24,7 @@ export function iconTitle(ids: string[]): string {
 }
 
 /**
- * The first prompt of an agent that redraws one project icon on the user's request (aim-fal.60):
+ * The first prompt of an agent that redraws one project icon on the user's request:
  * the job prompt for that idea, then the request, verbatim.
  */
 export function redrawPrompt(id: string, request: string): string {

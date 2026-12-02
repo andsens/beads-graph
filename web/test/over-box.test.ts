@@ -1,4 +1,4 @@
-// Lifted edges fade over boxes (aim-fal.88), from full strength at the border to faintest where the text starts.
+// Lifted edges fade over boxes (bg-fal.88), from full strength at the border to faintest where the text starts.
 // Run: node --test test/
 import assert from "node:assert/strict";
 import { test } from "node:test";

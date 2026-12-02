@@ -75,7 +75,7 @@ export default function contribute(client: PluginClientContext) {
     },
   });
 
-  // A "Show on graph" pill above the composer of each session on a node (aim-fal.64).
+  // A "Show on graph" pill above the composer of each session on a node.
   const pills = new SessionPills(({ agentId, workspaceId, nodeId }) => {
     const registration = client.addComposerPill({
       id: "show-on-graph",
@@ -110,7 +110,7 @@ export default function contribute(client: PluginClientContext) {
     console.error("[beads-graph] watching workspaces failed:", error),
   );
 
-  // Links to the view in an agent's message fly an open graph, else open the screen (aim-fal.5).
+  // Links to the view in an agent's message fly an open graph, else open the screen.
   let base: Promise<string> | null = null;
   const stopLinks = canEmbed
     ? interceptChatLinks({

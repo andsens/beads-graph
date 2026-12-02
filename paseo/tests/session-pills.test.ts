@@ -16,7 +16,7 @@ function recorder() {
 
 describe("nodeOfLabels", () => {
   it("reads the node label, trimmed; none without it or when blank", () => {
-    expect(nodeOfLabels({ [NODE]: " aim-fal.64 " })).toBe("aim-fal.64");
+    expect(nodeOfLabels({ [NODE]: " bg-fal.64 " })).toBe("bg-fal.64");
     expect(nodeOfLabels({ [NODE]: "  " })).toBeNull();
     expect(nodeOfLabels({ other: "x" })).toBeNull();
     expect(nodeOfLabels(undefined)).toBeNull();
@@ -27,12 +27,12 @@ describe("SessionPills", () => {
   it("gives a pill only to sessions on a node that sit in a workspace", () => {
     const { pills, added } = recorder();
     pills.replace([
-      { id: "a1", workspaceId: "w1", labels: { [NODE]: "aim-fal.64" } },
+      { id: "a1", workspaceId: "w1", labels: { [NODE]: "bg-fal.64" } },
       { id: "a2", workspaceId: "w1", labels: {} },
-      { id: "a3", workspaceId: null, labels: { [NODE]: "aim-fal.5" } },
+      { id: "a3", workspaceId: null, labels: { [NODE]: "bg-fal.5" } },
       { id: "a4", workspaceId: "w2" },
     ]);
-    expect(added).toEqual([{ agentId: "a1", workspaceId: "w1", nodeId: "aim-fal.64" }]);
+    expect(added).toEqual([{ agentId: "a1", workspaceId: "w1", nodeId: "bg-fal.64" }]);
     expect(pills.targets()).toEqual(added);
   });
 
